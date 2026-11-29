@@ -40,14 +40,19 @@ public class TokenService {
         }
         try {
             Algorithm algoritmo = Algorithm.HMAC256(secret);
-            return JWT.create()
+            var builder = JWT.create()
                     .withIssuer(ISSUER)
                     .withSubject(usuario.getId().toString())
                     .withClaim(VERSAO_SESSAO, usuario.getVersaoSessao())
                     .withClaim("nome", usuario.getNome())
                     .withClaim("role", usuario.getRole().name())
-                    .withExpiresAt(Instant.now().plus(2, ChronoUnit.HOURS))
-                    .sign(algoritmo);
+                    .withExpiresAt(Instant.now().plus(2, ChronoUnit.HOURS));
+
+            if (usuario.getUep() != null && !usuario.getUep().isBlank()) {
+                builder.withClaim("uep", usuario.getUep());
+            }
+
+            return builder.sign(algoritmo);
         } catch (JWTCreationException exception) {
             throw new RuntimeException("Erro ao gerar token JWT", exception);
         }

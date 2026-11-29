@@ -142,6 +142,10 @@ public class Usuario implements UserDetails {
         this.ativo = false;
     }
 
+    public void revogarSessao() {
+        this.versaoSessao++;
+    }
+
     /**
      * Mapeia o role do usuário para GrantedAuthority do Spring Security.
      * ADMIN recebe ambas as authorities: ROLE_ADMIN e ROLE_USUARIO.
