@@ -3,11 +3,12 @@ package com.gestao.uep.controllers;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginResponseDTO;
-import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
-import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
+import com.gestao.uep.domain.usuario.dto.RegistroDTO;
+import com.gestao.uep.domain.usuario.dto.UsuarioPerfilDTO;
 import com.gestao.uep.services.EmailInstitucionalService;
 import com.gestao.uep.services.EmailService;
 import com.gestao.uep.services.EmailVerificationTokenService;
@@ -17,11 +18,13 @@ import com.gestao.uep.services.GoogleIdentityService;
 import com.gestao.uep.services.TokenService;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mail.MailException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.transaction.annotation.Transactional;
@@ -232,6 +235,30 @@ public class AuthController {
         }
 
         return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
+    }
+
+    @GetMapping("/me")
+    public ResponseEntity<?> me(@AuthenticationPrincipal Usuario usuario) {
+        if (usuario == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                    .body(Map.of("erro", "Usuario nao autenticado"));
+        }
+        return ResponseEntity.ok(UsuarioPerfilDTO.from(usuario));
+    }
+
+    @PostMapping("/logout")
+    @Transactional
+    public ResponseEntity<Map<String, String>> logout(@AuthenticationPrincipal Usuario usuario) {
+        if (usuario == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                    .body(Map.of("erro", "Usuario nao autenticado"));
+        }
+        Usuario usuarioPersistido = usuarioRepository.findById(usuario.getId()).orElse(usuario);
+        usuarioPersistido.revogarSessao();
+        usuarioRepository.save(usuarioPersistido);
+        return ResponseEntity.ok(Map.of("message", "Sessao encerrada com sucesso"));
     }
 
     private ResponseEntity<LoginResponseDTO> respostaLogin(Usuario usuario, String token) {

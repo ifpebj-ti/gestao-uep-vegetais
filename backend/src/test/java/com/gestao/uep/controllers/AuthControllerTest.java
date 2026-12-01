@@ -1,6 +1,7 @@
 package com.gestao.uep.controllers;
 
 import com.gestao.uep.domain.usuario.Usuario;
+import java.util.UUID;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
@@ -22,6 +23,7 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.AuthenticationManager;
@@ -361,12 +363,61 @@ class AuthControllerTest {
                 .isNotEmpty();
     }
 
+    @Test
+    void deveRetornarPerfilAutoritativoDoUsuarioAutenticadoEmMe() {
+        Usuario usuario = usuarioComum();
+        usuario.alterarUep("olericultura");
+
+        var response = controller.me(usuario);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).isInstanceOf(com.gestao.uep.domain.usuario.dto.UsuarioPerfilDTO.class);
+        var perfil = (com.gestao.uep.domain.usuario.dto.UsuarioPerfilDTO) response.getBody();
+        assertThat(perfil.id()).isEqualTo(usuario.getId());
+        assertThat(perfil.nome()).isEqualTo("Maria");
+        assertThat(perfil.email()).isEqualTo("maria@discente.ifpe.edu.br");
+        assertThat(perfil.role()).isEqualTo(UsuarioRole.USUARIO);
+        assertThat(perfil.uep()).isEqualTo("olericultura");
+    }
+
+    @Test
+    void deveRetornar401EmMeQuandoUsuarioNaoAutenticado() {
+        var response = controller.me(null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+    }
+
+    @Test
+    void deveRevogarSessaoESalvarNoLogout() {
+        Usuario usuario = usuarioComum();
+        long versaoInicial = usuario.getVersaoSessao();
+        when(usuarioRepository.findById(usuario.getId())).thenReturn(java.util.Optional.of(usuario));
+
+        var response = controller.logout(usuario);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(response.getBody()).containsEntry("message", "Sessao encerrada com sucesso");
+        assertThat(usuario.getVersaoSessao()).isEqualTo(versaoInicial + 1);
+        verify(usuarioRepository).save(usuario);
+    }
+
+    @Test
+    void deveRetornar401EmLogoutQuandoUsuarioNaoAutenticado() {
+        var response = controller.logout(null);
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+    }
+
     private Usuario usuarioComum() {
-        return new Usuario(
+        Usuario usuario = new Usuario(
                 "Maria",
                 "maria@discente.ifpe.edu.br",
                 "hash",
                 UsuarioRole.USUARIO
         );
+        org.springframework.test.util.ReflectionTestUtils.setField(usuario, "id", UUID.randomUUID());
+        return usuario;
     }
 }

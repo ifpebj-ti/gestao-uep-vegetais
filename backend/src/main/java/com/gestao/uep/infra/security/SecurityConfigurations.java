@@ -56,6 +56,13 @@ public class SecurityConfigurations {
         csrfTokens.setHeaderName(CSRF_HEADER);
         csrfTokens.setCookieCustomizer(cookie -> cookie.path("/api").sameSite("Lax"));
         var rotasAdministrativas = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
+        var rotaAuthMe = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/me");
+        var rotaAuthLogout = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/logout");
+
+        org.springframework.security.web.AuthenticationEntryPoint bearerEntryPoint = (request, response, exception) -> {
+            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
+            response.setStatus(HttpStatus.UNAUTHORIZED.value());
+        };
 
         return httpSecurity
                 .csrf(csrf -> csrf
@@ -77,19 +84,21 @@ public class SecurityConfigurations {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .exceptionHandling(exceptions -> exceptions
-                        .defaultAuthenticationEntryPointFor((request, response, exception) -> {
-                            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-                            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-                        }, rotasAdministrativas)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasAdministrativas)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaAuthMe)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaAuthLogout)
                         .defaultAuthenticationEntryPointFor(new Http403ForbiddenEntryPoint(), AnyRequestMatcher.INSTANCE))
                 .authorizeHttpRequests(authorize -> authorize
-                        // Rotas públicas de autenticação
+                        // Rotas de sessao que exigem autenticacao
+                        .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
+                        // Rotas publicas de autenticacao
                         .requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email").permitAll()
                         // Actuator health check (usado pelo Docker)
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(rotasAdministrativas).hasRole("ADMIN")
-                        // Todas as demais rotas exigem autenticação
+                        // Todas as demais rotas exigem autenticacao
                         .anyRequest().authenticated()
                 )
                 .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)

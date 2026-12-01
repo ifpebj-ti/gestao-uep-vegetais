@@ -93,6 +93,34 @@ class SecurityConfigurationsWebTest {
     }
 
     @Test
+    void responde401ComBearerParaEndpointMeSemAutenticacao() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+    }
+
+    @Test
+    void responde401ComBearerParaEndpointLogoutSemAutenticacao() throws Exception {
+        mockMvc.perform(post("/api/auth/logout").with(csrf()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USUARIO")
+    void permiteEndpointMeParaUsuarioAutenticado() throws Exception {
+        mockMvc.perform(get("/api/auth/me"))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    @WithMockUser(roles = "USUARIO")
+    void permiteEndpointLogoutParaUsuarioAutenticadoComCsrf() throws Exception {
+        mockMvc.perform(post("/api/auth/logout").with(csrf()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
     @WithMockUser(roles = "USUARIO")
     void exigeCsrfParaOperacaoDeEscritaEmRotaProtegida() throws Exception {
         mockMvc.perform(post("/api/private"))
@@ -157,6 +185,16 @@ class SecurityConfigurationsWebTest {
         @PostMapping("/api/auth/login")
         String publicPostRoute() {
             return "login";
+        }
+
+        @GetMapping("/api/auth/me")
+        String meRoute() {
+            return "me";
+        }
+
+        @PostMapping("/api/auth/logout")
+        String logoutRoute() {
+            return "logout";
         }
     }
 

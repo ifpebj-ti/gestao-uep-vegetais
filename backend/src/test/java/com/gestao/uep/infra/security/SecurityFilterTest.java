@@ -104,4 +104,55 @@ class SecurityFilterTest {
         verify(filterChain).doFilter(request, response);
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
     }
+
+    @Test
+    void deveRejeitarAutenticacaoQuandoVersaoSessaoNaoCorrespondeAposRevogacaoOuLogout() throws ServletException, IOException {
+        UUID usuarioId = UUID.randomUUID();
+        Usuario usuario = new Usuario(
+                usuarioId,
+                "Maria",
+                "maria@ifpe.edu.br",
+                "hash",
+                null,
+                UsuarioRole.USUARIO,
+                true
+        );
+        usuario.revogarSessao(); // versaoSessao = 1
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer token-antigo");
+        // Token emitido antes do logout com versao 0
+        when(tokenService.validarSessao("token-antigo"))
+                .thenReturn(Optional.of(new TokenService.Sessao(usuarioId, 0L)));
+        when(usuarioRepository.findById(usuarioId)).thenReturn(Optional.of(usuario));
+
+        securityFilter.doFilter(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void deveRejeitarAutenticacaoQuandoUsuarioEstaDesativado() throws ServletException, IOException {
+        UUID usuarioId = UUID.randomUUID();
+        Usuario usuario = new Usuario(
+                usuarioId,
+                "Maria",
+                "maria@ifpe.edu.br",
+                "hash",
+                null,
+                UsuarioRole.USUARIO,
+                true
+        );
+        usuario.desativar(); // ativo = false
+
+        when(request.getHeader("Authorization")).thenReturn("Bearer token-valido");
+        when(tokenService.validarSessao("token-valido"))
+                .thenReturn(Optional.of(new TokenService.Sessao(usuarioId, usuario.getVersaoSessao())));
+        when(usuarioRepository.findById(usuarioId)).thenReturn(Optional.of(usuario));
+
+        securityFilter.doFilter(request, response, filterChain);
+
+        verify(filterChain).doFilter(request, response);
+        assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
 }
