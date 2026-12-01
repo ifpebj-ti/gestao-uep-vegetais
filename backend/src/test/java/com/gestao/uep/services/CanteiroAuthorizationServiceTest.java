@@ -1,6 +1,8 @@
 package com.gestao.uep.services;
 
+import com.gestao.uep.domain.canteiro.Canteiro;
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
+import com.gestao.uep.domain.cultivo.ModeloCultivo;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import org.junit.jupiter.api.Test;
@@ -9,9 +11,11 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
 
+import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.when;
 
@@ -22,47 +26,230 @@ class CanteiroAuthorizationServiceTest {
     private CanteiroResponsavelRepository responsavelRepository;
 
     @Test
-    void professorPodeEditarQualquerCanteiro() {
+    void professorPodeEditarCanteiroDaPropriaUep() {
         Usuario professor = usuario("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "olericultura");
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThat(service.podeEditar("c-01", professor)).isTrue();
+        assertThat(service.podeEditar(canteiro, professor)).isTrue();
     }
 
     @Test
     void alunoResponsavelPodeEditarSeuCanteiro() {
         Usuario aluno = usuario("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "olericultura");
         when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-01", aluno.getId()))
                 .thenReturn(true);
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThat(service.podeEditar("c-01", aluno)).isTrue();
+        assertThat(service.podeEditar(canteiro, aluno)).isTrue();
     }
 
     @Test
     void alunoResponsavelPodeLerSeuHistorico() {
         Usuario aluno = usuario("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "olericultura");
         when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-01", aluno.getId()))
                 .thenReturn(true);
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        org.assertj.core.api.Assertions.assertThatCode(() -> service.exigirLeitura("c-01", aluno))
+        org.assertj.core.api.Assertions.assertThatCode(() -> service.exigirLeitura(canteiro, aluno))
                 .doesNotThrowAnyException();
     }
 
     @Test
     void alunoNaoResponsavelNaoPodeEditarNemLer() {
         Usuario aluno = usuario("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "olericultura");
         when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-01", aluno.getId()))
                 .thenReturn(false);
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThat(service.podeEditar("c-01", aluno)).isFalse();
-        assertThatThrownBy(() -> service.exigirLeitura("c-01", aluno))
+        assertThat(service.podeEditar(canteiro, aluno)).isFalse();
+        assertThatThrownBy(() -> service.exigirLeitura(canteiro, aluno))
                 .isInstanceOf(AccessDeniedException.class);
     }
 
+    @Test
+    void professorSoPodeLerCanteiroDaPropriaUep() {
+        Usuario professor = usuario("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Canteiro olericultura = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
+        Canteiro fruticultura = new Canteiro("c-02", "C02", "Fruticultura", "fruticultura");
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeLer(olericultura, professor)).isTrue();
+        assertThat(service.podeLer(fruticultura, professor)).isFalse();
+        assertThat(service.podeEditar(fruticultura, professor)).isFalse();
+    }
+
+    @Test
+    void professorSemUepNaoRecebeAcessoOperacional() {
+        Usuario professor = usuarioSemUep("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "olericultura");
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeLer(canteiro, professor)).isFalse();
+    }
+
+    @Test
+    void adminPodeAcessarQualquerUep() {
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "fruticultura");
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeEditar(canteiro, admin)).isTrue();
+        assertThat(service.eAdmin(admin)).isTrue();
+    }
+
+    @Test
+    void professorNaoPodeVincularAlunoComVinculoExclusivoEmOutraUep() {
+        Usuario professor = usuario("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
+        when(responsavelRepository.existsByUsuarioId(aluno.getId())).thenReturn(true);
+        when(responsavelRepository.existsByUsuarioIdAndUep(aluno.getId(), "olericultura"))
+                .thenReturn(false);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeVincularAluno(canteiro, aluno, professor)).isFalse();
+    }
+
+    @Test
+    void exigirAdministracaoPermiteAdminTransversalEProfessorDaPropriaUep() {
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
+        Usuario profFruticultura = usuarioComUep("prof.fr@ifpe.edu.br", UsuarioRole.PROFESSOR, "fruticultura");
+        Usuario profSemUep = usuarioSemUep("prof.sem@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro olericultura = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
+        Canteiro fruticultura = new Canteiro("p-01", "P01", "Fruticultura", "fruticultura");
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThatCode(() -> service.exigirAdministracao(olericultura, admin)).doesNotThrowAnyException();
+        assertThatCode(() -> service.exigirAdministracao(fruticultura, admin)).doesNotThrowAnyException();
+        assertThatCode(() -> service.exigirAdministracao(olericultura, profOlericultura)).doesNotThrowAnyException();
+        assertThatCode(() -> service.exigirAdministracao(fruticultura, profFruticultura)).doesNotThrowAnyException();
+
+        assertThatThrownBy(() -> service.exigirAdministracao(fruticultura, profOlericultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAdministracao(olericultura, profFruticultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAdministracao(olericultura, profSemUep))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAdministracao(olericultura, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void exigirModeloRespeitaIsolamentoPorUepEExcecaoAdmin() {
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
+        Usuario profFruticultura = usuarioComUep("prof.fr@ifpe.edu.br", UsuarioRole.PROFESSOR, "fruticultura");
+        Usuario profSemUep = usuarioSemUep("prof.sem@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        ModeloCultivo modeloOlericultura = modelo("olericultura");
+        ModeloCultivo modeloFruticultura = modelo("fruticultura");
+        ModeloCultivo modeloSemUep = modelo(null);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThatCode(() -> service.exigirModelo(modeloOlericultura, admin)).doesNotThrowAnyException();
+        assertThatCode(() -> service.exigirModelo(modeloFruticultura, admin)).doesNotThrowAnyException();
+        assertThatCode(() -> service.exigirModelo(modeloOlericultura, profOlericultura)).doesNotThrowAnyException();
+        assertThatCode(() -> service.exigirModelo(modeloFruticultura, profFruticultura)).doesNotThrowAnyException();
+
+        assertThatThrownBy(() -> service.exigirModelo(modeloFruticultura, profOlericultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirModelo(modeloOlericultura, profFruticultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirModelo(modeloOlericultura, profSemUep))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirModelo(modeloSemUep, profOlericultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirModelo(modeloOlericultura, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void uepParaCriacaoExigeUepExplicitaDoAdminEIgnoraPayloadForjadoDoProfessor() {
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
+        Usuario profSemUep = usuarioSemUep("prof.sem@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.uepParaCriacao(admin, "fruticultura")).isEqualTo("fruticultura");
+        assertThat(service.uepParaCriacao(admin, "olericultura")).isEqualTo("olericultura");
+        assertThatThrownBy(() -> service.uepParaCriacao(admin, null))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.uepParaCriacao(admin, "invalida"))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThat(service.uepParaCriacao(profOlericultura, "fruticultura")).isEqualTo("olericultura");
+        assertThat(service.uepParaCriacao(profOlericultura, null)).isEqualTo("olericultura");
+
+        assertThatThrownBy(() -> service.uepParaCriacao(profSemUep, "olericultura"))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.uepParaCriacao(aluno, "olericultura"))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void uepsDoAlunoDerivaExclusivamenteDosVinculosPersistidos() {
+        Usuario alunoVinculado = usuarioSemUep("aluno1@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Usuario alunoSemVinculo = usuarioSemUep("aluno2@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Usuario professor = usuario("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        when(responsavelRepository.findUepsByUsuarioId(alunoVinculado.getId()))
+                .thenReturn(List.of("olericultura"));
+        when(responsavelRepository.findUepsByUsuarioId(alunoSemVinculo.getId()))
+                .thenReturn(List.of());
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.uepsDoAluno(alunoVinculado)).containsExactly("olericultura");
+        assertThat(service.uepsDoAluno(alunoSemVinculo)).isEmpty();
+        assertThat(service.uepsDoAluno(professor)).isEmpty();
+        assertThat(service.uepsDoAluno(null)).isEmpty();
+    }
+
+    @Test
+    void alunoComVinculoEmUmCanteiroNaoAcessaOutroUuidDaMesmaUep() {
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro vinculado = new Canteiro("c-01", "C01", "Vinculado", "olericultura");
+        Canteiro naoVinculado = new Canteiro("c-02", "C02", "Outro", "olericultura");
+        when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-01", aluno.getId())).thenReturn(true);
+        when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-02", aluno.getId())).thenReturn(false);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeLer(vinculado, aluno)).isTrue();
+        assertThat(service.podeEditar(vinculado, aluno)).isTrue();
+        assertThat(service.podeLer(naoVinculado, aluno)).isFalse();
+        assertThat(service.podeEditar(naoVinculado, aluno)).isFalse();
+        assertThatThrownBy(() -> service.exigirLeitura(naoVinculado, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirEdicao(naoVinculado, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    private ModeloCultivo modelo(String uep) {
+        ModeloCultivo modelo = new ModeloCultivo();
+        modelo.setUep(uep);
+        return modelo;
+    }
+
+    private Usuario usuarioComUep(String email, UsuarioRole role, String uep) {
+        Usuario usuario = usuarioSemUep(email, role);
+        usuario.alterarUep(uep);
+        return usuario;
+    }
+
     private Usuario usuario(String email, UsuarioRole role) {
+        Usuario usuario = usuarioSemUep(email, role);
+        if (role == UsuarioRole.PROFESSOR) {
+            usuario.alterarUep("olericultura");
+        }
+        return usuario;
+    }
+
+    private Usuario usuarioSemUep(String email, UsuarioRole role) {
         Usuario usuario = new Usuario("Pessoa", email, "hash", role);
         try {
             var campoId = Usuario.class.getDeclaredField("id");

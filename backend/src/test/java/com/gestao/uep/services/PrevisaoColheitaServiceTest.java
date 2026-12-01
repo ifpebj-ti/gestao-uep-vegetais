@@ -102,6 +102,104 @@ class PrevisaoColheitaServiceTest {
     }
 
     @Test
+    void permiteAplicarModeloComMesmaUepFruticultura() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Manga", UnidadeProducao.KG, "0.6", null, "1");
+        modelo.setUep("fruticultura");
+        FichaCampo ficha = new FichaCampo(new Canteiro("pomar-01", "P01", "Pomar 01", "fruticultura"));
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+
+        new PrevisaoColheitaService(modeloRepository).aplicar(
+                ficha, dados(modeloId, "10", null), null);
+
+        assertThat(ficha.getModeloCultivo()).isSameAs(modelo);
+        assertThat(ficha.getPrevisaoColheitaKg()).isNotNull();
+    }
+
+    @Test
+    void rejeitaModeloDeOutraUepDoCanteiro() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Manga", UnidadeProducao.KG, "0.6", null, "1");
+        modelo.setUep("fruticultura");
+        FichaCampo ficha = ficha();
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                ficha, dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+        assertThat(ficha.getModeloCultivo()).isNull();
+    }
+
+    @Test
+    void rejeitaQuandoUepDoCanteiroForNula() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Alface", UnidadeProducao.KG, "0.6", null, "1");
+        FichaCampo ficha = new FichaCampo(new Canteiro("canteiro-01", "C01", "Canteiro 01", null));
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                ficha, dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+        assertThat(ficha.getModeloCultivo()).isNull();
+    }
+
+    @Test
+    void rejeitaQuandoCanteiroDaFichaForNulo() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Alface", UnidadeProducao.KG, "0.6", null, "1");
+        FichaCampo ficha = new FichaCampo();
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                ficha, dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+        assertThat(ficha.getModeloCultivo()).isNull();
+    }
+
+    @Test
+    void rejeitaQuandoUepDoModeloForNula() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Alface", UnidadeProducao.KG, "0.6", null, "1");
+        modelo.setUep(null);
+        FichaCampo ficha = ficha();
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                ficha, dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+        assertThat(ficha.getModeloCultivo()).isNull();
+    }
+
+    @Test
+    void rejeitaQuandoUepDoCanteiroOuModeloForInvalida() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modeloInvalido = modelo("Alface", UnidadeProducao.KG, "0.6", null, "1");
+        modeloInvalido.setUep("invalida");
+        FichaCampo fichaValida = ficha();
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modeloInvalido));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                fichaValida, dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+        assertThat(fichaValida.getModeloCultivo()).isNull();
+
+        ModeloCultivo modeloValido = modelo("Alface", UnidadeProducao.KG, "0.6", null, "1");
+        FichaCampo fichaInvalida = new FichaCampo(new Canteiro("c-inv", "CINV", "Invalido", "invalida"));
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modeloValido));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                fichaInvalida, dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+        assertThat(fichaInvalida.getModeloCultivo()).isNull();
+    }
+
+    @Test
     void mantemAvisoQuandoModeloNaoTemMediaPorPlanta() {
         UUID modeloId = UUID.randomUUID();
         ModeloCultivo modelo = modelo("Brócolo", UnidadeProducao.UNIDADE, null, null, "1");
@@ -127,6 +225,7 @@ class PrevisaoColheitaServiceTest {
         modelo.setUnidadeProducao(unidade);
         modelo.setFatorAproveitamento(new BigDecimal(fator));
         modelo.setAtivo(true);
+        modelo.setUep("olericultura");
         return modelo;
     }
 

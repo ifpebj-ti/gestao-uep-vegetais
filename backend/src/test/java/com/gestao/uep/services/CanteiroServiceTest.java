@@ -77,7 +77,7 @@ class CanteiroServiceTest {
         when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
         when(historicoService.snapshot(persistida)).thenReturn(java.util.Map.of("cultura", "Alface"));
-        Usuario autora = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario autora = professor();
         AtualizarFichaCampoDTO dados = dados("Batata");
 
         service.atualizarFicha("canteiro-01", dados, autora);
@@ -99,7 +99,7 @@ class CanteiroServiceTest {
             return java.util.Map.of("statusEntrega", ficha.getStatusEntrega(),
                     "canteiroCodigo", ficha.getCanteiroCodigo());
         });
-        Usuario autora = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario autora = professor();
 
         service.atualizarFicha("canteiro-01", dados(null), autora);
 
@@ -127,7 +127,7 @@ class CanteiroServiceTest {
         CanteiroService transactionalService = (CanteiroService) proxyFactory.getProxy();
 
         assertThatThrownBy(() -> transactionalService.atualizarFicha("canteiro-01", dados("Alface"),
-                new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR)))
+                professor()))
                 .isInstanceOf(IllegalStateException.class)
                 .hasMessage("historico indisponivel");
         verify(transactionManager).rollback(transactionStatus);
@@ -145,7 +145,7 @@ class CanteiroServiceTest {
         when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
         when(historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
                 .thenReturn(List.of(eventoRecente, eventoAntigo));
-        Usuario leitora = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario leitora = professor();
 
         List<HistoricoFichaCampoDTO> resultado = service.buscarHistorico("canteiro-01", leitora);
 
@@ -159,7 +159,7 @@ class CanteiroServiceTest {
                     assertThat(alteracao.valorAnterior()).isEqualTo("Alface");
                     assertThat(alteracao.valorNovo()).isEqualTo("Batata");
                 });
-        verify(authorizationService).exigirLeitura("canteiro-01", leitora);
+        verify(authorizationService).exigirLeitura(canteiro, leitora);
         verify(historicoRepository).findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01");
     }
 
@@ -168,7 +168,7 @@ class CanteiroServiceTest {
         when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
         Usuario aluno = new Usuario("Beto", "beto@uep.br", "hash", UsuarioRole.ALUNO);
         org.mockito.Mockito.doThrow(new AccessDeniedException("negado"))
-                .when(authorizationService).exigirLeitura("canteiro-01", aluno);
+                .when(authorizationService).exigirLeitura(canteiro, aluno);
 
         assertThatThrownBy(() -> service.buscarHistorico("canteiro-01", aluno))
                 .isInstanceOf(AccessDeniedException.class);
@@ -176,10 +176,21 @@ class CanteiroServiceTest {
     }
 
     @Test
+    void professorDeOutraUepNaoConsultaHistorico() {
+        Usuario professor = professor();
+        org.mockito.Mockito.doThrow(new AccessDeniedException("UEP oposta"))
+                .when(authorizationService).exigirLeitura(canteiro, professor);
+
+        assertThatThrownBy(() -> service.buscarHistorico("canteiro-01", professor))
+                .isInstanceOf(AccessDeniedException.class);
+        verify(historicoRepository, never()).findAllByCanteiroIdOrderByDataHoraDesc(any());
+    }
+
+    @Test
     void professorListaCanteirosComFichaEEquipeAusentes() {
-        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
-        when(authorizationService.eProfessor(professor)).thenReturn(true);
-        when(canteiroRepository.findAllByOrderByCodigoAsc()).thenReturn(List.of(canteiro));
+        Usuario professor = professor();
+        when(authorizationService.eAdmin(professor)).thenReturn(false);
+        when(canteiroRepository.findAllByUepOrderByCodigoAsc("olericultura")).thenReturn(List.of(canteiro));
         when(fichaRepository.findAllByCanteiroIdIn(List.of("canteiro-01"))).thenReturn(List.of());
         when(responsavelRepository.findAllByCanteiroIdsWithUsuarios(List.of("canteiro-01")))
                 .thenReturn(List.of());
@@ -192,7 +203,7 @@ class CanteiroServiceTest {
                     assertThat(resumo.statusCiclo()).isEqualTo("Vazio");
                     assertThat(resumo.responsaveis()).isEmpty();
                 });
-        verify(canteiroRepository).findAllByOrderByCodigoAsc();
+        verify(canteiroRepository).findAllByUepOrderByCodigoAsc("olericultura");
     }
 
     @Test
@@ -227,7 +238,7 @@ class CanteiroServiceTest {
 
     @Test
     void fichaAusenteRetornaContratoComValoresPadraoDoCanteiro() {
-        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario professor = professor();
         when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.empty());
 
         var ficha = service.buscarFicha("canteiro-01", professor);
@@ -235,20 +246,22 @@ class CanteiroServiceTest {
         assertThat(ficha.canteiroCodigo()).isEqualTo("C01");
         assertThat(ficha.statusEntrega()).isEqualTo("pendente");
         assertThat(ficha.vistoAssinado()).isFalse();
-        verify(authorizationService).exigirLeitura("canteiro-01", professor);
+        verify(authorizationService).exigirLeitura(canteiro, professor);
     }
 
     @Test
     void professorSubstituiResponsaveisValidandoPapelEOrdem() {
         UUID primeiroId = UUID.randomUUID();
         UUID segundoId = UUID.randomUUID();
-        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario professor = professor();
         Usuario primeiro = new Usuario(primeiroId, "Beto", "beto@uep.br", "hash", null,
                 UsuarioRole.ALUNO, true);
         Usuario segundo = new Usuario(segundoId, "Caio", "caio@uep.br", "hash", null,
                 UsuarioRole.ALUNO, true);
         when(usuarioRepository.findById(primeiroId)).thenReturn(Optional.of(primeiro));
         when(usuarioRepository.findById(segundoId)).thenReturn(Optional.of(segundo));
+        when(authorizationService.podeVincularAluno(canteiro, primeiro, professor)).thenReturn(true);
+        when(authorizationService.podeVincularAluno(canteiro, segundo, professor)).thenReturn(true);
 
         service.substituirResponsaveis("canteiro-01",
                 new ResponsaveisDTO(List.of(primeiroId, segundoId)), professor);
@@ -265,7 +278,7 @@ class CanteiroServiceTest {
 
     @Test
     void rejeitaMaisDeTresResponsaveisSemAlterarVinculos() {
-        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario professor = professor();
         List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
@@ -279,7 +292,7 @@ class CanteiroServiceTest {
     @Test
     void rejeitaUsuarioQueNaoEAlunoComoResponsavel() {
         UUID professorId = UUID.randomUUID();
-        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario professor = professor();
         Usuario outroProfessor = new Usuario(professorId, "Bruno", "bruno@uep.br", "hash", null,
                 UsuarioRole.PROFESSOR, true);
         when(usuarioRepository.findById(professorId)).thenReturn(Optional.of(outroProfessor));
@@ -293,17 +306,40 @@ class CanteiroServiceTest {
     }
 
     @Test
-    void listaAlunosExigeProfessorEMapeiaDadosPublicos() {
+    void rejeitaAlunoDeOutraUepAntesDeApagarVinculos() {
         UUID alunoId = UUID.randomUUID();
-        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario professor = professor();
         Usuario aluno = new Usuario(alunoId, "Beto", "beto@uep.br", "hash", null,
                 UsuarioRole.ALUNO, true);
-        when(usuarioRepository.findAllByRoleOrderByNome(UsuarioRole.ALUNO)).thenReturn(List.of(aluno));
+        when(usuarioRepository.findById(alunoId)).thenReturn(Optional.of(aluno));
+        when(authorizationService.podeVincularAluno(canteiro, aluno, professor)).thenReturn(false);
+
+        assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
+                new ResponsaveisDTO(List.of(alunoId)), professor))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verify(responsavelRepository, never()).deleteByCanteiroId(any());
+    }
+
+    @Test
+    void listaAlunosExigeProfessorEMapeiaDadosPublicos() {
+        UUID alunoId = UUID.randomUUID();
+        Usuario professor = professor();
+        Usuario aluno = new Usuario(alunoId, "Beto", "beto@uep.br", "hash", null,
+                UsuarioRole.ALUNO, true);
+        when(usuarioRepository.findAllDisponiveisParaUep(UsuarioRole.ALUNO, "olericultura"))
+                .thenReturn(List.of(aluno));
 
         List<AlunoResumoDTO> resultado = service.listarAlunos(professor);
 
         assertThat(resultado).containsExactly(new AlunoResumoDTO(alunoId, "Beto", "beto@uep.br"));
         verify(authorizationService).exigirProfessor(professor);
+    }
+
+    private Usuario professor() {
+        Usuario professor = new Usuario("Ana", "ana@uep.br", "hash", UsuarioRole.PROFESSOR);
+        professor.alterarUep("olericultura");
+        return professor;
     }
 
     private HistoricoFichaCampo evento(Instant instante, String valorNovo) {

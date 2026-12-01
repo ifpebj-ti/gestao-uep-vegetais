@@ -98,9 +98,6 @@ public class Usuario implements UserDetails {
         this.senha = senhaCriptografada;
         this.role = role;
         this.emailVerificado = emailVerificado;
-        if (role == UsuarioRole.PROFESSOR) {
-            this.uep = "olericultura";
-        }
     }
 
     public void vincularContaGoogle(String subject) {
@@ -112,7 +109,7 @@ public class Usuario implements UserDetails {
     }
 
     public void alterarUep(String uep) {
-        if (!"olericultura".equals(uep) && !"fruticultura".equals(uep)) {
+        if (!Uep.valida(uep)) {
             throw new IllegalArgumentException("UEP inválida");
         }
         this.uep = uep;

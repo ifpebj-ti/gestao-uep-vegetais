@@ -42,6 +42,9 @@ public class ModeloCultivo {
     @Column(nullable = false, length = 80)
     private String categoria;
 
+    @Column(nullable = false, length = 12)
+    private String uep;
+
     @Column(name = "ciclo_dias", nullable = false)
     private Integer cicloDias;
 

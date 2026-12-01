@@ -28,8 +28,8 @@ public class ModeloCultivoController {
     }
 
     @GetMapping
-    public List<ModeloCultivoDTO> listar() {
-        return service.listarAtivos();
+    public List<ModeloCultivoDTO> listar(@AuthenticationPrincipal Usuario usuario) {
+        return service.listarAtivos(usuario);
     }
 
     @PostMapping
