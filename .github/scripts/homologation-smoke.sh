@@ -1,0 +1,118 @@
+#!/usr/bin/env bash
+set -euo pipefail
+
+backend_url="${HOMOLOGATION_BACKEND_URL:-http://127.0.0.1:18081}"
+frontend_url="${HOMOLOGATION_FRONTEND_URL:-http://127.0.0.1:18080}"
+timeout_seconds="${HOMOLOGATION_REQUEST_TIMEOUT_SECONDS:-15}"
+anonymous_probes="${HOMOLOGATION_CONTRACT_PROBES:-/api/auth/me|401,403;/api/canteiros|401,403;/api/modelos-cultivo|401,403}"
+authenticated_probes="${HOMOLOGATION_AUTHENTICATED_PROBES:-/api/auth/me|200}"
+tmp_dir="$(mktemp -d)"
+response_file="${tmp_dir}/response.json"
+trap 'rm -rf "${tmp_dir}"' EXIT
+
+log() {
+  echo "[homologation-smoke] $*"
+}
+
+fail() {
+  echo "[homologation-smoke] ERRO: $*" >&2
+  exit 1
+}
+
+request_status() {
+  local method="$1"
+  local url="$2"
+  local token="${3:-}"
+  local body="${4:-}"
+  local -a args=(--silent --show-error --max-time "${timeout_seconds}" --output "${response_file}" --write-out '%{http_code}' -X "${method}")
+
+  if [[ -n "${token}" ]]; then
+    args+=(--header "Authorization: Bearer ${token}")
+  fi
+  if [[ -n "${body}" ]]; then
+    args+=(--header 'Content-Type: application/json' --data "${body}")
+  fi
+
+  curl "${args[@]}" "${url}"
+}
+
+status_allowed() {
+  local status="$1"
+  local expected_csv="$2"
+  local expected
+  IFS=',' read -r -a expected_values <<< "${expected_csv}"
+  for expected in "${expected_values[@]}"; do
+    [[ "${status}" == "${expected}" ]] && return 0
+  done
+  return 1
+}
+
+probe() {
+  local mode="$1"
+  local token="$2"
+  local spec="$3"
+  local path="${spec%%|*}"
+  local expected_csv="${spec#*|}"
+
+  [[ "${path}" == /* ]] || fail "Probe inválido (${mode}): ${spec}"
+  [[ "${expected_csv}" != "${spec}" && -n "${expected_csv}" ]] || fail "Probe sem status esperado: ${spec}"
+
+  local status
+  status="$(request_status GET "${backend_url}${path}" "${token}")"
+  if ! status_allowed "${status}" "${expected_csv}"; then
+    fail "${mode} ${path}: esperado ${expected_csv}, recebido ${status}"
+  fi
+  log "${mode} ${path}: ${status}"
+}
+
+IFS=';' read -r -a anonymous_values <<< "${anonymous_probes}"
+for spec in "${anonymous_values[@]}"; do
+  [[ -z "${spec}" ]] || probe "anonymous" "" "${spec}"
+done
+
+frontend_status="$(request_status GET "${frontend_url}/")"
+[[ "${frontend_status}" == "200" ]] || fail "frontend /: esperado 200, recebido ${frontend_status}"
+log "frontend /: ${frontend_status}"
+
+health_status="$(request_status GET "${backend_url}/actuator/health")"
+[[ "${health_status}" == "200" ]] || fail "backend health: esperado 200, recebido ${health_status}"
+jq -e '.status == "UP"' "${response_file}" >/dev/null || fail "backend health não informou status UP"
+log "backend /actuator/health: UP"
+
+if [[ "${HOMOLOGATION_RUN_AUTH_FLOW:-false}" == "true" ]]; then
+  : "${HOMOLOGATION_AUTH_EMAIL:?HOMOLOGATION_AUTH_EMAIL é obrigatório no fluxo autenticado}"
+  : "${HOMOLOGATION_AUTH_PASSWORD:?HOMOLOGATION_AUTH_PASSWORD é obrigatório no fluxo autenticado}"
+
+  login_body="$(jq -nc --arg email "${HOMOLOGATION_AUTH_EMAIL}" --arg senha "${HOMOLOGATION_AUTH_PASSWORD}" '{email:$email,senha:$senha}')"
+  login_status="$(request_status POST "${backend_url}/api/auth/login" "" "${login_body}")"
+  [[ "${login_status}" == "200" ]] || fail "login por senha: esperado 200, recebido ${login_status}"
+  token="$(jq -r '.token // empty' "${response_file}")"
+  [[ -n "${token}" ]] || fail "login por senha não retornou token"
+  log "login por senha: 200"
+
+  IFS=';' read -r -a authenticated_values <<< "${authenticated_probes}"
+  for spec in "${authenticated_values[@]}"; do
+    [[ -z "${spec}" ]] || probe "authenticated" "${token}" "${spec}"
+  done
+
+  session_status="$(request_status GET "${backend_url}/api/auth/me" "${token}")"
+  [[ "${session_status}" == "200" ]] || fail "reload da sessão: esperado 200, recebido ${session_status}"
+  log "reload da sessão: ${session_status}"
+
+  logout_status="$(request_status POST "${backend_url}/api/auth/logout" "${token}")"
+  status_allowed "${logout_status}" "200,204" || fail "logout: esperado 200 ou 204, recebido ${logout_status}"
+  log "logout: ${logout_status}"
+
+  revoked_status="$(request_status GET "${backend_url}/api/auth/me" "${token}")"
+  status_allowed "${revoked_status}" "401,403" || fail "token revogado: esperado 401 ou 403, recebido ${revoked_status}"
+  log "token revogado: ${revoked_status}"
+fi
+
+if [[ "${HOMOLOGATION_CHECK_GOOGLE_NEGATIVE:-false}" == "true" ]]; then
+  google_body='{"credential":"homologation-invalid-google-credential"}'
+  google_status="$(request_status POST "${backend_url}/api/auth/login/google" "" "${google_body}")"
+  status_allowed "${google_status}" "401,422" || fail "Google inválido: esperado 401 ou 422, recebido ${google_status}"
+  log "Google inválido: ${google_status}"
+fi
+
+log "Smoke full-stack concluído sem registrar tokens ou senhas."

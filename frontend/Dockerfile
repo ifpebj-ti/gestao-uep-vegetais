@@ -25,7 +25,9 @@ FROM node:26-alpine AS builder
 WORKDIR /app
 
 ARG VITE_GOOGLE_CLIENT_ID
+ARG VITE_API_URL=/api
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+ENV VITE_API_URL=$VITE_API_URL
 
 # Copie as dependências instaladas
 COPY --from=deps /app/node_modules ./node_modules
