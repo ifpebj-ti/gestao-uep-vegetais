@@ -228,6 +228,9 @@ public class FruticulturaService {
             throw new IllegalArgumentException("Dados do manejo sao obrigatorios");
         }
         PlantaPomar planta = dados.plantaId() == null ? null : buscarPlanta(dados.plantaId());
+        if (planta != null && planta.getEstado() == EstadoPlantaPomar.REMOVIDA) {
+            throw new IllegalArgumentException("Nao e possivel registrar manejo para uma planta removida");
+        }
         if (planta != null && !quadraId.equals(planta.getQuadra().getId())) {
             throw new IllegalArgumentException("A planta nao pertence a quadra informada");
         }
