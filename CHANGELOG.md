@@ -4,6 +4,21 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.7](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.6...gestao-uep-vegetais-v0.1.7) (2026-12-01)
+
+
+### Features
+
+* **security:** implementar contrato autoritativo de sessao e revogac… ([bd90f77](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/bd90f77de97e4c62e3ae3b5df3067df1e8ebc1cf))
+* **security:** implementar contrato autoritativo de sessao e revogacao ([#228](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/228)) ([01bb149](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/01bb149511e728fd83b1816440db67c8e06771ab))
+
+
+### Bug Fixes
+
+* **backend:** isolate resources by UEP scope ([#229](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/229)) ([3295b23](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/3295b23a40a7d07bc2e9877a6589449a73851a8b))
+* **security:** aplicar isolamento por UEP no servidor ([d21902e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d21902e0bf574c1f8351b24f4e7c64bb19bea02e))
+* **security:** harden UEP isolation checks and expand tests ([#229](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/229)) ([fa61374](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/fa613749b5df3dc440d5cf2780a28e1a2a5df9c1))
+
 ## [0.1.6](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.5...gestao-uep-vegetais-v0.1.6) (2026-11-28)
 
 
