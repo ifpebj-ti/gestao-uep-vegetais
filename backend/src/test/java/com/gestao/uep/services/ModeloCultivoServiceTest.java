@@ -19,6 +19,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -82,14 +84,81 @@ class ModeloCultivoServiceTest {
     void atualizaModeloExistente() {
         UUID id = UUID.randomUUID();
         ModeloCultivo modelo = modelo();
+        Usuario professor = professor();
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
         when(repository.save(modelo)).thenReturn(modelo);
 
-        var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor());
+        var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor);
 
         assertThat(resultado.cultura()).isEqualTo("Cenoura");
         assertThat(modelo.getVariedade()).isEqualTo("Lisa");
         assertThat(modelo.getCicloDias()).isEqualTo(90);
+        verify(authorizationService).exigirProfessor(professor);
+        verify(authorizationService).exigirModelo(modelo, professor);
+    }
+
+    @Test
+    void adminAtualizaModeloDeQualquerUepSemUepPropria() {
+        UUID id = UUID.randomUUID();
+        ModeloCultivo modelo = modelo();
+        modelo.setUep("fruticultura");
+        Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        when(authorizationService.eAdmin(admin)).thenReturn(true);
+        when(repository.findById(id)).thenReturn(Optional.of(modelo));
+        when(repository.save(modelo)).thenReturn(modelo);
+
+        var resultado = service().atualizar(id, dados("Manga", "Fruta", 120), admin);
+
+        assertThat(resultado.cultura()).isEqualTo("Manga");
+        assertThat(resultado.uep()).isEqualTo("fruticultura");
+        verify(authorizationService).exigirProfessor(admin);
+        verify(authorizationService).exigirModelo(modelo, admin);
+    }
+
+    @Test
+    void alunoNaoConsultaRepositorioAoTentarAtualizarModelo() {
+        UUID id = UUID.randomUUID();
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).exigirProfessor(aluno);
+
+        assertThatThrownBy(() -> service().atualizar(id, dados("Alface", "Folhosa", 45), aluno))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(repository, never()).findById(any());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void professorSemUepNaoConsultaRepositorioAoTentarAtualizarModelo() {
+        UUID id = UUID.randomUUID();
+        Usuario professorSemUep = new Usuario("Professor", "professor@ifpe.edu.br", "hash", UsuarioRole.PROFESSOR);
+
+        assertThatThrownBy(() -> service().atualizar(id, dados("Alface", "Folhosa", 45), professorSemUep))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP");
+        verify(authorizationService).exigirProfessor(professorSemUep);
+        verify(repository, never()).findById(any());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void alunoListaApenasModelosDasUepsVinculadas() {
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        when(authorizationService.uepsDoAluno(aluno)).thenReturn(List.of("olericultura"));
+        when(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(List.of("olericultura")))
+                .thenReturn(List.of(modelo()));
+
+        assertThat(service().listarAtivos(aluno)).hasSize(1);
+        verify(repository).findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(List.of("olericultura"));
+    }
+
+    @Test
+    void alunoSemVinculosRecebeListaVaziaDeModelos() {
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        when(authorizationService.uepsDoAluno(aluno)).thenReturn(List.of());
+
+        assertThat(service().listarAtivos(aluno)).isEmpty();
+        verify(repository, never()).findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(any());
     }
 
     @Test
