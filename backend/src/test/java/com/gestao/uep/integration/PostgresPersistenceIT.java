@@ -32,6 +32,11 @@ class PostgresPersistenceIT {
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'canteiros'",
                 Integer.class
         )).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.columns "
+                        + "WHERE table_schema = 'public' AND table_name = 'canteiros' AND column_name = 'uep'",
+                Integer.class
+        )).isEqualTo(1);
 
         Canteiro canteiro = new Canteiro("it-postgres", "ITPG", "Canteiro de integração");
         canteiroRepository.saveAndFlush(canteiro);

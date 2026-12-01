@@ -17,6 +17,7 @@ import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.domain.usuario.Uep;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -64,9 +65,13 @@ public class CanteiroService {
     @Transactional(readOnly = true)
     public List<CanteiroResumoDTO> listar(Usuario usuario) {
         List<Canteiro> canteiros;
-        if (authorizationService.eProfessor(usuario)) {
+        if (authorizationService.eAdmin(usuario)) {
             canteiros = canteiroRepository.findAllByOrderByCodigoAsc();
-        } else if (usuario != null && usuario.getRole() == UsuarioRole.ALUNO) {
+        } else if (usuario != null && usuario.getRole() == UsuarioRole.PROFESSOR
+                && Uep.valida(usuario.getUep())) {
+            canteiros = canteiroRepository.findAllByUepOrderByCodigoAsc(usuario.getUep());
+        } else if (usuario != null && usuario.getRole() == UsuarioRole.ALUNO
+                && usuario.getId() != null) {
             canteiros = canteiroRepository.findAllById(
                     responsavelRepository.findCanteiroIdsByUsuarioId(usuario.getId())
             );
@@ -99,26 +104,26 @@ public class CanteiroService {
     @Transactional(readOnly = true)
     public CanteiroDetalheDTO buscarDetalhe(String id, Usuario usuario) {
         Canteiro canteiro = buscar(id);
-        authorizationService.exigirLeitura(id, usuario);
+        authorizationService.exigirLeitura(canteiro, usuario);
         return CanteiroDetalheDTO.from(
                 canteiro,
                 responsaveis(id).stream().map(AlunoResumoDTO::from).toList(),
                 fichaAtual(canteiro),
-                authorizationService.podeEditar(id, usuario)
+                authorizationService.podeEditar(canteiro, usuario)
         );
     }
 
     @Transactional(readOnly = true)
     public FichaCampoDTO buscarFicha(String id, Usuario usuario) {
         Canteiro canteiro = buscar(id);
-        authorizationService.exigirLeitura(id, usuario);
+        authorizationService.exigirLeitura(canteiro, usuario);
         return fichaAtual(canteiro);
     }
 
     @Transactional(readOnly = true)
     public List<HistoricoFichaCampoDTO> buscarHistorico(String id, Usuario usuario) {
-        buscar(id);
-        authorizationService.exigirLeitura(id, usuario);
+        Canteiro canteiro = buscar(id);
+        authorizationService.exigirLeitura(canteiro, usuario);
         return historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc(id).stream()
                 .map(HistoricoFichaCampoDTO::from)
                 .toList();
@@ -127,7 +132,7 @@ public class CanteiroService {
     @Transactional
     public FichaCampoDTO atualizarFicha(String id, AtualizarFichaCampoDTO dados, Usuario usuario) {
         Canteiro canteiro = buscar(id);
-        authorizationService.exigirEdicao(id, usuario);
+        authorizationService.exigirEdicao(canteiro, usuario);
 
         FichaCampo ficha = fichaRepository.findByCanteiroId(id).orElseGet(() -> new FichaCampo(canteiro));
         Map<String, Object> snapshot = historicoService.snapshot(ficha);
@@ -169,7 +174,7 @@ public class CanteiroService {
     @Transactional
     public List<Usuario> substituirResponsaveis(String id, ResponsaveisDTO dados, Usuario professor) {
         Canteiro canteiro = buscar(id);
-        authorizationService.exigirProfessor(professor);
+        authorizationService.exigirAdministracao(canteiro, professor);
 
         List<UUID> alunoIds = dados == null || dados.alunoIds() == null
                 ? List.of()
@@ -184,6 +189,10 @@ public class CanteiroService {
                     .orElseThrow(() -> new IllegalArgumentException("Aluno nao encontrado: " + alunoId));
             if (aluno.getRole() != UsuarioRole.ALUNO) {
                 throw new IllegalArgumentException("Somente usuarios com papel ALUNO podem ser responsaveis");
+            }
+            if (!authorizationService.podeVincularAluno(canteiro, aluno, professor)) {
+                throw new org.springframework.security.access.AccessDeniedException(
+                        "Aluno fora do escopo da UEP do canteiro");
             }
             alunos.add(aluno);
         }
@@ -201,7 +210,12 @@ public class CanteiroService {
     @Transactional(readOnly = true)
     public List<AlunoResumoDTO> listarAlunos(Usuario professor) {
         authorizationService.exigirProfessor(professor);
-        return usuarioRepository.findAllByRoleOrderByNome(UsuarioRole.ALUNO).stream()
+        List<Usuario> alunos = authorizationService.eAdmin(professor)
+                ? usuarioRepository.findAllByRoleOrderByNome(UsuarioRole.ALUNO)
+                : !Uep.valida(professor.getUep())
+                ? List.of()
+                : usuarioRepository.findAllDisponiveisParaUep(UsuarioRole.ALUNO, professor.getUep());
+        return alunos.stream()
                 .map(AlunoResumoDTO::from)
                 .toList();
     }

@@ -5,6 +5,7 @@ import com.gestao.uep.domain.cultivo.ModeloCultivo;
 import com.gestao.uep.domain.cultivo.ModeloCultivoRepository;
 import com.gestao.uep.domain.canteiro.dto.AtualizarFichaCampoDTO;
 import com.gestao.uep.domain.usuario.Usuario;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
 import java.math.BigDecimal;
@@ -33,6 +34,12 @@ public class PrevisaoColheitaService {
                     .orElseThrow(() -> new IllegalArgumentException("Modelo de cultivo nao encontrado"));
             if (!modelo.isAtivo()) {
                 throw new IllegalArgumentException("O modelo de cultivo selecionado esta inativo");
+            }
+            if (ficha.getCanteiro() != null
+                    && ficha.getCanteiro().getUep() != null
+                    && modelo.getUep() != null
+                    && !ficha.getCanteiro().getUep().equals(modelo.getUep())) {
+                throw new AccessDeniedException("Modelo de cultivo nao pertence a UEP do canteiro");
             }
         }
 

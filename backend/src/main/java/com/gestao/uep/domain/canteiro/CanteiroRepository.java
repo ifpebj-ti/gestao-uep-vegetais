@@ -7,4 +7,6 @@ import java.util.List;
 public interface CanteiroRepository extends JpaRepository<Canteiro, String> {
 
     List<Canteiro> findAllByOrderByCodigoAsc();
+
+    List<Canteiro> findAllByUepOrderByCodigoAsc(String uep);
 }

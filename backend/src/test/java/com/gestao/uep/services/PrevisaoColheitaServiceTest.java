@@ -102,6 +102,19 @@ class PrevisaoColheitaServiceTest {
     }
 
     @Test
+    void rejeitaModeloDeOutraUepDoCanteiro() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Manga", UnidadeProducao.KG, "0.6", null, "1");
+        modelo.setUep("fruticultura");
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+
+        assertThatThrownBy(() -> new PrevisaoColheitaService(modeloRepository).aplicar(
+                ficha(), dados(modeloId, "10", null), null))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP do canteiro");
+    }
+
+    @Test
     void mantemAvisoQuandoModeloNaoTemMediaPorPlanta() {
         UUID modeloId = UUID.randomUUID();
         ModeloCultivo modelo = modelo("Brócolo", UnidadeProducao.UNIDADE, null, null, "1");
@@ -127,6 +140,7 @@ class PrevisaoColheitaServiceTest {
         modelo.setUnidadeProducao(unidade);
         modelo.setFatorAproveitamento(new BigDecimal(fator));
         modelo.setAtivo(true);
+        modelo.setUep("olericultura");
         return modelo;
     }
 

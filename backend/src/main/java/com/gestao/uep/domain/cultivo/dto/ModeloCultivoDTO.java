@@ -8,6 +8,7 @@ import java.util.UUID;
 
 public record ModeloCultivoDTO(
         UUID id,
+        String uep,
         String cultura,
         String variedade,
         String categoria,
@@ -25,6 +26,7 @@ public record ModeloCultivoDTO(
     public static ModeloCultivoDTO from(ModeloCultivo modelo) {
         return new ModeloCultivoDTO(
                 modelo.getId(),
+                modelo.getUep(),
                 modelo.getCultura(),
                 modelo.getVariedade(),
                 modelo.getCategoria(),

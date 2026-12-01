@@ -37,6 +37,17 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
 
     List<Usuario> findAllByRoleOrderByNome(UsuarioRole role);
 
+    @Query("select distinct u from Usuario u "
+            + "where u.role = :role and ("
+            + "not exists (select cr.id from CanteiroResponsavel cr where cr.usuario.id = u.id) "
+            + "or exists (select cr2.id from CanteiroResponsavel cr2 "
+            + "where cr2.usuario.id = u.id and cr2.canteiro.uep = :uep)) "
+            + "order by u.nome")
+    List<Usuario> findAllDisponiveisParaUep(
+            @Param("role") UsuarioRole role,
+            @Param("uep") String uep
+    );
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from Usuario u where u.id = :id")
     Usuario findByIdForUpdate(@Param("id") UUID id);

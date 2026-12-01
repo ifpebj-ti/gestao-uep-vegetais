@@ -7,6 +7,7 @@ import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Pattern;
 import jakarta.validation.constraints.Size;
 
 import java.math.BigDecimal;
@@ -23,6 +24,7 @@ public record AtualizarModeloCultivoDTO(
         @NotNull @DecimalMin("0.0001") BigDecimal pesoMedioKgPorPlanta,
         @NotNull UnidadeProducao unidadeProducao,
         @NotNull @DecimalMin("0.0001") @DecimalMax("1.0000") BigDecimal fatorAproveitamento,
-        Boolean ativo
+        Boolean ativo,
+        @Pattern(regexp = "olericultura|fruticultura") String uep
 ) {
 }
