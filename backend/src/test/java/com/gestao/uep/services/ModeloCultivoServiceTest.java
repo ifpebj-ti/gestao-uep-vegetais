@@ -46,6 +46,7 @@ class ModeloCultivoServiceTest {
     @Test
     void adminListaModelosDasDuasUeps() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        when(authorizationService.eAdmin(admin)).thenReturn(true);
         when(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()).thenReturn(List.of(modelo()));
 
         assertThat(service().listarAtivos(admin)).hasSize(1);
