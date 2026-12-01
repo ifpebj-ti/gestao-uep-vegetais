@@ -68,14 +68,18 @@ jobs:
           test "${PROJECT_NAME}" != "gestao-uep-pgdata"
           test -n "${GITHUB_RUN_ID}"
           test_password="Homo-${GITHUB_RUN_ID}-Test-2026!"
+          db_password="${PROJECT_NAME}-db"
           jwt_secret="$(openssl rand -hex 32)"
+          echo "::add-mask::${test_password}"
+          echo "::add-mask::${db_password}"
+          echo "::add-mask::${jwt_secret}"
           cat > .env.homologation <<EOF
           COMPOSE_PROJECT_NAME=${PROJECT_NAME}
           HOMOLOGATION_NETWORK=${PROJECT_NAME}-network
           HOMOLOGATION_DB_VOLUME=${PROJECT_NAME}-pgdata
           HOMOLOGATION_DB_NAME=gestao_uep_homologation
           HOMOLOGATION_DB_USER=postgres
-          HOMOLOGATION_DB_PASSWORD=${PROJECT_NAME}-db
+          HOMOLOGATION_DB_PASSWORD=${db_password}
           HOMOLOGATION_JWT_SECRET=${jwt_secret}
           HOMOLOGATION_FRONTEND_PORT=18080
           HOMOLOGATION_BACKEND_PORT=18081

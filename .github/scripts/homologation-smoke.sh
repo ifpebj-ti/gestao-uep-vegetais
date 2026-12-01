@@ -8,6 +8,9 @@ anonymous_probes="${HOMOLOGATION_CONTRACT_PROBES:-/api/auth/me|401,403;/api/cant
 authenticated_probes="${HOMOLOGATION_AUTHENTICATED_PROBES:-/api/auth/me|200}"
 tmp_dir="$(mktemp -d)"
 response_file="${tmp_dir}/response.json"
+cookie_jar="${tmp_dir}/cookies.txt"
+csrf_header='X-XSRF-TOKEN'
+csrf_token=''
 trap 'rm -rf "${tmp_dir}"' EXIT
 
 log() {
@@ -24,16 +27,28 @@ request_status() {
   local url="$2"
   local token="${3:-}"
   local body="${4:-}"
-  local -a args=(--silent --show-error --max-time "${timeout_seconds}" --output "${response_file}" --write-out '%{http_code}' -X "${method}")
+  local -a args=(--silent --show-error --max-time "${timeout_seconds}" --output "${response_file}" --write-out '%{http_code}' --cookie "${cookie_jar}" --cookie-jar "${cookie_jar}" -X "${method}")
 
   if [[ -n "${token}" ]]; then
     args+=(--header "Authorization: Bearer ${token}")
+  fi
+  if [[ -n "${csrf_token}" ]]; then
+    args+=(--header "${csrf_header}: ${csrf_token}")
   fi
   if [[ -n "${body}" ]]; then
     args+=(--header 'Content-Type: application/json' --data "${body}")
   fi
 
   curl "${args[@]}" "${url}"
+}
+
+bootstrap_csrf() {
+  local status
+  status="$(request_status GET "${backend_url}/api/auth/csrf")"
+  [[ "${status}" == "200" ]] || fail "token CSRF: esperado 200, recebido ${status}"
+  csrf_token="$(jq -r --arg header "${csrf_header}" 'select(.headerName == $header) | .token // empty' "${response_file}")"
+  [[ -n "${csrf_token}" ]] || fail "token CSRF: resposta invalida ou sem token"
+  log "token CSRF: obtido"
 }
 
 status_allowed() {
@@ -83,6 +98,7 @@ if [[ "${HOMOLOGATION_RUN_AUTH_FLOW:-false}" == "true" ]]; then
   : "${HOMOLOGATION_AUTH_EMAIL:?HOMOLOGATION_AUTH_EMAIL é obrigatório no fluxo autenticado}"
   : "${HOMOLOGATION_AUTH_PASSWORD:?HOMOLOGATION_AUTH_PASSWORD é obrigatório no fluxo autenticado}"
 
+  bootstrap_csrf
   login_body="$(jq -nc --arg email "${HOMOLOGATION_AUTH_EMAIL}" --arg senha "${HOMOLOGATION_AUTH_PASSWORD}" '{email:$email,senha:$senha}')"
   login_status="$(request_status POST "${backend_url}/api/auth/login" "" "${login_body}")"
   [[ "${login_status}" == "200" ]] || fail "login por senha: esperado 200, recebido ${login_status}"
@@ -109,6 +125,7 @@ if [[ "${HOMOLOGATION_RUN_AUTH_FLOW:-false}" == "true" ]]; then
 fi
 
 if [[ "${HOMOLOGATION_CHECK_GOOGLE_NEGATIVE:-false}" == "true" ]]; then
+  [[ -n "${csrf_token}" ]] || bootstrap_csrf
   google_body='{"credential":"homologation-invalid-google-credential"}'
   google_status="$(request_status POST "${backend_url}/api/auth/login/google" "" "${google_body}")"
   status_allowed "${google_status}" "401,422" || fail "Google inválido: esperado 401 ou 422, recebido ${google_status}"
