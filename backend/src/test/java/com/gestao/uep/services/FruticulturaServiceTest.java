@@ -182,6 +182,25 @@ class FruticulturaServiceTest {
     }
 
     @Test
+    void rejeitaManejoVinculadoAPlantaRemovida() {
+        PlantaPomar removida = new PlantaPomar(
+                quadra, "P-REMOVIDA", "Banana", 1, 2, EstadoPlantaPomar.REMOVIDA
+        );
+        UUID plantaId = UUID.randomUUID();
+        ManejoPomarInputDTO dados = new ManejoPomarInputDTO(
+                plantaId, TipoManejoPomar.ADUBACAO, "Adubacao de cobertura",
+                Instant.parse("2026-01-10T10:00:00Z"), SituacaoManejoPomar.CONCLUIDO
+        );
+        when(quadraRepository.findById("banana")).thenReturn(Optional.of(quadra));
+        when(plantaRepository.findById(plantaId)).thenReturn(Optional.of(removida));
+
+        assertThatThrownBy(() -> service.criarManejo("banana", dados, professor))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("planta removida");
+        verify(manejoRepository, never()).save(any(ManejoPomar.class));
+    }
+
+    @Test
     void criaAtualizaEListaEquipamento() {
         EquipamentoPomarInputDTO dados = new EquipamentoPomarInputDTO(
                 "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 4, 3, "unidades",
