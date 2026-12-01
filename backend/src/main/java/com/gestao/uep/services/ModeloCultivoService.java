@@ -7,6 +7,7 @@ import com.gestao.uep.domain.cultivo.dto.ModeloCultivoDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.Uep;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -60,6 +61,11 @@ public class ModeloCultivoService {
 
     @Transactional
     public ModeloCultivoDTO atualizar(UUID id, AtualizarModeloCultivoDTO dados, Usuario usuario) {
+        authorizationService.exigirProfessor(usuario);
+        if (!authorizationService.eAdmin(usuario)
+                && (usuario == null || !Uep.valida(usuario.getUep()))) {
+            throw new AccessDeniedException("Professor sem UEP persistida");
+        }
         ModeloCultivo modelo = repository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Modelo de cultivo nao encontrado"));
         authorizationService.exigirModelo(modelo, usuario);
