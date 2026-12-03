@@ -39,6 +39,10 @@ RUN npm run build
 # ---- Estágio 3: Servir com Nginx ----
 FROM nginx:stable-alpine-slim AS production
 
+# Atualize os pacotes da camada final para incorporar correções de segurança
+# publicadas após a criação da imagem base (BusyBox, OpenSSL e similares).
+RUN apk upgrade --no-cache
+
 # Remova a configuração padrão do Nginx
 RUN rm /etc/nginx/conf.d/default.conf
 
