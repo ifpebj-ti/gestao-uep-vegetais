@@ -44,7 +44,7 @@ FROM nginx:stable-alpine-slim AS production
 RUN apk upgrade --no-cache
 
 # Remova a configuração padrão do Nginx
-RUN rm /etc/nginx/conf.d/default.conf
+RUN rm -f /etc/nginx/conf.d/default.conf
 
 # Copie configuração customizada do Nginx
 COPY nginx.conf /etc/nginx/conf.d/default.conf
