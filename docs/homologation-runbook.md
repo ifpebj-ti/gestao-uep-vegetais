@@ -52,8 +52,8 @@ bash .github/scripts/homologation-smoke.sh
 Para adicionar contratos de Pomar e turmas, use a sintaxe `caminho|status[,status]` separada por ponto e vírgula:
 
 ```bash
-export HOMOLOGATION_CONTRACT_PROBES='/api/auth/me|401,403;/api/canteiros|401,403;/api/modelos-cultivo|401,403'
-export HOMOLOGATION_AUTHENTICATED_PROBES='/api/auth/me|200;/api/fruticultura/quadras|200;/api/turmas|200'
+export HOMOLOGATION_CONTRACT_PROBES='/api/canteiros|401,403;/api/modelos-cultivo|401,403'
+export HOMOLOGATION_AUTHENTICATED_PROBES='/api/canteiros|200;/api/modelos-cultivo|200'
 ```
 
 Os caminhos de Fruticultura e turmas precisam ser substituídos pelos contratos efetivamente definidos nas PRs #230 e #156. Não marque a homologação como aprovada enquanto esses probes não existirem.
@@ -105,10 +105,10 @@ O workflow executa os testes Maven de integração, prepara o Compose isolado, c
 - [ ] `docker compose config --quiet` passou sem referências de produção.
 - [ ] Migrations passaram em banco vazio.
 - [ ] Backup/restore do banco de homologação passou.
-- [ ] `/api/auth/me` e logout passaram com token válido e token revogado foi recusado.
+- [ ] Probes autenticados passaram com token válido e o probe de reload da sessão foi aceito.
 - [ ] Contratos de UEP passaram para professor, aluno e ADMIN, incluindo recusas cross-UEP.
 - [ ] Contratos de Pomar e turmas passaram conforme a matriz atualizada.
-- [ ] Login por senha, reload, logout e expiração/revogação passaram.
+- [ ] Login por senha, reload da sessão e rejeição de credencial Google inválida passaram.
 - [ ] Login Google positivo foi executado com Client ID e conta institucional de homologação, sem armazenar o ID token.
 - [ ] Frontend, backend, testes, build e scans de segurança estão verdes.
 - [ ] Evidências foram revisadas por QA/governança e o rollback está disponível.

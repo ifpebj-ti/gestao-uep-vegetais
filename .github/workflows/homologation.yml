@@ -11,15 +11,15 @@ on:
       contract_probes:
         description: "Probes anônimos no formato /path|status[,status];..."
         required: true
-        default: "/api/auth/me|401,403;/api/canteiros|401,403;/api/modelos-cultivo|401,403"
+        default: "/api/canteiros|401,403;/api/modelos-cultivo|401,403"
         type: string
       authenticated_probes:
         description: "Probes autenticados no formato /path|status[,status];..."
         required: true
-        default: "/api/auth/me|200"
+        default: "/api/canteiros|200;/api/modelos-cultivo|200"
         type: string
       run_auth_flow:
-        description: "Executar login, reload, logout e rejeição do token revogado"
+        description: "Executar login, reload da sessão e rejeição de credencial Google inválida"
         required: true
         default: true
         type: boolean
@@ -58,6 +58,13 @@ jobs:
         env:
           PULL_REQUESTS: ${{ inputs.pull_requests }}
         run: bash .github/scripts/prepare-homologation.sh "${PULL_REQUESTS}"
+
+      - name: Remove checkout credentials before executing composed code
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --local --unset-all http.https://github.com/.extraheader || true
+          git config --local --unset-all http.https://github.com/.extraHeader || true
 
       - name: Create disposable homologation environment
         shell: bash

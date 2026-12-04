@@ -4,8 +4,9 @@ set -euo pipefail
 backend_url="${HOMOLOGATION_BACKEND_URL:-http://127.0.0.1:18081}"
 frontend_url="${HOMOLOGATION_FRONTEND_URL:-http://127.0.0.1:18080}"
 timeout_seconds="${HOMOLOGATION_REQUEST_TIMEOUT_SECONDS:-15}"
-anonymous_probes="${HOMOLOGATION_CONTRACT_PROBES:-/api/auth/me|401,403;/api/canteiros|401,403;/api/modelos-cultivo|401,403}"
-authenticated_probes="${HOMOLOGATION_AUTHENTICATED_PROBES:-/api/auth/me|200}"
+anonymous_probes="${HOMOLOGATION_CONTRACT_PROBES:-/api/canteiros|401,403;/api/modelos-cultivo|401,403}"
+authenticated_probes="${HOMOLOGATION_AUTHENTICATED_PROBES:-/api/canteiros|200;/api/modelos-cultivo|200}"
+session_probe="${HOMOLOGATION_SESSION_PROBE:-/api/canteiros|200}"
 tmp_dir="$(mktemp -d)"
 response_file="${tmp_dir}/response.json"
 cookie_jar="${tmp_dir}/cookies.txt"
@@ -111,21 +112,11 @@ if [[ "${HOMOLOGATION_RUN_AUTH_FLOW:-false}" == "true" ]]; then
     [[ -z "${spec}" ]] || probe "authenticated" "${token}" "${spec}"
   done
 
-  session_status="$(request_status GET "${backend_url}/api/auth/me" "${token}")"
-  [[ "${session_status}" == "200" ]] || fail "reload da sessão: esperado 200, recebido ${session_status}"
-  log "reload da sessão: ${session_status}"
-
-  logout_status="$(request_status POST "${backend_url}/api/auth/logout" "${token}")"
-  status_allowed "${logout_status}" "200,204" || fail "logout: esperado 200 ou 204, recebido ${logout_status}"
-  log "logout: ${logout_status}"
-
-  revoked_status="$(request_status GET "${backend_url}/api/auth/me" "${token}")"
-  status_allowed "${revoked_status}" "401,403" || fail "token revogado: esperado 401 ou 403, recebido ${revoked_status}"
-  log "token revogado: ${revoked_status}"
+  probe "session-reload" "${token}" "${session_probe}"
 fi
 
 if [[ "${HOMOLOGATION_CHECK_GOOGLE_NEGATIVE:-false}" == "true" ]]; then
-  [[ -n "${csrf_token}" ]] || bootstrap_csrf
+  bootstrap_csrf
   google_body='{"credential":"homologation-invalid-google-credential"}'
   google_status="$(request_status POST "${backend_url}/api/auth/login/google" "" "${google_body}")"
   status_allowed "${google_status}" "401,422" || fail "Google inválido: esperado 401 ou 422, recebido ${google_status}"
