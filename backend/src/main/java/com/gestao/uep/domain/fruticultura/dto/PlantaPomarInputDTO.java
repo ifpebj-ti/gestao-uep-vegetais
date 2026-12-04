@@ -11,6 +11,7 @@ public record PlantaPomarInputDTO(
         @NotBlank @Size(max = 120) String cultura,
         @NotNull @Min(0) Integer coluna,
         @NotNull @Min(0) Integer linha,
-        @NotNull EstadoPlantaPomar estado
+        @NotNull EstadoPlantaPomar estado,
+        Long versao
 ) {
 }

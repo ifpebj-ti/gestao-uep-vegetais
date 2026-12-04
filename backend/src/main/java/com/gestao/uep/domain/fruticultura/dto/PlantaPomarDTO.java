@@ -14,6 +14,7 @@ public record PlantaPomarDTO(
         Integer coluna,
         Integer linha,
         EstadoPlantaPomar estado,
+        long versao,
         Instant criadoEm,
         Instant atualizadoEm
 ) {
@@ -27,6 +28,7 @@ public record PlantaPomarDTO(
                 planta.getColuna(),
                 planta.getLinha(),
                 planta.getEstado(),
+                planta.getVersao(),
                 planta.getCriadoEm(),
                 planta.getAtualizadoEm()
         );

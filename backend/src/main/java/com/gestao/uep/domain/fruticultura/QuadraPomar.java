@@ -35,7 +35,7 @@ public class QuadraPomar {
     @Column(length = 64)
     private String id;
 
-    @Column(nullable = false, unique = true, length = 32)
+    @Column(nullable = false, length = 32)
     private String codigo;
 
     @Column(nullable = false, length = 120)
@@ -119,6 +119,28 @@ public class QuadraPomar {
             BigDecimal alturaPx,
             BigDecimal rotacaoGraus
     ) {
+        this(id, codigo, nome, tipo, tipoFruteira, culturas, origemXPx, origemYPx, colunas, linhas,
+                passoXPx, passoYPx, larguraPx, alturaPx, rotacaoGraus, null);
+    }
+
+    public QuadraPomar(
+            String id,
+            String codigo,
+            String nome,
+            TipoQuadraPomar tipo,
+            TipoFruteira tipoFruteira,
+            List<String> culturas,
+            Integer origemXPx,
+            Integer origemYPx,
+            Integer colunas,
+            Integer linhas,
+            BigDecimal passoXPx,
+            BigDecimal passoYPx,
+            BigDecimal larguraPx,
+            BigDecimal alturaPx,
+            BigDecimal rotacaoGraus,
+            Usuario atualizadoPor
+    ) {
         this.id = id;
         this.codigo = codigo;
         this.nome = nome;
@@ -135,6 +157,7 @@ public class QuadraPomar {
         this.larguraPx = larguraPx;
         this.alturaPx = alturaPx;
         this.rotacaoGraus = rotacaoGraus;
+        this.atualizadoPor = atualizadoPor;
     }
 
     public void atualizar(
@@ -158,7 +181,10 @@ public class QuadraPomar {
         this.nome = nome;
         this.tipo = tipo;
         this.tipoFruteira = tipoFruteira;
-        this.culturas = new ArrayList<>(culturas);
+        this.culturas.clear();
+        if (culturas != null) {
+            this.culturas.addAll(culturas);
+        }
         this.origemXPx = origemXPx;
         this.origemYPx = origemYPx;
         this.colunas = colunas;

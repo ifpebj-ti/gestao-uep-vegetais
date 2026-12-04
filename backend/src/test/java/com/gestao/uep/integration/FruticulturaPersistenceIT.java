@@ -1,26 +1,72 @@
 package com.gestao.uep.integration;
 
+import com.gestao.uep.domain.canteiro.Canteiro;
+import com.gestao.uep.domain.canteiro.CanteiroRepository;
+import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
+import com.gestao.uep.domain.fruticultura.CategoriaEquipamentoPomar;
+import com.gestao.uep.domain.fruticultura.EquipamentoPomar;
+import com.gestao.uep.domain.fruticultura.EquipamentoPomarRepository;
+import com.gestao.uep.domain.fruticultura.EstadoEquipamentoPomar;
+import com.gestao.uep.domain.fruticultura.EstadoPlantaPomar;
+import com.gestao.uep.domain.fruticultura.PlantaPomar;
+import com.gestao.uep.domain.fruticultura.PlantaPomarRepository;
+import com.gestao.uep.domain.fruticultura.QuadraPomar;
+import com.gestao.uep.domain.fruticultura.QuadraPomarRepository;
+import com.gestao.uep.domain.fruticultura.SituacaoManejoPomar;
+import com.gestao.uep.domain.fruticultura.TipoFruteira;
+import com.gestao.uep.domain.fruticultura.TipoManejoPomar;
+import com.gestao.uep.domain.fruticultura.TipoQuadraPomar;
+import com.gestao.uep.domain.fruticultura.dto.EquipamentoPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.ManejoPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.PlantaPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.QuadraPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.QuadraPomarResponsaveisDTO;
+import com.gestao.uep.domain.usuario.Usuario;
+import com.gestao.uep.domain.usuario.UsuarioRepository;
+import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.services.CanteiroService;
+import com.gestao.uep.services.FruticulturaConflictException;
+import com.gestao.uep.services.FruticulturaService;
+import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.orm.ObjectOptimisticLockingFailureException;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.test.context.ActiveProfiles;
 
+import javax.sql.DataSource;
+import java.math.BigDecimal;
+import java.time.Instant;
+import java.time.LocalDate;
+import java.util.List;
+import java.util.UUID;
+
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 @SpringBootTest
 @ActiveProfiles("integration")
 class FruticulturaPersistenceIT {
 
-    @Autowired
-    private JdbcTemplate jdbcTemplate;
+    @Autowired private JdbcTemplate jdbcTemplate;
+    @Autowired private DataSource dataSource;
+    @Autowired private FruticulturaService fruticulturaService;
+    @Autowired private CanteiroService canteiroService;
+    @Autowired private UsuarioRepository usuarioRepository;
+    @Autowired private CanteiroRepository canteiroRepository;
+    @Autowired private QuadraPomarRepository quadraRepository;
+    @Autowired private PlantaPomarRepository plantaRepository;
+    @Autowired private EquipamentoPomarRepository equipamentoRepository;
 
     @Test
-    void aplicaMigrationEImportaBootstrapDoPomar() {
+    void aplicaMigrationsV16eV17EImportaBootstrapComConstraintsEIndices() {
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version = '16' AND success = TRUE",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('15','16','17') AND success = TRUE",
                 Integer.class
-        )).isEqualTo(1);
+        )).isEqualTo(3);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM quadras_pomar WHERE ativo = TRUE",
                 Integer.class
@@ -28,11 +74,221 @@ class FruticulturaPersistenceIT {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM equipamentos_pomar WHERE ativo = TRUE",
                 Integer.class
-        )).isEqualTo(10);
+        )).isGreaterThanOrEqualTo(10);
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM information_schema.table_constraints "
-                        + "WHERE table_name = 'quadras_pomar' AND constraint_name = 'ck_quadra_pomar_uep'",
+                "SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'quadras_pomar' "
+                        + "AND indexname = 'uk_quadras_pomar_codigo_ativo'",
                 Integer.class
         )).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'plantas_pomar' "
+                        + "AND indexname = 'uk_plantas_pomar_quadra_posicao_ativa'",
+                Integer.class
+        )).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_indexes WHERE tablename = 'manejos_pomar' "
+                        + "AND indexname = 'idx_manejo_pomar_planta'",
+                Integer.class
+        )).isEqualTo(1);
+    }
+
+    @Test
+    void executaUpgradeDeBancoExistenteNaV15AteV17PreservandoDadosExistentes() {
+        String schema = "it_upgrade_v15_frut";
+        jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        jdbcTemplate.execute("CREATE SCHEMA " + schema);
+        try {
+            Flyway ateV15 = Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas(schema)
+                    .locations("classpath:db/migration")
+                    .target("15")
+                    .load();
+            ateV15.migrate();
+
+            jdbcTemplate.update(
+                    "INSERT INTO " + schema + ".canteiros (id, codigo, nome, uep) VALUES ('c-pre-v16', 'PRE1', 'Pre V16', 'olericultura')");
+
+            Flyway ateUltima = Flyway.configure()
+                    .dataSource(dataSource)
+                    .schemas(schema)
+                    .locations("classpath:db/migration")
+                    .load();
+            ateUltima.migrate();
+
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + schema + ".canteiros WHERE id = 'c-pre-v16'", Integer.class
+            )).isEqualTo(1);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + schema + ".quadras_pomar WHERE ativo = TRUE", Integer.class
+            )).isEqualTo(14);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT COUNT(*) FROM " + schema + ".equipamentos_pomar WHERE ativo = TRUE", Integer.class
+            )).isEqualTo(10);
+        } finally {
+            jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
+        }
+    }
+
+    @Test
+    void exercitaCrudJpaConcorrenciaOtimistaSoftDeleteEIntegridadeEmPostgres() {
+        Usuario profFrut = salvarUsuario("Prof IT Frut", "prof.it.frut@belojardim.ifpe.edu.br",
+                UsuarioRole.PROFESSOR, "fruticultura");
+        Usuario profOler = salvarUsuario("Prof IT Oler", "prof.it.oler@belojardim.ifpe.edu.br",
+                UsuarioRole.PROFESSOR, "olericultura");
+        Usuario alunoA = salvarUsuario("Aluno A", "aluno.a.it@discente.ifpe.edu.br", UsuarioRole.ALUNO, null);
+        Usuario alunoB = salvarUsuario("Aluno B", "aluno.b.it@discente.ifpe.edu.br", UsuarioRole.ALUNO, null);
+
+        // 1. Criacao com passoX=0 quando colunas=1 (compatibilidade PR #227)
+        QuadraPomarInputDTO novaQuadra = new QuadraPomarInputDTO(
+                "ITQ1", "Quadra Integracao", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+                List.of("Goiaba", "Acerola"), 10, 20, 3, 2,
+                new BigDecimal("15.500"), new BigDecimal("16.000"),
+                new BigDecimal("20.000"), new BigDecimal("20.000"), BigDecimal.ZERO, null
+        );
+        var quadraCriada = fruticulturaService.criarQuadra(novaQuadra, profFrut);
+        long versaoInicial = quadraCriada.versao();
+        assertThat(versaoInicial).isGreaterThanOrEqualTo(0L);
+        assertThat(quadraCriada.culturas()).containsExactly("Goiaba", "Acerola");
+
+        // 2. Atualizacao incrementa versao e rejeita versao antiga (409)
+        QuadraPomarInputDTO atualizacao = new QuadraPomarInputDTO(
+                "ITQ1", "Quadra Integracao v1", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+                List.of("Goiaba"), 12, 22, 3, 2,
+                new BigDecimal("15.500"), new BigDecimal("16.000"),
+                new BigDecimal("20.000"), new BigDecimal("20.000"), new BigDecimal("2.500"), versaoInicial
+        );
+        var quadraV1 = fruticulturaService.atualizarQuadra(quadraCriada.id(), atualizacao, profFrut);
+        assertThat(quadraV1.versao()).isGreaterThan(versaoInicial);
+
+        assertThatThrownBy(() -> fruticulturaService.atualizarQuadra(quadraCriada.id(), atualizacao, profFrut))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_CONFLITO_VERSAO);
+
+        // 3. Concorrencia otimista real no PostgreSQL via @Version do Hibernate
+        QuadraPomar copia1 = quadraRepository.findAtivaComCulturasById(quadraCriada.id()).orElseThrow();
+        QuadraPomar copia2 = quadraRepository.findAtivaComCulturasById(quadraCriada.id()).orElseThrow();
+        copia1.atualizar("ITQ1", "Concorrente 1", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+                List.of("Goiaba"), 12, 22, 3, 2, new BigDecimal("15.500"), new BigDecimal("16.000"),
+                new BigDecimal("20.000"), new BigDecimal("20.000"), BigDecimal.ZERO, profFrut);
+        quadraRepository.saveAndFlush(copia1);
+
+        copia2.atualizar("ITQ1", "Concorrente 2", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+                List.of("Goiaba"), 12, 22, 3, 2, new BigDecimal("15.500"), new BigDecimal("16.000"),
+                new BigDecimal("20.000"), new BigDecimal("20.000"), BigDecimal.ZERO, profFrut);
+        assertThatThrownBy(() -> quadraRepository.saveAndFlush(copia2))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+
+        // 4. Plantas: CRUD, colisao de posicao, @Version e manejo
+        var planta = fruticulturaService.criarPlanta(
+                quadraCriada.id(),
+                new PlantaPomarInputDTO("P-IT1", "Goiaba", 1, 1, EstadoPlantaPomar.ATIVA, null),
+                profFrut
+        );
+        assertThat(planta.versao()).isEqualTo(0L);
+
+        assertThatThrownBy(() -> fruticulturaService.criarPlanta(
+                quadraCriada.id(),
+                new PlantaPomarInputDTO("P-IT2", "Goiaba", 1, 1, EstadoPlantaPomar.ATIVA, null),
+                profFrut
+        )).isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_POSICAO_OCUPADA);
+
+        var plantaV1 = fruticulturaService.atualizarPlanta(
+                planta.id(),
+                new PlantaPomarInputDTO("P-IT1", "Goiaba Paluma", 2, 1, EstadoPlantaPomar.ATIVA, 0L),
+                profFrut
+        );
+        assertThat(plantaV1.versao()).isEqualTo(1L);
+
+        PlantaPomar pCopia1 = plantaRepository.findByIdWithQuadra(planta.id()).orElseThrow();
+        PlantaPomar pCopia2 = plantaRepository.findByIdWithQuadra(planta.id()).orElseThrow();
+        pCopia1.atualizar("P-IT1", "Paluma A", 2, 1, EstadoPlantaPomar.ATIVA);
+        plantaRepository.saveAndFlush(pCopia1);
+        pCopia2.atualizar("P-IT1", "Paluma B", 2, 1, EstadoPlantaPomar.ATIVA);
+        assertThatThrownBy(() -> plantaRepository.saveAndFlush(pCopia2))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+
+        var manejo = fruticulturaService.criarManejo(
+                quadraCriada.id(),
+                new ManejoPomarInputDTO(planta.id(), TipoManejoPomar.PODA, "Poda de formacao",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                profFrut
+        );
+        assertThat(manejo.responsavelNome()).isEqualTo("Prof IT Frut");
+        assertThat(fruticulturaService.listarManejos(quadraCriada.id(), profFrut)).hasSize(1);
+
+        // 5. Vinculos de aluno sem UEP + privacidade + bloqueio cross-UEP
+        var responsaveis = fruticulturaService.substituirResponsaveis(
+                quadraCriada.id(),
+                new QuadraPomarResponsaveisDTO(List.of(alunoA.getId(), alunoB.getId())),
+                profFrut
+        );
+        assertThat(responsaveis).hasSize(2);
+
+        // Aluno A enxerga apenas a si proprio em responsaveis (privacidade) e nao acessa equipamentos
+        var quadrasDoAlunoA = fruticulturaService.listarQuadras(alunoA);
+        assertThat(quadrasDoAlunoA).singleElement().satisfies(q -> {
+            assertThat(q.id()).isEqualTo(quadraCriada.id());
+            assertThat(q.responsaveis()).extracting(r -> r.id()).containsExactly(alunoA.getId());
+        });
+        assertThatThrownBy(() -> fruticulturaService.listarEquipamentos(alunoA))
+                .isInstanceOf(AccessDeniedException.class);
+
+        // Bloqueio cross-UEP: Aluno A (vinculado a Fruticultura) nao pode ser vinculado a Olericultura
+        Canteiro canteiroOler = canteiroRepository.saveAndFlush(
+                new Canteiro("it-oler-cross", "OLCR", "Canteiro Cross", "olericultura"));
+        assertThatThrownBy(() -> canteiroService.substituirResponsaveis(
+                canteiroOler.getId(), new ResponsaveisDTO(List.of(alunoA.getId())), profOler))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThat(usuarioRepository.findAllDisponiveisParaUep(UsuarioRole.ALUNO, "olericultura"))
+                .extracting(Usuario::getId)
+                .doesNotContain(alunoA.getId());
+
+        // 6. Soft-delete de quadra libera reutilizacao do codigo ITQ1
+        fruticulturaService.removerQuadra(quadraCriada.id(), profFrut);
+        var reutilizada = fruticulturaService.criarQuadra(novaQuadra, profFrut);
+        assertThat(reutilizada.codigo()).isEqualTo("ITQ1");
+        assertThat(reutilizada.id()).isNotEqualTo(quadraCriada.id());
+
+        // 7. Equipamento: CRUD, @Version e soft-delete
+        var equip = fruticulturaService.criarEquipamento(
+                new EquipamentoPomarInputDTO("Pulverizador IT", CategoriaEquipamentoPomar.FERRAMENTA,
+                        5, 4, "unidades", EstadoEquipamentoPomar.BOM, "Bancada IT", LocalDate.of(2026, 11, 1), null),
+                profFrut
+        );
+        EquipamentoPomar eCopia1 = equipamentoRepository.findById(equip.id()).orElseThrow();
+        EquipamentoPomar eCopia2 = equipamentoRepository.findById(equip.id()).orElseThrow();
+        eCopia1.atualizar("Pulverizador IT A", CategoriaEquipamentoPomar.FERRAMENTA, 5, 3,
+                "unidades", EstadoEquipamentoPomar.BOM, "Bancada IT", null, profFrut);
+        equipamentoRepository.saveAndFlush(eCopia1);
+        eCopia2.atualizar("Pulverizador IT B", CategoriaEquipamentoPomar.FERRAMENTA, 5, 2,
+                "unidades", EstadoEquipamentoPomar.BOM, "Bancada IT", null, profFrut);
+        assertThatThrownBy(() -> equipamentoRepository.saveAndFlush(eCopia2))
+                .isInstanceOf(ObjectOptimisticLockingFailureException.class);
+
+        fruticulturaService.removerEquipamento(equip.id(), profFrut);
+        assertThat(equipamentoRepository.findById(equip.id()).orElseThrow().isAtivo()).isFalse();
+
+        // 8. Integridade CHECK no PostgreSQL real
+        assertThatThrownBy(() -> jdbcTemplate.update(
+                "INSERT INTO quadras_pomar (id, codigo, nome, uep, tipo, tipo_fruteira, origem_x_px, origem_y_px, "
+                        + "colunas, linhas, passo_x_px, passo_y_px, largura_px, altura_px, rotacao_graus) "
+                        + "VALUES ('it-ck-fail', 'CKF', 'Fail', 'olericultura', 'FRUTEIRA', 'GOIABA', 0, 0, 2, 2, 1, 1, 1, 1, 0)"
+        )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    private Usuario salvarUsuario(String nome, String email, UsuarioRole role, String uep) {
+        Usuario existente = usuarioRepository.findByEmail(email);
+        if (existente != null) {
+            return existente;
+        }
+        Usuario usuario = new Usuario(nome, email, "$2a$10$hashIntegracao", role, true);
+        if (uep != null) {
+            usuario.alterarUep(uep);
+        }
+        return usuarioRepository.saveAndFlush(usuario);
     }
 }

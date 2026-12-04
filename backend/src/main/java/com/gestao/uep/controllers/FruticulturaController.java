@@ -151,4 +151,13 @@ public class FruticulturaController {
     ) {
         return service.atualizarEquipamento(id, dados, usuario);
     }
+
+    @DeleteMapping("/equipamentos/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removerEquipamento(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        service.removerEquipamento(id, usuario);
+    }
 }

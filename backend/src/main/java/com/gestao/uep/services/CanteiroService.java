@@ -179,14 +179,24 @@ public class CanteiroService {
         List<UUID> alunoIds = dados == null || dados.alunoIds() == null
                 ? List.of()
                 : dados.alunoIds();
-        if (alunoIds.size() > 3 || alunoIds.stream().distinct().count() != alunoIds.size()) {
+        if (alunoIds.size() > 3
+                || alunoIds.stream().anyMatch(java.util.Objects::isNull)
+                || alunoIds.stream().distinct().count() != alunoIds.size()) {
             throw new IllegalArgumentException("Um canteiro deve possuir de zero a tres alunos sem duplicidade");
         }
 
+        List<UUID> idsOrdenados = alunoIds.stream().sorted().toList();
+        Map<UUID, Usuario> alunosBloqueados = idsOrdenados.isEmpty()
+                ? Map.of()
+                : usuarioRepository.findAllByIdInForUpdate(idsOrdenados).stream()
+                        .collect(Collectors.toMap(Usuario::getId, aluno -> aluno));
+
         List<Usuario> alunos = new ArrayList<>();
         for (UUID alunoId : alunoIds) {
-            Usuario aluno = usuarioRepository.findById(alunoId)
-                    .orElseThrow(() -> new IllegalArgumentException("Aluno nao encontrado: " + alunoId));
+            Usuario aluno = alunosBloqueados.get(alunoId);
+            if (aluno == null) {
+                throw new IllegalArgumentException("Aluno nao encontrado: " + alunoId);
+            }
             if (aluno.getRole() != UsuarioRole.ALUNO) {
                 throw new IllegalArgumentException("Somente usuarios com papel ALUNO podem ser responsaveis");
             }

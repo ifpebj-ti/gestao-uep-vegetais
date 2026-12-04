@@ -3,6 +3,7 @@ package com.gestao.uep.services;
 import com.gestao.uep.domain.canteiro.Canteiro;
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
 import com.gestao.uep.domain.cultivo.ModeloCultivo;
+import com.gestao.uep.domain.fruticultura.QuadraPomarResponsavelRepository;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import org.junit.jupiter.api.Test;
@@ -24,6 +25,9 @@ class CanteiroAuthorizationServiceTest {
 
     @Mock
     private CanteiroResponsavelRepository responsavelRepository;
+
+    @Mock
+    private QuadraPomarResponsavelRepository quadraResponsavelRepository;
 
     @Test
     void professorPodeEditarCanteiroDaPropriaUep() {
@@ -106,12 +110,31 @@ class CanteiroAuthorizationServiceTest {
         Usuario professor = usuario("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
         Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
         Canteiro canteiro = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
-        when(responsavelRepository.existsByUsuarioId(aluno.getId())).thenReturn(true);
-        when(responsavelRepository.existsByUsuarioIdAndUep(aluno.getId(), "olericultura"))
-                .thenReturn(false);
-        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+        when(responsavelRepository.existsByUsuarioIdAndUepNot(aluno.getId(), "olericultura"))
+                .thenReturn(true);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(
+                responsavelRepository,
+                new AlunoUepVinculoService(responsavelRepository, quadraResponsavelRepository)
+        );
 
         assertThat(service.podeVincularAluno(canteiro, aluno, professor)).isFalse();
+    }
+
+    @Test
+    void bloqueiaVinculoEmOlericulturaParaAlunoJaVinculadoNaFruticultura() {
+        Usuario professor = usuario("professor@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
+        when(responsavelRepository.existsByUsuarioIdAndUepNot(aluno.getId(), "olericultura")).thenReturn(false);
+        when(quadraResponsavelRepository.existsByUsuarioIdAndQuadraAtivoTrue(aluno.getId())).thenReturn(true);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(
+                responsavelRepository,
+                new AlunoUepVinculoService(responsavelRepository, quadraResponsavelRepository)
+        );
+
+        assertThat(service.podeVincularAluno(canteiro, aluno, professor)).isFalse();
+        assertThat(service.podeVincularAluno(canteiro, aluno, admin)).isFalse();
     }
 
     @Test

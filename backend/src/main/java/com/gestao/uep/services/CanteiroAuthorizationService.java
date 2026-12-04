@@ -6,6 +6,7 @@ import com.gestao.uep.domain.cultivo.ModeloCultivo;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.Uep;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 
@@ -15,9 +16,19 @@ import java.util.List;
 public class CanteiroAuthorizationService {
 
     private final CanteiroResponsavelRepository responsavelRepository;
+    private final AlunoUepVinculoService vinculoService;
+
+    @Autowired
+    public CanteiroAuthorizationService(
+            CanteiroResponsavelRepository responsavelRepository,
+            AlunoUepVinculoService vinculoService
+    ) {
+        this.responsavelRepository = responsavelRepository;
+        this.vinculoService = vinculoService;
+    }
 
     public CanteiroAuthorizationService(CanteiroResponsavelRepository responsavelRepository) {
-        this.responsavelRepository = responsavelRepository;
+        this(responsavelRepository, new AlunoUepVinculoService(responsavelRepository, null));
     }
 
     public boolean eAdmin(Usuario usuario) {
@@ -66,16 +77,17 @@ public class CanteiroAuthorizationService {
     }
 
     public boolean podeVincularAluno(Canteiro canteiro, Usuario aluno, Usuario operador) {
-        if (aluno == null || aluno.getRole() != UsuarioRole.ALUNO || aluno.getId() == null) {
+        if (canteiro == null || !Uep.valida(canteiro.getUep())
+                || aluno == null || aluno.getRole() != UsuarioRole.ALUNO
+                || aluno.getId() == null || !aluno.isEnabled()) {
             return false;
         }
-        if (eAdmin(operador)) return true;
-        if (operador == null || operador.getRole() != UsuarioRole.PROFESSOR
-                || !mesmaUep(canteiro == null ? null : canteiro.getUep(), operador.getUep())) {
+        if (!eAdmin(operador)
+                && (operador == null || operador.getRole() != UsuarioRole.PROFESSOR
+                || !mesmaUep(canteiro.getUep(), operador.getUep()))) {
             return false;
         }
-        return !responsavelRepository.existsByUsuarioId(aluno.getId())
-                || responsavelRepository.existsByUsuarioIdAndUep(aluno.getId(), canteiro.getUep());
+        return vinculoService.possuiVinculoCompativelComUep(aluno.getId(), canteiro.getUep());
     }
 
     public void exigirModelo(ModeloCultivo modelo, Usuario usuario) {
@@ -107,7 +119,7 @@ public class CanteiroAuthorizationService {
         if (usuario == null || usuario.getRole() != UsuarioRole.ALUNO || usuario.getId() == null) {
             return List.of();
         }
-        return responsavelRepository.findUepsByUsuarioId(usuario.getId());
+        return vinculoService.uepsDoAluno(usuario.getId());
     }
 
     private boolean responsavelDoCanteiro(Canteiro canteiro, Usuario usuario) {

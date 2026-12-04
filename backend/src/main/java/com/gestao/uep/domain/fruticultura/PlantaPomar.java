@@ -13,7 +13,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
-import jakarta.persistence.UniqueConstraint;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 
@@ -21,9 +21,7 @@ import java.time.Instant;
 import java.util.UUID;
 
 @Entity
-@Table(name = "plantas_pomar", uniqueConstraints = @UniqueConstraint(
-        name = "uk_planta_pomar_quadra_codigo", columnNames = {"quadra_id", "codigo"}
-))
+@Table(name = "plantas_pomar")
 @Getter
 @NoArgsConstructor
 public class PlantaPomar {
@@ -52,6 +50,10 @@ public class PlantaPomar {
     @Column(nullable = false, length = 20)
     private EstadoPlantaPomar estado = EstadoPlantaPomar.ATIVA;
 
+    @Version
+    @Column(nullable = false)
+    private long versao;
+
     @Column(name = "criado_em", nullable = false, updatable = false)
     private Instant criadoEm;
 
@@ -74,6 +76,10 @@ public class PlantaPomar {
         this.coluna = coluna;
         this.linha = linha;
         this.estado = estado;
+    }
+
+    public void remover() {
+        this.estado = EstadoPlantaPomar.REMOVIDA;
     }
 
     @PrePersist

@@ -9,6 +9,7 @@ import java.util.UUID;
 
 public record EquipamentoPomarDTO(
         UUID id,
+        String uep,
         String nome,
         CategoriaEquipamentoPomar categoria,
         Integer quantidadeTotal,
@@ -24,6 +25,7 @@ public record EquipamentoPomarDTO(
     public static EquipamentoPomarDTO from(EquipamentoPomar equipamento) {
         return new EquipamentoPomarDTO(
                 equipamento.getId(),
+                equipamento.getUep(),
                 equipamento.getNome(),
                 equipamento.getCategoria(),
                 equipamento.getQuantidadeTotal(),
