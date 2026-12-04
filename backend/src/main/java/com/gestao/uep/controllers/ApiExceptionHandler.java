@@ -4,6 +4,7 @@ import com.gestao.uep.services.CanteiroNotFoundException;
 import com.gestao.uep.services.FruticulturaConflictException;
 import com.gestao.uep.services.FruticulturaNotFoundException;
 import org.springframework.dao.DataIntegrityViolationException;
+import com.gestao.uep.services.RecursoNaoEncontradoException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
@@ -98,5 +99,14 @@ public class ApiExceptionHandler {
             return padrao;
         }
         return exception.getMessage();
+    }
+
+    @ExceptionHandler(RecursoNaoEncontradoException.class)
+    public ResponseEntity<Map<String, String>> recursoNaoEncontrado(RecursoNaoEncontradoException exception) {
+        return ResponseEntity.status(HttpStatus.NOT_FOUND)
+                .body(Map.of(
+                        "codigo", "RECURSO_NAO_ENCONTRADO",
+                        "erro", mensagemSegura(exception, "Recurso nao encontrado")
+                ));
     }
 }

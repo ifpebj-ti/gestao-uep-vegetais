@@ -29,7 +29,24 @@ class PostgresPersistenceIT {
                 Integer.class
         );
 
-        assertThat(appliedMigrations).isGreaterThanOrEqualTo(15);
+        assertThat(appliedMigrations).isGreaterThanOrEqualTo(18);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' "
+                        + "AND table_name IN ('turmas', 'turma_alunos')",
+                Integer.class
+        )).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.table_constraints "
+                        + "WHERE table_schema = 'public' AND table_name = 'turmas' "
+                        + "AND constraint_name = 'ck_turmas_uep' AND constraint_type = 'CHECK'",
+                Integer.class
+        )).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.table_constraints "
+                        + "WHERE table_schema = 'public' AND table_name = 'turma_alunos' "
+                        + "AND constraint_type = 'FOREIGN KEY'",
+                Integer.class
+        )).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' AND table_name = 'canteiros'",
                 Integer.class

@@ -1,3 +1,5 @@
+name: uep-vegetais-integration
+
 services:
   database:
     image: postgres:16-alpine
