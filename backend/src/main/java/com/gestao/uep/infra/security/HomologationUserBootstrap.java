@@ -57,11 +57,15 @@ public class HomologationUserBootstrap implements ApplicationRunner {
     @Transactional
     public void run(ApplicationArguments args) {
         jdbc.execute("LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE");
-        provision("LOCAL_PROFESSOR", "Professor Homologacao", UsuarioRole.PROFESSOR);
-        provision("LOCAL_ALUNO", "Aluno Homologacao", UsuarioRole.ALUNO);
+        provision("LOCAL_ADMIN", "Admin Homologacao", UsuarioRole.ADMIN, null);
+        provision("LOCAL_PROFESSOR_OLERICULTURA", "Professor Olericultura",
+                UsuarioRole.PROFESSOR, "olericultura");
+        provision("LOCAL_PROFESSOR_FRUTICULTURA", "Professor Fruticultura",
+                UsuarioRole.PROFESSOR, "fruticultura");
+        provision("LOCAL_ALUNO", "Aluno Homologacao", UsuarioRole.ALUNO, null);
     }
 
-    private void provision(String prefix, String defaultName, UsuarioRole expectedRole) {
+    private void provision(String prefix, String defaultName, UsuarioRole expectedRole, String expectedUep) {
         String rawEmail = environment.getProperty(prefix + "_EMAIL");
         String password = environment.getProperty(prefix + "_PASSWORD");
         boolean emailMissing = rawEmail == null || rawEmail.isBlank();
@@ -87,16 +91,18 @@ public class HomologationUserBootstrap implements ApplicationRunner {
                     + " e o limite de 72 bytes da senha");
         }
 
-        UsuarioRole detectedRole = emails.identificarPapel(email).orElseThrow(() ->
-                new IllegalStateException(prefix + " deve usar um e-mail institucional permitido"));
-        if (detectedRole != expectedRole) {
-            throw new IllegalStateException(prefix + " deve usar um e-mail de " + expectedRole.name());
-        }
+        validateInstitutionalEmail(email, expectedRole, prefix);
 
         Usuario existing = usuarios.findByEmail(email);
         if (existing != null) {
             if (existing.getRole() != expectedRole) {
                 throw new IllegalStateException("O e-mail de " + prefix + " ja esta em uso por outro papel");
+            }
+            if (expectedUep != null && !expectedUep.equals(existing.getUep())) {
+                throw new IllegalStateException("A conta de " + prefix + " possui uma UEP diferente da esperada");
+            }
+            if (expectedUep == null && existing.getUep() != null) {
+                throw new IllegalStateException("A conta de " + prefix + " nao deve possuir UEP");
             }
             if (!existing.isEnabled()) {
                 throw new IllegalStateException("A conta de " + prefix + " existente esta inativa ou nao verificada");
@@ -104,6 +110,25 @@ public class HomologationUserBootstrap implements ApplicationRunner {
             return;
         }
 
-        usuarios.save(new Usuario(name, email, passwordEncoder.encode(password), expectedRole, true));
+        Usuario created = new Usuario(name, email, passwordEncoder.encode(password), expectedRole, true);
+        if (expectedUep != null) {
+            created.alterarUep(expectedUep);
+        }
+        usuarios.save(created);
+    }
+
+    private void validateInstitutionalEmail(String email, UsuarioRole expectedRole, String prefix) {
+        if (expectedRole == UsuarioRole.ADMIN) {
+            if (!emails.aceitaEmailDocenteAdministrativo(email)) {
+                throw new IllegalStateException(prefix + " deve usar um e-mail institucional administrativo");
+            }
+            return;
+        }
+
+        UsuarioRole detectedRole = emails.identificarPapel(email).orElseThrow(() ->
+                new IllegalStateException(prefix + " deve usar um e-mail institucional permitido"));
+        if (detectedRole != expectedRole) {
+            throw new IllegalStateException(prefix + " deve usar um e-mail de " + expectedRole.name());
+        }
     }
 }

@@ -45,11 +45,14 @@ FROM nginx:stable-alpine-slim AS production
 # publicadas após a criação da imagem base (BusyBox, OpenSSL e similares).
 RUN apk upgrade --no-cache
 
+# The current base image stores the PID under /run/nginx.
+RUN mkdir -p /run/nginx
+
 # Remova a configuração padrão do Nginx
 RUN rm -f /etc/nginx/conf.d/default.conf
 
 # Copie configuração customizada do Nginx
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/http.d/default.conf
 
 # Copie os arquivos estáticos gerados pelo build
 COPY --from=builder /app/dist /usr/share/nginx/html

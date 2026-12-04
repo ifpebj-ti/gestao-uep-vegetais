@@ -8,6 +8,7 @@ import com.gestao.uep.services.EmailInstitucionalService;
 import jakarta.validation.Validator;
 import org.springframework.boot.ApplicationArguments;
 import org.springframework.boot.ApplicationRunner;
+import org.springframework.context.annotation.Profile;
 import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -17,6 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 
 @Component
+@Profile("!homologation")
 public class AdminBootstrap implements ApplicationRunner {
 
     private final Environment ambiente;

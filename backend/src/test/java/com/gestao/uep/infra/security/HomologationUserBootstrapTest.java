@@ -15,9 +15,12 @@ import org.springframework.core.env.Environment;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.crypto.password.PasswordEncoder;
 
+import java.util.HashMap;
+import java.util.Map;
 import java.util.Set;
 
 import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -44,16 +47,14 @@ class HomologationUserBootstrapTest {
     private Validator validator;
 
     @Test
-    void provisionsOnlyConfiguredInstitutionalUsers() {
-        when(environment.getProperty("LOCAL_PROFESSOR_EMAIL"))
-                .thenReturn(" professor@belojardim.ifpe.edu.br ");
-        when(environment.getProperty("LOCAL_PROFESSOR_PASSWORD")).thenReturn("Professor-123!");
-        when(environment.getProperty("LOCAL_PROFESSOR_NAME")).thenReturn("Professor local");
-        when(environment.getProperty("LOCAL_ALUNO_EMAIL")).thenReturn(null);
-        when(environment.getProperty("LOCAL_ALUNO_PASSWORD")).thenReturn(null);
+    void provisionsAllConfiguredProfilesWithExpectedRolesAndUeps() {
+        Map<String, String> properties = propertiesForAllProfiles();
+        when(environment.getProperty(anyString())).thenAnswer(invocation ->
+                properties.get(invocation.getArgument(0)));
         when(validator.validate(any())).thenReturn(Set.of());
-        when(passwordEncoder.encode(anyString())).thenReturn("encoded-password");
-        when(usuarios.findByEmail("professor@belojardim.ifpe.edu.br")).thenReturn(null);
+        when(passwordEncoder.encode(anyString())).thenAnswer(invocation ->
+                "encoded-" + invocation.getArgument(0, String.class));
+        when(usuarios.findByEmail(anyString())).thenReturn(null);
 
         HomologationUserBootstrap bootstrap = new HomologationUserBootstrap(
                 environment,
@@ -67,18 +68,42 @@ class HomologationUserBootstrapTest {
         bootstrap.run(new DefaultApplicationArguments(new String[0]));
 
         ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
-        verify(usuarios).save(captor.capture());
-        Usuario created = captor.getValue();
-        assertEquals("Professor local", created.getNome());
-        assertEquals("professor@belojardim.ifpe.edu.br", created.getUsername());
-        assertEquals(UsuarioRole.PROFESSOR, created.getRole());
-        assertTrue(created.isEnabled());
-        verify(passwordEncoder).encode("Professor-123!");
+        verify(usuarios, org.mockito.Mockito.times(4)).save(captor.capture());
+        Map<String, Usuario> created = captor.getAllValues().stream()
+                .collect(java.util.stream.Collectors.toMap(Usuario::getUsername, usuario -> usuario));
+
+        assertEquals(UsuarioRole.ADMIN, created.get("admin@belojardim.ifpe.edu.br").getRole());
+        assertEquals(UsuarioRole.PROFESSOR, created.get("professor.olericultura@belojardim.ifpe.edu.br").getRole());
+        assertEquals("olericultura", created.get("professor.olericultura@belojardim.ifpe.edu.br").getUep());
+        assertEquals(UsuarioRole.PROFESSOR, created.get("professor.fruticultura@belojardim.ifpe.edu.br").getRole());
+        assertEquals("fruticultura", created.get("professor.fruticultura@belojardim.ifpe.edu.br").getUep());
+        assertEquals(UsuarioRole.ALUNO, created.get("aluno@discente.ifpe.edu.br").getRole());
+        assertTrue(created.values().stream().allMatch(Usuario::isEnabled));
     }
 
     @Test
-    void doesNotCreateAccountsWhenCredentialsAreNotConfigured() {
-        when(environment.getProperty(anyString())).thenReturn(null);
+    void isIdempotentWhenConfiguredAccountsAlreadyMatch() {
+        Map<String, String> properties = propertiesForAllProfiles();
+        Map<String, Usuario> existing = new HashMap<>();
+        existing.put("admin@belojardim.ifpe.edu.br", new Usuario(
+                "Admin", "admin@belojardim.ifpe.edu.br", "hash", UsuarioRole.ADMIN, true));
+        Usuario olericultura = new Usuario(
+                "Professor Olericultura", "professor.olericultura@belojardim.ifpe.edu.br",
+                "hash", UsuarioRole.PROFESSOR, true);
+        olericultura.alterarUep("olericultura");
+        existing.put(olericultura.getUsername(), olericultura);
+        Usuario fruticultura = new Usuario(
+                "Professor Fruticultura", "professor.fruticultura@belojardim.ifpe.edu.br",
+                "hash", UsuarioRole.PROFESSOR, true);
+        fruticultura.alterarUep("fruticultura");
+        existing.put(fruticultura.getUsername(), fruticultura);
+        existing.put("aluno@discente.ifpe.edu.br", new Usuario(
+                "Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO, true));
+
+        when(environment.getProperty(anyString())).thenAnswer(invocation ->
+                properties.get(invocation.getArgument(0)));
+        when(usuarios.findByEmail(anyString())).thenAnswer(invocation ->
+                existing.get(invocation.getArgument(0, String.class)));
 
         HomologationUserBootstrap bootstrap = new HomologationUserBootstrap(
                 environment,
@@ -92,10 +117,42 @@ class HomologationUserBootstrapTest {
         bootstrap.run(new DefaultApplicationArguments(new String[0]));
 
         verify(usuarios, never()).save(any(Usuario.class));
-        verifyNoInteractions(passwordEncoder, validator);
     }
 
-    private static void verifyNoInteractions(Object... mocks) {
-        org.mockito.Mockito.verifyNoInteractions(mocks);
+    @Test
+    void rejectsPartialCredentialsBeforeCreatingAnyAccount() {
+        when(environment.getProperty("LOCAL_ADMIN_EMAIL"))
+                .thenReturn("admin@belojardim.ifpe.edu.br");
+        when(environment.getProperty("LOCAL_ADMIN_PASSWORD")).thenReturn(null);
+
+        HomologationUserBootstrap bootstrap = new HomologationUserBootstrap(
+                environment,
+                jdbc,
+                usuarios,
+                new EmailInstitucionalService(),
+                passwordEncoder,
+                validator
+        );
+
+        assertThrows(IllegalStateException.class,
+                () -> bootstrap.run(new DefaultApplicationArguments(new String[0])));
+        verify(usuarios, never()).save(any(Usuario.class));
+    }
+
+    private Map<String, String> propertiesForAllProfiles() {
+        return Map.ofEntries(
+                Map.entry("LOCAL_ADMIN_NAME", "Admin Homologacao"),
+                Map.entry("LOCAL_ADMIN_EMAIL", "admin@belojardim.ifpe.edu.br"),
+                Map.entry("LOCAL_ADMIN_PASSWORD", "Admin-123!"),
+                Map.entry("LOCAL_PROFESSOR_OLERICULTURA_NAME", "Professor Olericultura"),
+                Map.entry("LOCAL_PROFESSOR_OLERICULTURA_EMAIL", "professor.olericultura@belojardim.ifpe.edu.br"),
+                Map.entry("LOCAL_PROFESSOR_OLERICULTURA_PASSWORD", "Olericultura-123!"),
+                Map.entry("LOCAL_PROFESSOR_FRUTICULTURA_NAME", "Professor Fruticultura"),
+                Map.entry("LOCAL_PROFESSOR_FRUTICULTURA_EMAIL", "professor.fruticultura@belojardim.ifpe.edu.br"),
+                Map.entry("LOCAL_PROFESSOR_FRUTICULTURA_PASSWORD", "Fruticultura-123!"),
+                Map.entry("LOCAL_ALUNO_NAME", "Aluno Homologacao"),
+                Map.entry("LOCAL_ALUNO_EMAIL", "aluno@discente.ifpe.edu.br"),
+                Map.entry("LOCAL_ALUNO_PASSWORD", "Aluno-123!")
+        );
     }
 }
