@@ -25,7 +25,9 @@ FROM node:26-alpine AS builder
 WORKDIR /app
 
 ARG VITE_GOOGLE_CLIENT_ID
+ARG VITE_API_URL=/api
 ENV VITE_GOOGLE_CLIENT_ID=$VITE_GOOGLE_CLIENT_ID
+ENV VITE_API_URL=$VITE_API_URL
 
 # Copie as dependências instaladas
 COPY --from=deps /app/node_modules ./node_modules
@@ -43,11 +45,14 @@ FROM nginx:stable-alpine-slim AS production
 # publicadas após a criação da imagem base (BusyBox, OpenSSL e similares).
 RUN apk upgrade --no-cache
 
+# The current base image stores the PID under /run/nginx.
+RUN mkdir -p /run/nginx
+
 # Remova a configuração padrão do Nginx
 RUN rm -f /etc/nginx/conf.d/default.conf
 
 # Copie configuração customizada do Nginx
-COPY nginx.conf /etc/nginx/conf.d/default.conf
+COPY nginx.conf /etc/nginx/http.d/default.conf
 
 # Copie os arquivos estáticos gerados pelo build
 COPY --from=builder /app/dist /usr/share/nginx/html
