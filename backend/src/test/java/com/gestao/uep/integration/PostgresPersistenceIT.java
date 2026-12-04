@@ -29,7 +29,7 @@ class PostgresPersistenceIT {
                 Integer.class
         );
 
-        assertThat(appliedMigrations).isGreaterThanOrEqualTo(17);
+        assertThat(appliedMigrations).isGreaterThanOrEqualTo(18);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' "
                         + "AND table_name IN ('turmas', 'turma_alunos')",
