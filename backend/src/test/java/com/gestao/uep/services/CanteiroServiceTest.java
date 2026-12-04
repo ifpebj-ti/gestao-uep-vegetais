@@ -103,7 +103,7 @@ class CanteiroServiceTest {
 
         service.atualizarFicha("canteiro-01", dados(null), autora);
 
-        ArgumentCaptor<java.util.Map<String, Object>> snapshot = ArgumentCaptor.forClass(java.util.Map.class);
+        ArgumentCaptor<java.util.Map<String, Object>> snapshot = ArgumentCaptor.captor();
         verify(historicoService).registrarDiferencas(snapshot.capture(), any(FichaCampo.class),
                 org.mockito.ArgumentMatchers.same(autora));
         assertThat(snapshot.getValue()).containsEntry("statusEntrega", "pendente")
@@ -122,7 +122,8 @@ class CanteiroServiceTest {
         TransactionStatus transactionStatus = new SimpleTransactionStatus();
         when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
         ProxyFactory proxyFactory = new ProxyFactory(service);
-        proxyFactory.addAdvice(new TransactionInterceptor(transactionManager,
+        proxyFactory.addAdvice(new TransactionInterceptor(
+                (org.springframework.transaction.TransactionManager) transactionManager,
                 new AnnotationTransactionAttributeSource()));
         CanteiroService transactionalService = (CanteiroService) proxyFactory.getProxy();
 

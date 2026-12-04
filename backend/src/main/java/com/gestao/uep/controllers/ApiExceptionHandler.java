@@ -51,7 +51,7 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(ObjectOptimisticLockingFailureException.class)
-    public ResponseEntity<Map<String, String>> conflitoConcorrencia(ObjectOptimisticLockingFailureException exception) {
+    public ResponseEntity<Map<String, String>> conflitoConcorrencia() {
         return ResponseEntity.status(HttpStatus.CONFLICT)
                 .body(Map.of(
                         "codigo", FruticulturaConflictException.CODIGO_CONFLITO_VERSAO,
