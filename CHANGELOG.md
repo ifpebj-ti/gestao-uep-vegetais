@@ -4,6 +4,27 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.8](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.7...gestao-uep-vegetais-v0.1.8) (2026-12-04)
+
+
+### Features
+
+* **fruticultura:** persist pomar and expose api ([4eeb4f1](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4eeb4f15ce276d3369ed428c23580886dd34f416))
+* **fruticultura:** persist pomar and expose api ([#230](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/230)) ([87bb976](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/87bb976b87c0e5b7c89b3768e823a1bbb1220ccf))
+* **turmas:** persist classes and student enrollment ([d1567fe](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d1567fe13f9d644cb7a5690e17ad1cd370d67a2c))
+* **turmas:** persist classes and student enrollment ([ed24cad](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ed24cad1b44498a2d2b4db83c19a1b5d955c5683))
+
+
+### Bug Fixes
+
+* **ci:** make nginx config cleanup idempotent ([79a4310](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/79a4310947361baf3ecc02763d7939763629bdc7))
+* **ci:** pull fresh frontend base image before Trivy ([5dc3ccc](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/5dc3ccc483ddc7224e38367ed66993420240ca23))
+* **ci:** update frontend Alpine security packages ([d3d611b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d3d611bc9058c4ae30e8b0836afbf1cf3ad6f910))
+* **fruticultura:** endurece autorizacao por UEP, persistencia, concorrencia e adapter da API ([#230](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/230)) ([39a97b0](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/39a97b004aa0ba3644ec0e903a9828bc3e22ed1d))
+* **fruticultura:** reject maneuvers for removed plants ([5704cfd](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/5704cfdd05f3ef81bae00316b12cf4969a9fe197))
+* **quality:** corrigir warnings nos testes de fruticultura ([05bee1b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/05bee1bc6d02ce4f31dd59edf0a2aa15baf0904f))
+* **turmas:** avoid flyway migration version collision ([4bdf4f2](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4bdf4f26ed9e02ead4c689f5f818f909b6964ea5))
+
 ## [0.1.7](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.6...gestao-uep-vegetais-v0.1.7) (2026-12-01)
 
 
