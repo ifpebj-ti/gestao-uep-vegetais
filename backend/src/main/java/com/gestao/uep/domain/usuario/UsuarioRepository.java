@@ -38,10 +38,12 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
     List<Usuario> findAllByRoleOrderByNome(UsuarioRole role);
 
     @Query("select distinct u from Usuario u "
-            + "where u.role = :role and ("
-            + "not exists (select cr.id from CanteiroResponsavel cr where cr.usuario.id = u.id) "
-            + "or exists (select cr2.id from CanteiroResponsavel cr2 "
-            + "where cr2.usuario.id = u.id and cr2.canteiro.uep = :uep)) "
+            + "where u.role = :role and u.ativo = true and u.emailVerificado = true "
+            + "and not exists (select cr.id from CanteiroResponsavel cr "
+            + "where cr.usuario.id = u.id and cr.canteiro.uep <> :uep) "
+            + "and (:uep = 'fruticultura' or not exists ("
+            + "select qr.id from QuadraPomarResponsavel qr "
+            + "where qr.usuario.id = u.id and qr.quadra.ativo = true)) "
             + "order by u.nome")
     List<Usuario> findAllDisponiveisParaUep(
             @Param("role") UsuarioRole role,
@@ -51,4 +53,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("select u from Usuario u where u.id = :id")
     Usuario findByIdForUpdate(@Param("id") UUID id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select u from Usuario u where u.id in :ids order by u.id asc")
+    List<Usuario> findAllByIdInForUpdate(@Param("ids") List<UUID> ids);
 }

@@ -1,0 +1,508 @@
+package com.gestao.uep.services;
+
+import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
+import com.gestao.uep.domain.fruticultura.EquipamentoPomar;
+import com.gestao.uep.domain.fruticultura.EquipamentoPomarRepository;
+import com.gestao.uep.domain.fruticultura.EstadoPlantaPomar;
+import com.gestao.uep.domain.fruticultura.ManejoPomar;
+import com.gestao.uep.domain.fruticultura.ManejoPomarRepository;
+import com.gestao.uep.domain.fruticultura.PlantaPomar;
+import com.gestao.uep.domain.fruticultura.PlantaPomarRepository;
+import com.gestao.uep.domain.fruticultura.QuadraPomar;
+import com.gestao.uep.domain.fruticultura.QuadraPomarRepository;
+import com.gestao.uep.domain.fruticultura.QuadraPomarResponsavel;
+import com.gestao.uep.domain.fruticultura.QuadraPomarResponsavelRepository;
+import com.gestao.uep.domain.fruticultura.TipoFruteira;
+import com.gestao.uep.domain.fruticultura.TipoQuadraPomar;
+import com.gestao.uep.domain.fruticultura.dto.EquipamentoPomarDTO;
+import com.gestao.uep.domain.fruticultura.dto.EquipamentoPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.ManejoPomarDTO;
+import com.gestao.uep.domain.fruticultura.dto.ManejoPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.PlantaPomarDTO;
+import com.gestao.uep.domain.fruticultura.dto.PlantaPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.QuadraPomarDTO;
+import com.gestao.uep.domain.fruticultura.dto.QuadraPomarInputDTO;
+import com.gestao.uep.domain.fruticultura.dto.QuadraPomarResponsaveisDTO;
+import com.gestao.uep.domain.usuario.Usuario;
+import com.gestao.uep.domain.usuario.UsuarioRepository;
+import com.gestao.uep.domain.usuario.UsuarioRole;
+import org.springframework.security.access.AccessDeniedException;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.math.BigDecimal;
+import java.util.ArrayList;
+import java.util.Comparator;
+import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
+import java.util.stream.Collectors;
+
+@Service
+public class FruticulturaService {
+
+    private static final BigDecimal MAX_DECIMAL_10_3 = new BigDecimal("9999999.999");
+
+    private final QuadraPomarRepository quadraRepository;
+    private final PlantaPomarRepository plantaRepository;
+    private final ManejoPomarRepository manejoRepository;
+    private final EquipamentoPomarRepository equipamentoRepository;
+    private final QuadraPomarResponsavelRepository responsavelRepository;
+    private final UsuarioRepository usuarioRepository;
+    private final FruticulturaAuthorizationService authorization;
+
+    public FruticulturaService(
+            QuadraPomarRepository quadraRepository,
+            PlantaPomarRepository plantaRepository,
+            ManejoPomarRepository manejoRepository,
+            EquipamentoPomarRepository equipamentoRepository,
+            QuadraPomarResponsavelRepository responsavelRepository,
+            UsuarioRepository usuarioRepository,
+            FruticulturaAuthorizationService authorization
+    ) {
+        this.quadraRepository = quadraRepository;
+        this.plantaRepository = plantaRepository;
+        this.manejoRepository = manejoRepository;
+        this.equipamentoRepository = equipamentoRepository;
+        this.responsavelRepository = responsavelRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.authorization = authorization;
+    }
+
+    @Transactional(readOnly = true)
+    public List<QuadraPomarDTO> listarQuadras(Usuario usuario) {
+        boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
+        List<QuadraPomar> quadras;
+        if (gestor) {
+            quadras = quadraRepository.findAllAtivasComCulturas();
+        } else {
+            authorization.exigirAcessoLeituraPomar(usuario);
+            List<String> quadraIds = authorization.quadraIdsDoAluno(usuario);
+            if (quadraIds.isEmpty()) {
+                return List.of();
+            }
+            quadras = quadraRepository.findAllAtivasComCulturasByIdIn(quadraIds);
+        }
+        if (quadras.isEmpty()) {
+            return List.of();
+        }
+
+        List<String> ids = quadras.stream().map(QuadraPomar::getId).toList();
+        Map<String, List<PlantaPomarDTO>> plantasPorQuadra = plantaRepository
+                .findAllByQuadraIdsAndEstadoNot(ids, EstadoPlantaPomar.REMOVIDA).stream()
+                .collect(Collectors.groupingBy(
+                        planta -> planta.getQuadra().getId(),
+                        Collectors.mapping(PlantaPomarDTO::from, Collectors.toList())
+                ));
+
+        Map<String, List<AlunoResumoDTO>> responsaveisPorQuadra;
+        if (gestor) {
+            responsaveisPorQuadra = responsavelRepository.findAllByQuadraIdsWithUsuarios(ids).stream()
+                    .collect(Collectors.groupingBy(
+                            vinculo -> vinculo.getQuadra().getId(),
+                            Collectors.mapping(vinculo -> AlunoResumoDTO.from(vinculo.getUsuario()), Collectors.toList())
+                    ));
+        } else {
+            // Privacidade: aluno nao recebe dados pessoais (UUID/e-mail) de outros alunos.
+            List<AlunoResumoDTO> proprio = List.of(AlunoResumoDTO.from(usuario));
+            responsaveisPorQuadra = ids.stream().collect(Collectors.toMap(id -> id, id -> proprio));
+        }
+
+        return quadras.stream()
+                .map(quadra -> QuadraPomarDTO.from(
+                        quadra,
+                        plantasPorQuadra.getOrDefault(quadra.getId(), List.of()),
+                        responsaveisPorQuadra.getOrDefault(quadra.getId(), List.of()),
+                        authorization.podeEditar(quadra, usuario)
+                ))
+                .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public QuadraPomarDTO buscarQuadra(String id, Usuario usuario) {
+        authorization.exigirAcessoQuadraPorId(id, usuario);
+        QuadraPomar quadra = buscarQuadraAtiva(id);
+        return representarIndividual(quadra, usuario);
+    }
+
+    @Transactional
+    public QuadraPomarDTO criarQuadra(QuadraPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        validarQuadra(dados);
+        String codigo = limpar(dados.codigo());
+        if (quadraRepository.existsByCodigoIgnoreCaseAndAtivoTrue(codigo)) {
+            throw FruticulturaConflictException.duplicidade("Codigo de quadra ja cadastrado: " + codigo);
+        }
+        QuadraPomar quadra = new QuadraPomar(
+                "q-" + UUID.randomUUID(),
+                codigo,
+                limpar(dados.nome()),
+                dados.tipo(),
+                dados.tipoFruteira(),
+                culturasLimpas(dados.culturas()),
+                dados.origemXPx(),
+                dados.origemYPx(),
+                dados.colunas(),
+                dados.linhas(),
+                dados.passoXPx(),
+                dados.passoYPx(),
+                dados.larguraPx(),
+                dados.alturaPx(),
+                dados.rotacaoGraus(),
+                usuario
+        );
+        return representarIndividual(quadraRepository.saveAndFlush(quadra), usuario);
+    }
+
+    @Transactional
+    public QuadraPomarDTO atualizarQuadra(String id, QuadraPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        QuadraPomar quadra = buscarQuadraAtiva(id);
+        validarQuadra(dados);
+        if (dados.versao() == null || dados.versao() != quadra.getVersao()) {
+            throw FruticulturaConflictException.versao(
+                    "A quadra foi alterada por outra sessao; recarregue os dados");
+        }
+        String codigo = limpar(dados.codigo());
+        if (!codigo.equalsIgnoreCase(quadra.getCodigo())
+                && quadraRepository.existsByCodigoIgnoreCaseAndAtivoTrueAndIdNot(codigo, id)) {
+            throw FruticulturaConflictException.duplicidade("Codigo de quadra ja cadastrado: " + codigo);
+        }
+        if (plantaRepository.existsPlantaForaDosLimites(
+                id, EstadoPlantaPomar.REMOVIDA, dados.colunas(), dados.linhas())) {
+            throw new IllegalArgumentException(
+                    "Nao e possivel reduzir as dimensoes da quadra enquanto houver plantas fora dos novos limites");
+        }
+        quadra.atualizar(
+                codigo,
+                limpar(dados.nome()),
+                dados.tipo(),
+                dados.tipoFruteira(),
+                culturasLimpas(dados.culturas()),
+                dados.origemXPx(),
+                dados.origemYPx(),
+                dados.colunas(),
+                dados.linhas(),
+                dados.passoXPx(),
+                dados.passoYPx(),
+                dados.larguraPx(),
+                dados.alturaPx(),
+                dados.rotacaoGraus(),
+                usuario
+        );
+        return representarIndividual(quadraRepository.saveAndFlush(quadra), usuario);
+    }
+
+    @Transactional
+    public void removerQuadra(String id, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        QuadraPomar quadra = buscarQuadraAtiva(id);
+        List<PlantaPomar> plantas = plantaRepository
+                .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(id, EstadoPlantaPomar.REMOVIDA);
+        plantas.forEach(PlantaPomar::remover);
+        if (!plantas.isEmpty()) {
+            plantaRepository.saveAll(plantas);
+        }
+        responsavelRepository.deleteAllByQuadraId(id);
+        quadra.remover(usuario);
+        quadraRepository.saveAndFlush(quadra);
+    }
+
+    @Transactional
+    public List<AlunoResumoDTO> substituirResponsaveis(
+            String quadraId,
+            QuadraPomarResponsaveisDTO dados,
+            Usuario usuario
+    ) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        QuadraPomar quadra = buscarQuadraAtiva(quadraId);
+        List<UUID> ids = dados == null || dados.alunoIds() == null ? List.of() : dados.alunoIds();
+        if (ids.stream().anyMatch(Objects::isNull)) {
+            throw new IllegalArgumentException("A lista de alunos nao pode conter identificadores nulos");
+        }
+        if (ids.stream().distinct().count() != ids.size()) {
+            throw new IllegalArgumentException("A lista de alunos nao pode conter duplicidades");
+        }
+
+        // Lock pessimista ordenado por UUID impede condicoes de corrida e deadlocks
+        // em vinculacoes simultaneas entre Olericultura e Fruticultura.
+        List<UUID> idsOrdenados = ids.stream().sorted().toList();
+        List<Usuario> alunos = idsOrdenados.isEmpty()
+                ? List.of()
+                : usuarioRepository.findAllByIdInForUpdate(idsOrdenados);
+        if (alunos.size() != ids.size()) {
+            throw new IllegalArgumentException("Um ou mais alunos informados nao foram encontrados");
+        }
+        for (Usuario aluno : alunos) {
+            if (aluno.getRole() != UsuarioRole.ALUNO || !aluno.isEnabled()) {
+                throw new IllegalArgumentException("Todos os responsaveis devem ser alunos ativos");
+            }
+            if (!authorization.podeVincularAluno(aluno, usuario)) {
+                throw new AccessDeniedException("Aluno possui vinculo incompatível em outra UEP");
+            }
+        }
+
+        responsavelRepository.deleteAllByQuadraId(quadraId);
+        responsavelRepository.flush();
+        List<Usuario> ordenadosPorNome = alunos.stream()
+                .sorted(Comparator.comparing(Usuario::getNome, String.CASE_INSENSITIVE_ORDER))
+                .toList();
+        ordenadosPorNome.forEach(aluno -> responsavelRepository.save(new QuadraPomarResponsavel(quadra, aluno)));
+        return ordenadosPorNome.stream().map(AlunoResumoDTO::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<PlantaPomarDTO> listarPlantas(String quadraId, Usuario usuario) {
+        authorization.exigirAcessoQuadraPorId(quadraId, usuario);
+        buscarQuadraAtiva(quadraId);
+        return plantaRepository.findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(quadraId, EstadoPlantaPomar.REMOVIDA)
+                .stream().map(PlantaPomarDTO::from).toList();
+    }
+
+    @Transactional
+    public PlantaPomarDTO criarPlanta(String quadraId, PlantaPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        QuadraPomar quadra = buscarQuadraAtiva(quadraId);
+        validarPlanta(dados, quadra);
+        if (dados.estado() == EstadoPlantaPomar.REMOVIDA) {
+            throw new IllegalArgumentException("Nao e possivel cadastrar uma planta ja removida");
+        }
+        String codigo = limpar(dados.codigo());
+        if (plantaRepository.existsByQuadraIdAndCodigoIgnoreCaseAndEstadoNot(
+                quadraId, codigo, EstadoPlantaPomar.REMOVIDA)) {
+            throw FruticulturaConflictException.duplicidade("Codigo de planta ja cadastrado na quadra: " + codigo);
+        }
+        if (plantaRepository.existsByQuadraIdAndColunaAndLinhaAndEstadoNot(
+                quadraId, dados.coluna(), dados.linha(), EstadoPlantaPomar.REMOVIDA)) {
+            throw FruticulturaConflictException.posicaoOcupada(
+                    "Ja existe uma planta cadastrada nesta posicao da quadra");
+        }
+        PlantaPomar planta = new PlantaPomar(
+                quadra, codigo, limpar(dados.cultura()), dados.coluna(), dados.linha(), dados.estado());
+        return PlantaPomarDTO.from(plantaRepository.saveAndFlush(planta));
+    }
+
+    @Transactional
+    public PlantaPomarDTO atualizarPlanta(UUID id, PlantaPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        PlantaPomar planta = buscarPlanta(id);
+        QuadraPomar quadra = planta.getQuadra();
+        if (quadra == null || !quadra.isAtivo()) {
+            throw new FruticulturaNotFoundException("Planta", id);
+        }
+        if (planta.getEstado() == EstadoPlantaPomar.REMOVIDA) {
+            throw new IllegalArgumentException("Nao e possivel alterar ou reativar uma planta removida");
+        }
+        validarPlanta(dados, quadra);
+        if (dados.versao() == null || dados.versao() != planta.getVersao()) {
+            throw FruticulturaConflictException.versao(
+                    "A planta foi alterada por outra sessao; recarregue os dados");
+        }
+        String codigo = limpar(dados.codigo());
+        if (dados.estado() != EstadoPlantaPomar.REMOVIDA) {
+            if (!codigo.equalsIgnoreCase(planta.getCodigo())
+                    && plantaRepository.existsByQuadraIdAndCodigoIgnoreCaseAndEstadoNotAndIdNot(
+                            quadra.getId(), codigo, EstadoPlantaPomar.REMOVIDA, id)) {
+                throw FruticulturaConflictException.duplicidade("Codigo de planta ja cadastrado na quadra");
+            }
+            if (plantaRepository.existsByQuadraIdAndColunaAndLinhaAndEstadoNotAndIdNot(
+                    quadra.getId(), dados.coluna(), dados.linha(), EstadoPlantaPomar.REMOVIDA, id)) {
+                throw FruticulturaConflictException.posicaoOcupada(
+                        "Ja existe uma planta cadastrada nesta posicao da quadra");
+            }
+        }
+        planta.atualizar(codigo, limpar(dados.cultura()), dados.coluna(), dados.linha(), dados.estado());
+        return PlantaPomarDTO.from(plantaRepository.saveAndFlush(planta));
+    }
+
+    @Transactional(readOnly = true)
+    public List<ManejoPomarDTO> listarManejos(String quadraId, Usuario usuario) {
+        authorization.exigirAcessoQuadraPorId(quadraId, usuario);
+        buscarQuadraAtiva(quadraId);
+        return manejoRepository.findAllByQuadraIdWithResponsavelOrderByRealizadoEmDesc(quadraId).stream()
+                .map(ManejoPomarDTO::from).toList();
+    }
+
+    @Transactional
+    public ManejoPomarDTO criarManejo(String quadraId, ManejoPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        QuadraPomar quadra = buscarQuadraAtiva(quadraId);
+        if (dados == null || dados.tipo() == null || dados.descricao() == null || dados.descricao().isBlank()
+                || dados.realizadoEm() == null || dados.situacao() == null) {
+            throw new IllegalArgumentException("Dados do manejo sao obrigatorios");
+        }
+        PlantaPomar planta = dados.plantaId() == null ? null : buscarPlanta(dados.plantaId());
+        if (planta != null && !quadraId.equals(planta.getQuadra().getId())) {
+            throw new IllegalArgumentException("A planta nao pertence a quadra informada");
+        }
+        if (planta != null && planta.getEstado() == EstadoPlantaPomar.REMOVIDA) {
+            throw new IllegalArgumentException("Nao e possivel registrar manejo para uma planta removida");
+        }
+        ManejoPomar manejo = new ManejoPomar(
+                quadra,
+                planta,
+                dados.tipo(),
+                limpar(dados.descricao()),
+                dados.realizadoEm(),
+                dados.situacao(),
+                usuario
+        );
+        return ManejoPomarDTO.from(manejoRepository.saveAndFlush(manejo));
+    }
+
+    @Transactional(readOnly = true)
+    public List<EquipamentoPomarDTO> listarEquipamentos(Usuario usuario) {
+        authorization.exigirAcessoEquipamentos(usuario);
+        return equipamentoRepository.findAllByAtivoTrueOrderByNomeAsc().stream()
+                .map(EquipamentoPomarDTO::from).toList();
+    }
+
+    @Transactional
+    public EquipamentoPomarDTO criarEquipamento(EquipamentoPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirAcessoEquipamentos(usuario);
+        validarEquipamento(dados);
+        EquipamentoPomar equipamento = new EquipamentoPomar(
+                limpar(dados.nome()), dados.categoria(), dados.quantidadeTotal(), dados.quantidadeDisponivel(),
+                limpar(dados.unidade()), dados.estado(), limpar(dados.localizacao()), dados.ultimaManutencao(),
+                usuario
+        );
+        return EquipamentoPomarDTO.from(equipamentoRepository.saveAndFlush(equipamento));
+    }
+
+    @Transactional
+    public EquipamentoPomarDTO atualizarEquipamento(UUID id, EquipamentoPomarInputDTO dados, Usuario usuario) {
+        authorization.exigirAcessoEquipamentos(usuario);
+        validarEquipamento(dados);
+        EquipamentoPomar equipamento = equipamentoRepository.findById(id)
+                .filter(EquipamentoPomar::isAtivo)
+                .orElseThrow(() -> new FruticulturaNotFoundException("Equipamento", id));
+        if (dados.versao() == null || dados.versao() != equipamento.getVersao()) {
+            throw FruticulturaConflictException.versao(
+                    "O equipamento foi alterado por outra sessao; recarregue os dados");
+        }
+        equipamento.atualizar(
+                limpar(dados.nome()), dados.categoria(), dados.quantidadeTotal(), dados.quantidadeDisponivel(),
+                limpar(dados.unidade()), dados.estado(), limpar(dados.localizacao()), dados.ultimaManutencao(),
+                usuario
+        );
+        return EquipamentoPomarDTO.from(equipamentoRepository.saveAndFlush(equipamento));
+    }
+
+    @Transactional
+    public void removerEquipamento(UUID id, Usuario usuario) {
+        authorization.exigirAcessoEquipamentos(usuario);
+        EquipamentoPomar equipamento = equipamentoRepository.findById(id)
+                .filter(EquipamentoPomar::isAtivo)
+                .orElseThrow(() -> new FruticulturaNotFoundException("Equipamento", id));
+        equipamento.remover(usuario);
+        equipamentoRepository.saveAndFlush(equipamento);
+    }
+
+    private QuadraPomarDTO representarIndividual(QuadraPomar quadra, Usuario usuario) {
+        List<PlantaPomarDTO> plantas = plantaRepository
+                .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(quadra.getId(), EstadoPlantaPomar.REMOVIDA)
+                .stream().map(PlantaPomarDTO::from).toList();
+        boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
+        List<AlunoResumoDTO> responsaveis = gestor
+                ? responsavelRepository.findAllByQuadraIdWithUsuarioOrderByUsuarioNome(quadra.getId())
+                        .stream().map(QuadraPomarResponsavel::getUsuario).map(AlunoResumoDTO::from).toList()
+                : List.of(AlunoResumoDTO.from(usuario));
+        return QuadraPomarDTO.from(quadra, plantas, responsaveis, authorization.podeEditar(quadra, usuario));
+    }
+
+    private QuadraPomar buscarQuadraAtiva(String id) {
+        return quadraRepository.findAtivaComCulturasById(id)
+                .orElseThrow(() -> new FruticulturaNotFoundException("Quadra", id));
+    }
+
+    private PlantaPomar buscarPlanta(UUID id) {
+        return plantaRepository.findByIdWithQuadra(id)
+                .orElseThrow(() -> new FruticulturaNotFoundException("Planta", id));
+    }
+
+    private void validarQuadra(QuadraPomarInputDTO dados) {
+        if (dados == null || limpar(dados.codigo()).isBlank() || limpar(dados.nome()).isBlank()
+                || dados.tipo() == null || dados.tipoFruteira() == null
+                || dados.culturas() == null || dados.culturas().isEmpty()
+                || dados.origemXPx() == null || dados.origemYPx() == null
+                || dados.colunas() == null || dados.linhas() == null
+                || dados.passoXPx() == null || dados.passoYPx() == null
+                || dados.larguraPx() == null || dados.alturaPx() == null
+                || dados.rotacaoGraus() == null) {
+            throw new IllegalArgumentException("Dados da quadra sao obrigatorios");
+        }
+        if (dados.culturas().stream().map(this::limpar).anyMatch(String::isBlank)) {
+            throw new IllegalArgumentException("As culturas da quadra nao podem ser vazias");
+        }
+        if ((dados.tipo() == TipoQuadraPomar.EQUIPAMENTO) != (dados.tipoFruteira() == TipoFruteira.EQUIPAMENTO)) {
+            throw new IllegalArgumentException("Tipo de quadra e tipo de fruteira devem ser consistentes");
+        }
+        if (dados.origemXPx() < 0 || dados.origemYPx() < 0) {
+            throw new IllegalArgumentException("A origem da quadra nao pode ser negativa");
+        }
+        if (dados.colunas() < 1 || dados.colunas() > 200 || dados.linhas() < 1 || dados.linhas() > 200) {
+            throw new IllegalArgumentException("As dimensoes da quadra devem estar entre 1 e 200");
+        }
+        validarPasso(dados.colunas(), dados.passoXPx(), "passoXPx");
+        validarPasso(dados.linhas(), dados.passoYPx(), "passoYPx");
+        validarDimensaoPositiva(dados.larguraPx(), "larguraPx");
+        validarDimensaoPositiva(dados.alturaPx(), "alturaPx");
+        if (dados.rotacaoGraus().abs().compareTo(new BigDecimal("360")) > 0) {
+            throw new IllegalArgumentException("A rotacao deve estar entre -360 e 360 graus");
+        }
+    }
+
+    private void validarPasso(int quantidade, BigDecimal passo, String campo) {
+        if (passo.compareTo(MAX_DECIMAL_10_3) > 0) {
+            throw new IllegalArgumentException("Valor excede o limite suportado para " + campo);
+        }
+        if (quantidade == 1 && passo.compareTo(BigDecimal.ZERO) < 0) {
+            throw new IllegalArgumentException(campo + " nao pode ser negativo");
+        }
+        if (quantidade > 1 && passo.compareTo(BigDecimal.ZERO) <= 0) {
+            throw new IllegalArgumentException(campo + " deve ser maior que zero quando houver mais de 1 posicao");
+        }
+    }
+
+    private void validarDimensaoPositiva(BigDecimal valor, String campo) {
+        if (valor.compareTo(BigDecimal.ZERO) <= 0 || valor.compareTo(MAX_DECIMAL_10_3) > 0) {
+            throw new IllegalArgumentException(campo + " deve ser maior que zero e dentro do limite suportado");
+        }
+    }
+
+    private void validarPlanta(PlantaPomarInputDTO dados, QuadraPomar quadra) {
+        if (dados == null || limpar(dados.codigo()).isBlank() || limpar(dados.cultura()).isBlank()
+                || dados.coluna() == null || dados.linha() == null || dados.estado() == null) {
+            throw new IllegalArgumentException("Dados da planta sao obrigatorios");
+        }
+        if (dados.coluna() < 0 || dados.coluna() >= quadra.getColunas()
+                || dados.linha() < 0 || dados.linha() >= quadra.getLinhas()) {
+            throw new IllegalArgumentException(
+                    "As coordenadas (coluna, linha) devem estar dentro das dimensoes da quadra");
+        }
+    }
+
+    private void validarEquipamento(EquipamentoPomarInputDTO dados) {
+        if (dados == null || limpar(dados.nome()).isBlank() || dados.categoria() == null
+                || dados.quantidadeTotal() == null || dados.quantidadeDisponivel() == null
+                || limpar(dados.unidade()).isBlank() || dados.estado() == null
+                || limpar(dados.localizacao()).isBlank()) {
+            throw new IllegalArgumentException("Dados do equipamento sao obrigatorios");
+        }
+        if (dados.quantidadeTotal() < 1 || dados.quantidadeDisponivel() < 0) {
+            throw new IllegalArgumentException("Quantidades do equipamento sao invalidas");
+        }
+        if (dados.quantidadeDisponivel() > dados.quantidadeTotal()) {
+            throw new IllegalArgumentException("A quantidade disponivel nao pode exceder a quantidade total");
+        }
+    }
+
+    private List<String> culturasLimpas(List<String> culturas) {
+        return new ArrayList<>(culturas.stream().map(this::limpar).distinct().toList());
+    }
+
+    private String limpar(String valor) {
+        return valor == null ? "" : valor.trim();
+    }
+}

@@ -103,7 +103,7 @@ class CanteiroServiceTest {
 
         service.atualizarFicha("canteiro-01", dados(null), autora);
 
-        ArgumentCaptor<java.util.Map<String, Object>> snapshot = ArgumentCaptor.forClass(java.util.Map.class);
+        ArgumentCaptor<java.util.Map<String, Object>> snapshot = ArgumentCaptor.captor();
         verify(historicoService).registrarDiferencas(snapshot.capture(), any(FichaCampo.class),
                 org.mockito.ArgumentMatchers.same(autora));
         assertThat(snapshot.getValue()).containsEntry("statusEntrega", "pendente")
@@ -122,7 +122,8 @@ class CanteiroServiceTest {
         TransactionStatus transactionStatus = new SimpleTransactionStatus();
         when(transactionManager.getTransaction(any())).thenReturn(transactionStatus);
         ProxyFactory proxyFactory = new ProxyFactory(service);
-        proxyFactory.addAdvice(new TransactionInterceptor(transactionManager,
+        proxyFactory.addAdvice(new TransactionInterceptor(
+                (org.springframework.transaction.TransactionManager) transactionManager,
                 new AnnotationTransactionAttributeSource()));
         CanteiroService transactionalService = (CanteiroService) proxyFactory.getProxy();
 
@@ -258,8 +259,7 @@ class CanteiroServiceTest {
                 UsuarioRole.ALUNO, true);
         Usuario segundo = new Usuario(segundoId, "Caio", "caio@uep.br", "hash", null,
                 UsuarioRole.ALUNO, true);
-        when(usuarioRepository.findById(primeiroId)).thenReturn(Optional.of(primeiro));
-        when(usuarioRepository.findById(segundoId)).thenReturn(Optional.of(segundo));
+        when(usuarioRepository.findAllByIdInForUpdate(any())).thenReturn(List.of(primeiro, segundo));
         when(authorizationService.podeVincularAluno(canteiro, primeiro, professor)).thenReturn(true);
         when(authorizationService.podeVincularAluno(canteiro, segundo, professor)).thenReturn(true);
 
@@ -295,7 +295,7 @@ class CanteiroServiceTest {
         Usuario professor = professor();
         Usuario outroProfessor = new Usuario(professorId, "Bruno", "bruno@uep.br", "hash", null,
                 UsuarioRole.PROFESSOR, true);
-        when(usuarioRepository.findById(professorId)).thenReturn(Optional.of(outroProfessor));
+        when(usuarioRepository.findAllByIdInForUpdate(List.of(professorId))).thenReturn(List.of(outroProfessor));
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
                 new ResponsaveisDTO(List.of(professorId)), professor))
@@ -311,7 +311,7 @@ class CanteiroServiceTest {
         Usuario professor = professor();
         Usuario aluno = new Usuario(alunoId, "Beto", "beto@uep.br", "hash", null,
                 UsuarioRole.ALUNO, true);
-        when(usuarioRepository.findById(alunoId)).thenReturn(Optional.of(aluno));
+        when(usuarioRepository.findAllByIdInForUpdate(List.of(alunoId))).thenReturn(List.of(aluno));
         when(authorizationService.podeVincularAluno(canteiro, aluno, professor)).thenReturn(false);
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",

@@ -21,6 +21,10 @@ public interface CanteiroResponsavelRepository extends JpaRepository<CanteiroRes
             + "where cr.usuario.id = :usuarioId and cr.canteiro.uep = :uep")
     boolean existsByUsuarioIdAndUep(@Param("usuarioId") UUID usuarioId, @Param("uep") String uep);
 
+    @Query("select case when count(cr) > 0 then true else false end from CanteiroResponsavel cr "
+            + "where cr.usuario.id = :usuarioId and cr.canteiro.uep <> :uep")
+    boolean existsByUsuarioIdAndUepNot(@Param("usuarioId") UUID usuarioId, @Param("uep") String uep);
+
     void deleteByCanteiroId(String canteiroId);
 
     @Query("select cr.canteiro.id from CanteiroResponsavel cr where cr.usuario.id = :usuarioId order by cr.canteiro.codigo")
