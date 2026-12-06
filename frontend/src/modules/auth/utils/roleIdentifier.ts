@@ -37,7 +37,6 @@ export function identifyRoleByEmail(
 
   const normalized = email.toLowerCase().trim();
 
-
   const parts = normalized.split('@');
   const domain = parts[1];
 

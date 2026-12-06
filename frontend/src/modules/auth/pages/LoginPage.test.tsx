@@ -156,6 +156,21 @@ describe('LoginPage', () => {
     expect(screen.queryByTestId('dest-frut-aluno-equip')).not.toBeInTheDocument();
   });
 
+  it('deve bloquear redirecionamento de ALUNO de Olericultura para /olericultura/configuracoes via fromPath', async () => {
+    mockSuccessfulLogin({
+      token: 'mock-aluno-oleri',
+      nome: 'Estudante Horta',
+      email: 'aluno@discente.ifpe.edu.br',
+      role: 'ALUNO',
+      uep: 'olericultura',
+    });
+
+    renderLoginPage({ from: { pathname: '/olericultura/configuracoes' } });
+    submitCredentials('aluno@discente.ifpe.edu.br');
+
+    expect(await screen.findByTestId('dest-oleri-aluno-mapa')).toBeInTheDocument();
+  });
+
   it('não deve confiar em fromPath de Fruticultura quando user.uep não estiver confirmada', async () => {
     mockSuccessfulLogin({
       token: 'mock-aluno-sem-uep',

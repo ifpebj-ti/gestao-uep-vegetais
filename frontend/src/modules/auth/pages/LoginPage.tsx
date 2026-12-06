@@ -69,6 +69,12 @@ function isFromPathAllowedForUser(
         if (fromPath.includes('/professor/')) {
             return false;
         }
+        if (
+            fromPath === '/olericultura/configuracoes' ||
+            fromPath.startsWith('/olericultura/configuracoes/')
+        ) {
+            return false;
+        }
         if (fromPath === '/fruticultura/aluno/equipamentos' || fromPath.startsWith('/fruticultura/aluno/equipamentos/')) {
             return false;
         }
