@@ -1,0 +1,345 @@
+name: Full-stack Homologation
+
+on:
+  workflow_dispatch:
+    inputs:
+      pull_requests:
+        description: "PRs aprovadas para compor localmente, em ordem, separadas por virgula"
+        required: true
+        default: "255"
+        type: string
+      contract_probes:
+        description: "Probes anonimos no formato /path|status[,status];..."
+        required: true
+        default: "/api/canteiros|401,403;/api/modelos-cultivo|401,403;/api/fruticultura/quadras|401,403;/api/turmas|401,403"
+        type: string
+      authenticated_probes:
+        description: "Probes autenticados no formato /path|status[,status];..."
+        required: true
+        default: "/api/canteiros|200;/api/modelos-cultivo|200"
+        type: string
+      fruticultura_authenticated_probes:
+        description: "Probes autenticados do perfil Fruticultura no formato /path|status[,status];..."
+        required: true
+        default: "/api/fruticultura/quadras|200;/api/turmas|200"
+        type: string
+      run_auth_flow:
+        description: "Executar login, me, reload, logout, revogacao e CSRF"
+        required: true
+        default: true
+        type: boolean
+      check_google_negative:
+        description: "Confirmar que uma credencial Google invalida e recusada"
+        required: true
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+  pull-requests: read
+
+concurrency:
+  group: homologation-${{ github.ref }}
+  cancel-in-progress: true
+
+jobs:
+  homologation:
+    name: Compose, contracts and rollback rehearsal
+    runs-on: ubuntu-latest
+    env:
+      PROJECT_NAME: gestao-uep-homologation-${{ github.run_id }}
+      CONTRACT_PROBES: ${{ inputs.contract_probes }}
+      AUTHENTICATED_PROBES: ${{ inputs.authenticated_probes }}
+      FRUTICULTURA_AUTHENTICATED_PROBES: ${{ inputs.fruticultura_authenticated_probes }}
+      RUN_AUTH_FLOW: ${{ inputs.run_auth_flow }}
+      CHECK_GOOGLE_NEGATIVE: ${{ inputs.check_google_negative }}
+
+    steps:
+      - name: Initialize private restore temp paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          test -n "${RUNNER_TEMP}"
+          {
+            echo "RESTORE_DUMP_FILE=${RUNNER_TEMP}/homologation-database.dump"
+            echo "RESTORE_SNAPSHOT_FILE=${RUNNER_TEMP}/homologation-database.snapshot.tsv"
+            echo "RESTORE_DIVERGENCE_LOG=${RUNNER_TEMP}/homologation-restore-divergence.log"
+          } >> "${GITHUB_ENV}"
+
+      - name: Checkout main as temporary integration base
+        uses: actions/checkout@v7
+        with:
+          ref: main
+          fetch-depth: 0
+
+      - name: Compose approved pull requests locally
+        env:
+          PULL_REQUESTS: ${{ inputs.pull_requests }}
+          GH_TOKEN: ${{ github.token }}
+        run: bash .github/scripts/prepare-homologation.sh "${PULL_REQUESTS}"
+
+      - name: Remove checkout credentials before executing composed code
+        shell: bash
+        run: |
+          set -euo pipefail
+          git config --local --unset-all http.https://github.com/.extraheader || true
+          git config --local --unset-all http.https://github.com/.extraHeader || true
+
+      - name: Create disposable homologation environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          mkdir -p homologation-artifacts
+          test -n "${GITHUB_RUN_ID}"
+          test "${PROJECT_NAME}" != "gestao-uep-network"
+          test "${PROJECT_NAME}" != "gestao-uep-pgdata"
+
+          admin_password="$(openssl rand -hex 24)"
+          olericultura_password="$(openssl rand -hex 24)"
+          fruticultura_password="$(openssl rand -hex 24)"
+          aluno_password="$(openssl rand -hex 24)"
+          db_password="$(openssl rand -hex 24)"
+          jwt_secret="$(openssl rand -hex 32)"
+
+          for secret in "${admin_password}" "${olericultura_password}" "${fruticultura_password}" "${aluno_password}" "${db_password}" "${jwt_secret}"; do
+            echo "::add-mask::${secret}"
+          done
+
+          cat > .env.homologation <<EOF
+          COMPOSE_PROJECT_NAME=${PROJECT_NAME}
+          HOMOLOGATION_NETWORK=${PROJECT_NAME}-network
+          HOMOLOGATION_DB_VOLUME=${PROJECT_NAME}-pgdata
+          HOMOLOGATION_DB_NAME=gestao_uep_homologation
+          HOMOLOGATION_DB_USER=postgres
+          HOMOLOGATION_DB_PASSWORD=${db_password}
+          HOMOLOGATION_JWT_SECRET=${jwt_secret}
+          HOMOLOGATION_FRONTEND_PORT=18080
+          HOMOLOGATION_BACKEND_PORT=18081
+          HOMOLOGATION_MAILPIT_PORT=18082
+          HOMOLOGATION_FRONTEND_URL=http://127.0.0.1:18080
+          HOMOLOGATION_CORS_ALLOWED_ORIGINS=http://127.0.0.1:18080
+          HOMOLOGATION_GOOGLE_CLIENT_ID=
+          HOMOLOGATION_BACKEND_IMAGE=local/gestao-uep-backend:homologation-${GITHUB_SHA}
+          HOMOLOGATION_FRONTEND_IMAGE=local/gestao-uep-frontend:homologation-${GITHUB_SHA}
+          HOMOLOGATION_ADMIN_NAME=Admin-Homologacao-CI
+          HOMOLOGATION_ADMIN_EMAIL=admin.homologacao@belojardim.ifpe.edu.br
+          HOMOLOGATION_ADMIN_PASSWORD=${admin_password}
+          HOMOLOGATION_OLERICULTURA_NAME=Professor-Olericultura-CI
+          HOMOLOGATION_OLERICULTURA_EMAIL=professor.olericultura@belojardim.ifpe.edu.br
+          HOMOLOGATION_OLERICULTURA_PASSWORD=${olericultura_password}
+          HOMOLOGATION_FRUTICULTURA_NAME=Professor-Fruticultura-CI
+          HOMOLOGATION_FRUTICULTURA_EMAIL=professor.fruticultura@belojardim.ifpe.edu.br
+          HOMOLOGATION_FRUTICULTURA_PASSWORD=${fruticultura_password}
+          HOMOLOGATION_ALUNO_NAME=Aluno-Homologacao-CI
+          HOMOLOGATION_ALUNO_EMAIL=aluno.homologacao@discente.ifpe.edu.br
+          HOMOLOGATION_ALUNO_PASSWORD=${aluno_password}
+          EOF
+
+          {
+            echo "HOMOLOGATION_AUTH_EMAIL=professor.olericultura@belojardim.ifpe.edu.br"
+            echo "HOMOLOGATION_AUTH_PASSWORD=${olericultura_password}"
+            echo "HOMOLOGATION_API_URL=http://127.0.0.1:18080"
+          } >> "${GITHUB_ENV}"
+
+          set -a
+          source .env.homologation
+          set +a
+          bash .github/scripts/validate-homologation-env.sh
+          bash .github/scripts/tests/prepare-homologation.test.sh
+          bash .github/scripts/tests/homologation-db-integrity.test.sh
+
+      - name: Validate and run backend integration tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          export INTEGRATION_NETWORK_NAME="${PROJECT_NAME}-integration-network"
+          docker compose -p "${PROJECT_NAME}-backend-tests" \
+            -f docker-compose.integration.yml config --quiet
+          docker compose -p "${PROJECT_NAME}-backend-tests" \
+            -f docker-compose.integration.yml \
+            up --abort-on-container-exit \
+            --exit-code-from backend-integration backend-integration
+
+      - name: Validate frontend regression in the composed checkout
+        uses: actions/setup-node@v7
+        with:
+          node-version: 24
+          cache: npm
+          cache-dependency-path: frontend/package-lock.json
+
+      - name: Run frontend tests and production build
+        working-directory: ./frontend
+        run: |
+          npm ci
+          npm audit --omit=dev --audit-level=high
+          npm run lint
+          npm run test:coverage
+          npm run build
+
+      - name: Start isolated full-stack homologation
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source .env.homologation
+          set +a
+          export HOMOLOGATION_BACKEND_URL="http://127.0.0.1:${HOMOLOGATION_BACKEND_PORT}"
+          export HOMOLOGATION_FRONTEND_URL="http://127.0.0.1:${HOMOLOGATION_FRONTEND_PORT}"
+          export HOMOLOGATION_API_URL="http://127.0.0.1:${HOMOLOGATION_FRONTEND_PORT}"
+          export HOMOLOGATION_CONTRACT_PROBES="${CONTRACT_PROBES}"
+          export HOMOLOGATION_AUTHENTICATED_PROBES="${AUTHENTICATED_PROBES}"
+          export HOMOLOGATION_RUN_AUTH_FLOW="${RUN_AUTH_FLOW}"
+          export HOMOLOGATION_CHECK_GOOGLE_NEGATIVE="${CHECK_GOOGLE_NEGATIVE}"
+
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml config --quiet
+          printf '%s\n' \
+            "project=${PROJECT_NAME}" \
+            "frontend_port=${HOMOLOGATION_FRONTEND_PORT}" \
+            "backend_port=${HOMOLOGATION_BACKEND_PORT}" \
+            "mailpit_port=${HOMOLOGATION_MAILPIT_PORT}" \
+            "images=local-only:${GITHUB_SHA}" \
+            "push=false" \
+            "deploy=false" \
+            > homologation-artifacts/config-summary.txt
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml up -d --build --wait
+          bash .github/scripts/homologation-smoke.sh \
+            | tee homologation-artifacts/smoke-before-restore.txt
+
+          export HOMOLOGATION_AUTH_EMAIL="${HOMOLOGATION_FRUTICULTURA_EMAIL}"
+          export HOMOLOGATION_AUTH_PASSWORD="${HOMOLOGATION_FRUTICULTURA_PASSWORD}"
+          export HOMOLOGATION_AUTHENTICATED_PROBES="${FRUTICULTURA_AUTHENTICATED_PROBES}"
+          bash .github/scripts/homologation-smoke.sh \
+            | tee homologation-artifacts/smoke-before-restore-fruticultura.txt
+
+      - name: Seed related business rows and validate the backup archive
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source .env.homologation
+          set +a
+          marker="homologation-${GITHUB_RUN_ID}"
+
+          bash .github/scripts/homologation-db-integrity.sh seed-marker \
+            "${HOMOLOGATION_DB_NAME}" "${marker}"
+          bash .github/scripts/homologation-db-integrity.sh seed-fixture \
+            "${HOMOLOGATION_DB_NAME}" "${GITHUB_RUN_ID}" \
+            "${HOMOLOGATION_OLERICULTURA_EMAIL}" \
+            "${HOMOLOGATION_FRUTICULTURA_EMAIL}" "${HOMOLOGATION_ALUNO_EMAIL}"
+
+          bash .github/scripts/homologation-db-integrity.sh backup \
+            "${HOMOLOGATION_DB_NAME}" "${RESTORE_DUMP_FILE}" "${RESTORE_SNAPSHOT_FILE}" "${marker}"
+
+      - name: Restore into a fresh database and compare business data
+        shell: bash
+        run: |
+          set -euo pipefail
+          set -a
+          source .env.homologation
+          set +a
+          marker="homologation-${GITHUB_RUN_ID}"
+          validation_db="${HOMOLOGATION_DB_NAME}_restore_validation_${GITHUB_RUN_ID}"
+          divergence_db="${validation_db}_tamper"
+
+          bash .github/scripts/homologation-db-integrity.sh restore-verify \
+            "${HOMOLOGATION_DB_NAME}" "${validation_db}" "${RESTORE_DUMP_FILE}" \
+            "${RESTORE_SNAPSHOT_FILE}" "${marker}"
+
+          bash .github/scripts/homologation-db-integrity.sh restore-verify \
+            "${HOMOLOGATION_DB_NAME}" "${divergence_db}" "${RESTORE_DUMP_FILE}" \
+            "${RESTORE_SNAPSHOT_FILE}" "${marker}"
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml exec -T database \
+            psql -X -q -v ON_ERROR_STOP=1 -U "${HOMOLOGATION_DB_USER}" \
+            -d "${divergence_db}" \
+            -c "UPDATE public.fichas_campo SET observacoes = COALESCE(observacoes, '') || ' [integrity-test-divergence]' WHERE canteiro_id = 'homologation-restore-ol-${GITHUB_RUN_ID}';"
+          tampered_fixture_count="$(docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml exec -T database \
+            psql -X -q -A -t -v ON_ERROR_STOP=1 -U "${HOMOLOGATION_DB_USER}" \
+            -d "${divergence_db}" \
+            -c "SELECT count(*) FROM public.fichas_campo WHERE canteiro_id = 'homologation-restore-ol-${GITHUB_RUN_ID}' AND observacoes LIKE '%[integrity-test-divergence]';")"
+          [[ "${tampered_fixture_count//[[:space:]]/}" == "1" ]] || {
+            echo "Não foi possível aplicar a divergência controlada no DB descartável." >&2
+            exit 1
+          }
+          if bash .github/scripts/homologation-db-integrity.sh compare \
+            "${divergence_db}" "${RESTORE_SNAPSHOT_FILE}" "${marker}" \
+            > "${RESTORE_DIVERGENCE_LOG}" 2>&1; then
+            echo "A comparação aceitou dados de negócio alterados no destino." >&2
+            exit 1
+          fi
+          grep -Fq "Fingerprint/contagem/relacionamento do banco restaurado diverge" \
+            "${RESTORE_DIVERGENCE_LOG}" || {
+            echo "A validação falhou por um motivo diferente da divergência de dados esperada." >&2
+            exit 1
+          }
+          printf '%s\n' \
+            "marker=${marker}" \
+            "archive_format=custom" \
+            "business_fingerprints=matched" \
+            "foreign_keys_and_uep=valid" \
+            "intentional_divergence_detected=true" \
+            "raw_dump_uploaded=false" \
+            > homologation-artifacts/restore-summary.txt
+          export HOMOLOGATION_APP_DB_NAME="${validation_db}"
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml up -d --force-recreate backend frontend --wait
+          export HOMOLOGATION_BACKEND_URL="http://127.0.0.1:${HOMOLOGATION_BACKEND_PORT}"
+          export HOMOLOGATION_FRONTEND_URL="http://127.0.0.1:${HOMOLOGATION_FRONTEND_PORT}"
+          export HOMOLOGATION_API_URL="http://127.0.0.1:${HOMOLOGATION_FRONTEND_PORT}"
+          export HOMOLOGATION_CONTRACT_PROBES="${CONTRACT_PROBES}"
+          export HOMOLOGATION_AUTHENTICATED_PROBES="${AUTHENTICATED_PROBES}"
+          export HOMOLOGATION_RUN_AUTH_FLOW="${RUN_AUTH_FLOW}"
+          export HOMOLOGATION_CHECK_GOOGLE_NEGATIVE="${CHECK_GOOGLE_NEGATIVE}"
+          export HOMOLOGATION_AUTH_EMAIL="${HOMOLOGATION_OLERICULTURA_EMAIL}"
+          export HOMOLOGATION_AUTH_PASSWORD="${HOMOLOGATION_OLERICULTURA_PASSWORD}"
+          bash .github/scripts/homologation-smoke.sh \
+            | tee homologation-artifacts/smoke-after-restore.txt
+
+          export HOMOLOGATION_AUTH_EMAIL="${HOMOLOGATION_FRUTICULTURA_EMAIL}"
+          export HOMOLOGATION_AUTH_PASSWORD="${HOMOLOGATION_FRUTICULTURA_PASSWORD}"
+          export HOMOLOGATION_AUTHENTICATED_PROBES="${FRUTICULTURA_AUTHENTICATED_PROBES}"
+          bash .github/scripts/homologation-smoke.sh \
+            | tee homologation-artifacts/smoke-after-restore-fruticultura.txt
+
+      - name: Capture sanitized homologation logs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          sanitize_evidence() {
+            sed -E \
+              -e 's/(Authorization:[[:space:]]*Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+              -e 's/(X-XSRF-TOKEN:[[:space:]]*)[^[:space:]]+/\1[REDACTED]/Ig' \
+              -e 's/((password|passwd|secret|token|cookie)[=:][[:space:]]*)[^[:space:]]+/\1[REDACTED]/Ig'
+          }
+          mkdir -p homologation-artifacts
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml logs --no-color 2>&1 \
+            | sanitize_evidence > homologation-artifacts/homologation-logs.txt
+          docker compose -p "${PROJECT_NAME}-backend-tests" \
+            -f docker-compose.integration.yml logs --no-color 2>&1 \
+            | sanitize_evidence > homologation-artifacts/integration-logs.txt
+          rm -f "${RESTORE_DUMP_FILE}" "${RESTORE_SNAPSHOT_FILE}" "${RESTORE_DIVERGENCE_LOG}"
+
+      - name: Upload homologation evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: homologation-evidence-${{ github.run_id }}
+          path: homologation-artifacts/
+          if-no-files-found: warn
+          retention-days: 7
+
+      - name: Destroy only homologation resources
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml down -v --remove-orphans
+          docker compose -p "${PROJECT_NAME}-backend-tests" \
+            -f docker-compose.integration.yml down -v --remove-orphans
+          rm -f .env.homologation "${RESTORE_DUMP_FILE}" "${RESTORE_SNAPSHOT_FILE}" "${RESTORE_DIVERGENCE_LOG}"

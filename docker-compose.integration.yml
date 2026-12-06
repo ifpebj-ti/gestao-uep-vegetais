@@ -4,11 +4,11 @@ services:
   database:
     image: postgres:16-alpine
     environment:
-      POSTGRES_DB: gestao_uep_test
-      POSTGRES_USER: postgres
-      POSTGRES_PASSWORD: postgres
+      POSTGRES_DB: ${INTEGRATION_DB_NAME:-gestao_uep_test}
+      POSTGRES_USER: ${INTEGRATION_DB_USER:-postgres}
+      POSTGRES_PASSWORD: ${INTEGRATION_DB_PASSWORD:-postgres}
     healthcheck:
-      test: ["CMD-SHELL", "pg_isready -U postgres -d gestao_uep_test"]
+      test: ["CMD-SHELL", "pg_isready -U ${INTEGRATION_DB_USER:-postgres} -d ${INTEGRATION_DB_NAME:-gestao_uep_test}"]
       interval: 5s
       timeout: 5s
       retries: 12
@@ -23,9 +23,9 @@ services:
     environment:
       DB_HOST: database
       DB_PORT: "5432"
-      DB_NAME: gestao_uep_test
-      DB_USER: postgres
-      DB_PASS: postgres
+      DB_NAME: ${INTEGRATION_DB_NAME:-gestao_uep_test}
+      DB_USER: ${INTEGRATION_DB_USER:-postgres}
+      DB_PASS: ${INTEGRATION_DB_PASSWORD:-postgres}
     depends_on:
       database:
         condition: service_healthy
@@ -35,4 +35,4 @@ services:
 
 networks:
   integration:
-    name: gestao-uep-integration
+    name: ${INTEGRATION_NETWORK_NAME:-gestao-uep-integration}
