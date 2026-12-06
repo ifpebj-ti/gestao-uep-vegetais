@@ -23,15 +23,27 @@ import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.LocalDate;
+import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Locale;
+import java.util.Objects;
+import java.util.Set;
 import java.util.UUID;
 import java.util.Map;
 import java.util.stream.Collectors;
 
 @Service
 public class CanteiroService {
+
+    private static final String STATUS_PENDENTE = "pendente";
+    private static final String STATUS_ENTREGUE = "entregue";
+    private static final String STATUS_APROVADO = "aprovado";
+    private static final Set<String> STATUS_ENTREGA_ALUNO = Set.of(STATUS_PENDENTE, STATUS_ENTREGUE);
+    private static final Set<String> CAMPOS_AVALIACAO_DOCENTE = Set.of(
+            "statusEntrega", "dataEntrega", "vistoAssinado", "dataVisto", "parecer", "previsaoCalculadaEm"
+    );
 
     private final CanteiroRepository canteiroRepository;
     private final CanteiroResponsavelRepository responsavelRepository;
@@ -135,6 +147,12 @@ public class CanteiroService {
         authorizationService.exigirEdicao(canteiro, usuario);
 
         FichaCampo ficha = fichaRepository.findByCanteiroId(id).orElseGet(() -> new FichaCampo(canteiro));
+        boolean aluno = usuario != null && usuario.getRole() == UsuarioRole.ALUNO;
+        String statusAnterior = normalizarStatusEntrega(ficha.getStatusEntrega());
+        String statusInformado = normalizarStatusEntrega(dados.statusEntrega());
+        if (aluno) {
+            exigirAvaliacaoDocenteIntocada(ficha, dados, statusAnterior, statusInformado);
+        }
         Map<String, Object> snapshot = historicoService.snapshot(ficha);
         ficha.setGrupo(dados.grupo());
         if (dados.turma() != null) {
@@ -150,17 +168,84 @@ public class CanteiroService {
         ficha.setControlePragas(dados.controlePragas());
         ficha.setLimpaCapina(dados.limpaCapina());
         ficha.setObs(dados.obs());
-        ficha.setStatusEntrega(valorOuPadrao(dados.statusEntrega(), "pendente"));
-        ficha.setDataEntrega(dados.dataEntrega());
-        ficha.setVistoAssinado(Boolean.TRUE.equals(dados.vistoAssinado()));
-        ficha.setDataVisto(dados.dataVisto());
-        ficha.setParecer(dados.parecer());
+        if (!aluno) {
+            ficha.setDataEntrega(dados.dataEntrega());
+        }
         previsaoColheitaService.aplicar(ficha, dados, usuario);
+
+        if (aluno) {
+            boolean conteudoAlterado = conteudoFoiAlterado(snapshot, historicoService.snapshot(ficha));
+            boolean statusReaberto = STATUS_APROVADO.equals(statusAnterior)
+                    && statusInformado != null
+                    && !STATUS_APROVADO.equals(statusInformado);
+            if (STATUS_APROVADO.equals(statusAnterior) && (conteudoAlterado || statusReaberto)) {
+                // A ficha foi modificada após o visto: invalida a avaliação anterior no servidor.
+                ficha.setStatusEntrega(STATUS_ENTREGUE);
+                ficha.setVistoAssinado(false);
+                ficha.setDataVisto(null);
+                ficha.setParecer(null);
+            } else if (statusInformado != null) {
+                ficha.setStatusEntrega(statusInformado);
+            }
+            // Os campos de aprovação são preservados; o aluno não pode conceder,
+            // editar ou remover o visto/parecer do professor via payload.
+        } else {
+            ficha.setStatusEntrega(valorOuPadrao(dados.statusEntrega(), STATUS_PENDENTE));
+            ficha.setVistoAssinado(Boolean.TRUE.equals(dados.vistoAssinado()));
+            ficha.setDataVisto(dados.dataVisto());
+            ficha.setParecer(dados.parecer());
+        }
         ficha.setUpdatedAt(Instant.now());
         ficha.setUpdatedBy(usuario);
         ficha = fichaRepository.save(ficha);
         historicoService.registrarDiferencas(snapshot, ficha, usuario);
         return FichaCampoDTO.from(ficha);
+    }
+
+    private void exigirAvaliacaoDocenteIntocada(
+            FichaCampo ficha,
+            AtualizarFichaCampoDTO dados,
+            String statusAnterior,
+            String statusInformado
+    ) {
+        boolean mantemAprovacaoExistente = STATUS_APROVADO.equals(statusInformado)
+                && STATUS_APROVADO.equals(statusAnterior);
+        boolean statusInvalidoParaAluno = statusInformado != null
+                && !STATUS_ENTREGA_ALUNO.contains(statusInformado)
+                && !mantemAprovacaoExistente;
+        boolean tentaAlterarDataEntrega = dados.dataEntrega() != null
+                && !Objects.equals(dados.dataEntrega(), ficha.getDataEntrega());
+        boolean tentaAlterarAssinatura = dados.vistoAssinado() != null
+                && dados.vistoAssinado() != ficha.isVistoAssinado();
+        boolean tentaAlterarDataVisto = dados.dataVisto() != null
+                && !Objects.equals(dados.dataVisto(), ficha.getDataVisto());
+        boolean tentaAlterarParecer = dados.parecer() != null
+                && !Objects.equals(dados.parecer(), ficha.getParecer());
+        if (statusInvalidoParaAluno || tentaAlterarDataEntrega || tentaAlterarAssinatura
+                || tentaAlterarDataVisto || tentaAlterarParecer) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "O payload altera a data de entrega ou campos de avaliação fora das permissões do aluno");
+        }
+    }
+
+    private String normalizarStatusEntrega(String status) {
+        if (status == null) {
+            return null;
+        }
+        return status.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private boolean conteudoFoiAlterado(Map<String, Object> anterior, Map<String, Object> atual) {
+        return anterior.entrySet().stream()
+                .filter(entry -> !CAMPOS_AVALIACAO_DOCENTE.contains(entry.getKey()))
+                .anyMatch(entry -> !mesmoValor(entry.getValue(), atual.get(entry.getKey())));
+    }
+
+    private boolean mesmoValor(Object anterior, Object atual) {
+        if (anterior instanceof BigDecimal anteriorDecimal && atual instanceof BigDecimal atualDecimal) {
+            return anteriorDecimal.compareTo(atualDecimal) == 0;
+        }
+        return Objects.equals(anterior, atual);
     }
 
     @Transactional(readOnly = true)

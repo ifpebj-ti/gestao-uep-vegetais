@@ -91,6 +91,149 @@ class CanteiroServiceTest {
     }
 
     @Test
+    void alunoResponsavelNaoPodeForjarAprovacaoOuParecerDocente() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
+                null, null, null, "Conteudo alterado", null, null, null, null,
+                null, null, null, null, "aprovado", "2026-12-05", true,
+                "2026-12-05", "Parecer forjado", null, null, null);
+
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("O payload altera a data de entrega ou campos de avaliação fora das permissões do aluno");
+
+        assertThat(persistida.getCultura()).isNull();
+        assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
+        assertThat(persistida.isVistoAssinado()).isFalse();
+        assertThat(persistida.getDataVisto()).isNull();
+        assertThat(persistida.getParecer()).isNull();
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+        verify(historicoRepository, never()).save(any(HistoricoFichaCampo.class));
+    }
+
+    @Test
+    void edicaoDeConteudoDoAlunoInvalidaVistoAnteriorSemPermitirForjarOutro() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setCultura("Cultura antiga");
+        persistida.setStatusEntrega("aprovado");
+        persistida.setVistoAssinado(true);
+        persistida.setDataVisto("2026-12-01");
+        persistida.setParecer("Aprovado pelo professor");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
+        when(historicoService.snapshot(persistida)).thenAnswer(call -> java.util.Map.of(
+                "cultura", persistida.getCultura(),
+                "statusEntrega", persistida.getStatusEntrega(),
+                "vistoAssinado", persistida.isVistoAssinado(),
+                "dataVisto", persistida.getDataVisto(),
+                "parecer", persistida.getParecer()));
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(
+                null, null, null, "Cultura corrigida", null, null, null, null,
+                null, null, null, null, "aprovado", null, true,
+                "2026-12-01", "Aprovado pelo professor", null, null, null);
+
+        service.atualizarFicha("canteiro-01", dados, aluno);
+
+        assertThat(persistida.getCultura()).isEqualTo("Cultura corrigida");
+        assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
+        assertThat(persistida.isVistoAssinado()).isFalse();
+        assertThat(persistida.getDataVisto()).isNull();
+        assertThat(persistida.getParecer()).isNull();
+        verify(fichaRepository).save(persistida);
+    }
+
+    @Test
+    void alunoNaoPodeEnviarAprovadoComEspacosOuStatusArbitrario() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setCultura("Alface");
+        persistida.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+
+        for (String statusInvalido : List.of(" aprovado ", "APROVADO", "forjado", "   ")) {
+            AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
+                    null, null, null, "Alteracao rejeitada", null, null, null, null,
+                    null, null, null, null, statusInvalido, null, null,
+                    null, null, null, null, null);
+
+            assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
+                    .isInstanceOf(AccessDeniedException.class);
+        }
+
+        assertThat(persistida.getCultura()).isEqualTo("Alface");
+        assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+        verify(historicoRepository, never()).save(any(HistoricoFichaCampo.class));
+    }
+
+    @Test
+    void alunoPodeEnviarStatusPermitidoComNormalizacaoEPreservarAprovacaoSemAlterarConteudo() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setCultura("Alface");
+        persistida.setStatusEntrega("pendente");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
+        when(historicoService.snapshot(persistida)).thenAnswer(call -> java.util.Map.of(
+                "cultura", persistida.getCultura(),
+                "statusEntrega", persistida.getStatusEntrega()));
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+
+        AtualizarFichaCampoDTO entrega = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", null, null, null, null,
+                null, null, null, null, " ENTREGUE ", null, null,
+                null, null, null, null, null);
+        service.atualizarFicha("canteiro-01", entrega, aluno);
+        assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
+
+        persistida.setStatusEntrega("aprovado");
+        persistida.setVistoAssinado(true);
+        persistida.setDataVisto("2026-12-06");
+        persistida.setParecer("Validado");
+        AtualizarFichaCampoDTO semAlteracao = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", null, null, null, null,
+                null, null, null, null, "aprovado", null, true,
+                "2026-12-06", "Validado", null, null, null);
+        service.atualizarFicha("canteiro-01", semAlteracao, aluno);
+
+        assertThat(persistida.getStatusEntrega()).isEqualTo("aprovado");
+        assertThat(persistida.isVistoAssinado()).isTrue();
+        assertThat(persistida.getDataVisto()).isEqualTo("2026-12-06");
+        assertThat(persistida.getParecer()).isEqualTo("Validado");
+    }
+
+    @Test
+    void professorEAdminRealizamAvaliacaoDocenteLegitima() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
+        when(historicoService.snapshot(persistida)).thenReturn(java.util.Map.of("statusEntrega", "entregue"));
+
+        AtualizarFichaCampoDTO avaliacaoProfessor = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", null, null, null, null,
+                null, null, null, null, "aprovado", "2026-12-05", true,
+                "2026-12-06", "Aprovado pelo professor", null, null, null);
+        service.atualizarFicha("canteiro-01", avaliacaoProfessor, professor());
+        assertThat(persistida.getStatusEntrega()).isEqualTo("aprovado");
+        assertThat(persistida.isVistoAssinado()).isTrue();
+        assertThat(persistida.getParecer()).isEqualTo("Aprovado pelo professor");
+
+        Usuario admin = new Usuario("Admin", "admin@belojardim.ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        AtualizarFichaCampoDTO avaliacaoAdmin = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", null, null, null, null,
+                null, null, null, null, "aprovado", "2026-12-05", true,
+                "2026-12-06", "Revisado pelo admin", null, null, null);
+        service.atualizarFicha("canteiro-01", avaliacaoAdmin, admin);
+        assertThat(persistida.getStatusEntrega()).isEqualTo("aprovado");
+        assertThat(persistida.isVistoAssinado()).isTrue();
+        assertThat(persistida.getParecer()).isEqualTo("Revisado pelo admin");
+    }
+
+    @Test
     void fichaNovaUsaEstadoInicialComoBaselineEAutorDoPrincipal() {
         when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.empty());
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));

@@ -43,7 +43,7 @@ services:
       SPRING_PROFILES_ACTIVE: homologation
       DB_HOST: database
       DB_PORT: 5432
-      DB_NAME: ${HOMOLOGATION_DB_NAME:-gestao_uep_homologation}
+      DB_NAME: ${HOMOLOGATION_APP_DB_NAME:-${HOMOLOGATION_DB_NAME:-gestao_uep_homologation}}
       DB_USER: ${HOMOLOGATION_DB_USER:-postgres}
       DB_PASS: ${HOMOLOGATION_DB_PASSWORD:?HOMOLOGATION_DB_PASSWORD is required}
       JWT_SECRET: ${HOMOLOGATION_JWT_SECRET:?HOMOLOGATION_JWT_SECRET is required}
