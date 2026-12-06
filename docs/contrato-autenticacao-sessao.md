@@ -1,0 +1,107 @@
+# Contrato de Autenticação e Sessão Autoritativa (Issue #228)
+
+Este documento especifica o contrato HTTP do backend do Terrarium para a validação autoritativa de sessão (`GET /api/auth/me`) e revogação ativa (`POST /api/auth/logout`), projetado para integração com a PR #227 (`feat/professor-fruticultura`).
+
+---
+
+## 1. `GET /api/auth/me`
+
+Consulta os dados autoritativos do usuário atualmente autenticado a partir do token JWT.
+
+- **Método HTTP:** `GET`
+- **Caminho:** `/api/auth/me`
+- **Cabeçalho obrigatório:** `Authorization: Bearer <token>`
+- **Autenticação:** Obrigatória. O token é validado criptograficamente (HMAC-SHA256) e sua versão (`versaoSessao`) deve coincidir com a versão atual no banco. O usuário deve estar ativo (`ativo == true`) e com e-mail confirmado (`email_verificado == true`).
+
+### Respostas
+
+#### 200 OK
+Retorna os dados consolidados da entidade do usuário persistida no PostgreSQL:
+
+```json
+{
+  "id": "c0a80101-0000-0000-0000-000000000001",
+  "nome": "Isabela Santos",
+  "email": "isabela@ifpe.edu.br",
+  "role": "PROFESSOR",
+  "uep": "fruticultura"
+}
+```
+
+- `id` (UUID): Identificador único do usuário.
+- `nome` (string): Nome completo cadastrado.
+- `email` (string): E-mail institucional do usuário.
+- `role` (string): `"ADMIN"` | `"PROFESSOR"` | `"ALUNO"` | `"USUARIO"`.
+- `uep` (string \| null): `"olericultura"` | `"fruticultura"` | `null` (para administradores e discentes sem UEP direta).
+
+#### 401 Unauthorized
+Retornado quando:
+- Cabeçalho `Authorization` ausente ou mal formatado.
+- Token com assinatura inválida ou adulterada.
+- Token expirado.
+- Token revogado (versão de sessão desatualizada após logout).
+- Usuário desativado ou não encontrado no banco.
+
+Cabeçalho de resposta:
+```http
+WWW-Authenticate: Bearer
+```
+
+Corpo:
+```json
+{
+  "erro": "Usuario nao autenticado"
+}
+```
+
+---
+
+## 2. `POST /api/auth/logout`
+
+Revoga ativamente a sessão atual do usuário, invalidando o token JWT para quaisquer requisições subsequentes.
+
+- **Método HTTP:** `POST`
+- **Caminho:** `/api/auth/logout`
+- **Cabeçalhos:**
+  - `Authorization: Bearer <token>`
+  - `X-XSRF-TOKEN: <token-csrf>` (proteção CSRF)
+- **Autenticação:** Obrigatória.
+
+### Mecanismo de Revogação
+
+O backend utiliza o controle de versão de sessão (`versao_sessao` no banco de dados):
+1. A cada login, o token JWT gerado recebe a claim assinada `versaoSessao: N`.
+2. No logout, o endpoint incrementa atomicamente `usuario.versaoSessao` para `N + 1` e persiste no banco.
+3. O `SecurityFilter` compara a claim do token com o valor do banco. Tokens anteriores à versão atual são rejeitados imediatamente com HTTP 401.
+
+### Respostas
+
+#### 200 OK
+```json
+{
+  "message": "Sessao encerrada com sucesso"
+}
+```
+
+#### 401 Unauthorized
+Retornado se o token já for inválido, ausente ou já tiver sido revogado.
+
+---
+
+## 3. Claim `uep` no JWT
+
+O `TokenService.gerarToken(usuario)` inclui a claim `"uep"` quando preenchida na entidade:
+
+```json
+{
+  "iss": "gestao-uep-api",
+  "sub": "<uuid-do-usuario>",
+  "versaoSessao": 0,
+  "nome": "Carlos Silva",
+  "role": "PROFESSOR",
+  "uep": "olericultura",
+  "exp": 1732990000
+}
+```
+
+> **Aviso de Segurança (AppSec):** A claim `uep` no JWT serve apenas para conveniência e leitura rápida no cliente. O frontend e o backend tratam **sempre** a resposta de `GET /api/auth/me` e a checagem no banco de dados como a única autoridade final.

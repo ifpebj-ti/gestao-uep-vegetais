@@ -37,6 +37,26 @@ class TokenServiceTest {
                 .isEqualTo(usuario.getNome());
         assertThat(JWT.decode(token).getClaim("role").asString())
                 .isEqualTo(UsuarioRole.USUARIO.name());
+        assertThat(JWT.decode(token).getClaim("uep").isMissing()).isTrue();
+    }
+
+    @Test
+    void deveGerarTokenComClaimUepQuandoPresenteNoUsuario() {
+        Usuario professor = new Usuario(
+                UUID.randomUUID(),
+                "Carlos",
+                "carlos@belojardim.ifpe.edu.br",
+                "hash",
+                null,
+                UsuarioRole.PROFESSOR,
+                true
+        );
+        professor.alterarUep("fruticultura");
+
+        String token = tokenService.gerarToken(professor);
+
+        assertThat(JWT.decode(token).getClaim("uep").asString()).isEqualTo("fruticultura");
+        assertThat(JWT.decode(token).getClaim("role").asString()).isEqualTo("PROFESSOR");
     }
 
     @Test

@@ -5,6 +5,9 @@ import com.gestao.uep.domain.cultivo.ModeloCultivoRepository;
 import com.gestao.uep.domain.cultivo.dto.AtualizarModeloCultivoDTO;
 import com.gestao.uep.domain.cultivo.dto.ModeloCultivoDTO;
 import com.gestao.uep.domain.usuario.Usuario;
+import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.domain.usuario.Uep;
+import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -26,27 +29,53 @@ public class ModeloCultivoService {
     }
 
     @Transactional(readOnly = true)
-    public List<ModeloCultivoDTO> listarAtivos() {
-        return repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()
-                .stream().map(ModeloCultivoDTO::from).toList();
+    public List<ModeloCultivoDTO> listarAtivos(Usuario usuario) {
+        if (authorizationService.eAdmin(usuario)) {
+            return listar(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc());
+        }
+
+        if (usuario != null && usuario.getRole() == UsuarioRole.PROFESSOR) {
+            if (!Uep.valida(usuario.getUep())) return List.of();
+            return listar(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(
+                    List.of(usuario.getUep())));
+        }
+
+        if (usuario != null && usuario.getRole() == UsuarioRole.ALUNO) {
+            List<String> ueps = authorizationService.uepsDoAluno(usuario);
+            return ueps.isEmpty()
+                    ? List.of()
+                    : listar(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(ueps));
+        }
+        return List.of();
     }
 
     @Transactional
     public ModeloCultivoDTO criar(AtualizarModeloCultivoDTO dados, Usuario usuario) {
-        authorizationService.exigirProfessor(usuario);
+        String uep = authorizationService.uepParaCriacao(usuario, dados.uep());
         exigirCategoriaECiclo(dados);
         ModeloCultivo modelo = new ModeloCultivo();
         preencher(modelo, dados, usuario);
+        modelo.setUep(uep);
         return ModeloCultivoDTO.from(repository.save(modelo));
     }
 
     @Transactional
     public ModeloCultivoDTO atualizar(UUID id, AtualizarModeloCultivoDTO dados, Usuario usuario) {
         authorizationService.exigirProfessor(usuario);
+        if (!authorizationService.eAdmin(usuario)
+                && (usuario == null || !Uep.valida(usuario.getUep()))) {
+            throw new AccessDeniedException("Professor sem UEP persistida");
+        }
         ModeloCultivo modelo = repository.findById(id)
                 .orElseThrow(() -> new IllegalArgumentException("Modelo de cultivo nao encontrado"));
+        authorizationService.exigirModelo(modelo, usuario);
+        exigirCategoriaECiclo(dados);
         preencher(modelo, dados, usuario);
         return ModeloCultivoDTO.from(repository.save(modelo));
+    }
+
+    private List<ModeloCultivoDTO> listar(List<ModeloCultivo> modelos) {
+        return modelos.stream().map(ModeloCultivoDTO::from).toList();
     }
 
     private void preencher(ModeloCultivo modelo, AtualizarModeloCultivoDTO dados, Usuario usuario) {

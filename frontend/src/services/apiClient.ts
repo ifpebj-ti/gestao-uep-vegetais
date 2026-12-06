@@ -7,15 +7,25 @@ export interface RequestOptions extends RequestInit {
   skipAuth?: boolean;
 }
 
+export type ApiErrorCode =
+  | 'UNAUTHORIZED'
+  | 'HTTP_ERROR'
+  | 'TIMEOUT'
+  | 'NETWORK_ERROR'
+  | 'INVALID_RESPONSE'
+  | (string & {});
+
 export class ApiError extends Error {
   status: number;
   data: unknown;
+  code: ApiErrorCode;
 
-  constructor(message: string, status: number, data?: unknown) {
+  constructor(message: string, status: number, data?: unknown, code: ApiErrorCode = 'HTTP_ERROR') {
     super(message);
     this.name = 'ApiError';
     this.status = status;
     this.data = data;
+    this.code = code;
   }
 }
 
@@ -78,7 +88,7 @@ export const apiClient = {
         if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
           window.location.href = '/login?expired=true';
         }
-        throw new ApiError('Sessão expirada. Por favor, autentique-se novamente.', 401);
+        throw new ApiError('Sessão expirada. Por favor, autentique-se novamente.', 401, undefined, 'UNAUTHORIZED');
       }
 
       // 403 Forbidden:
@@ -107,7 +117,11 @@ export const apiClient = {
           errorData?.message ||
           errorData?.erro ||
           `Erro ${response.status}: Requisição falhou.`;
-        throw new ApiError(errorMessage, response.status, errorData);
+        const errorCode: ApiErrorCode =
+          typeof errorData?.codigo === 'string' && errorData.codigo.trim()
+            ? errorData.codigo
+            : 'HTTP_ERROR';
+        throw new ApiError(errorMessage, response.status, errorData, errorCode);
       }
 
       // Se a resposta for 204 No Content
@@ -115,7 +129,16 @@ export const apiClient = {
         return {} as T;
       }
 
-      return (await response.json()) as T;
+      try {
+        return (await response.json()) as T;
+      } catch (parseError: unknown) {
+        throw new ApiError(
+          'Resposta inválida recebida do servidor.',
+          response.status,
+          parseError,
+          'INVALID_RESPONSE'
+        );
+      }
     } catch (err: unknown) {
       if (err instanceof ApiError) {
         throw err;
@@ -123,13 +146,16 @@ export const apiClient = {
       if (err instanceof Error && err.name === 'AbortError') {
         throw new ApiError(
           'A requisição excedeu o tempo limite (timeout). Verifique sua conexão.',
-          408
+          408,
+          err,
+          'TIMEOUT'
         );
       }
       throw new ApiError(
         'Não foi possível comunicar com o servidor. Verifique sua conexão com a internet.',
         0,
-        err
+        err,
+        'NETWORK_ERROR'
       );
     } finally {
       clearTimeout(timeoutId);

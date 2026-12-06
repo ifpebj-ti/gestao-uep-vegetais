@@ -190,4 +190,31 @@ describe('apiClient', () => {
       })
     );
   });
+
+  it('deve diferenciar JSON malformado (INVALID_RESPONSE) de erro de rede (NETWORK_ERROR)', async () => {
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValue({
+        ok: true,
+        status: 200,
+        json: async () => {
+          throw new SyntaxError('Unexpected token < in JSON');
+        },
+      })
+    );
+
+    await expect(apiClient.get('/fruticultura/quadras')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 200,
+      code: 'INVALID_RESPONSE',
+    });
+
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    await expect(apiClient.get('/fruticultura/quadras')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 0,
+      code: 'NETWORK_ERROR',
+    });
+  });
 });

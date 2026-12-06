@@ -8,6 +8,7 @@
 .env
 .env.local
 .env.*.local
+.env.homologation
 
 # ---------------------------------------------------------------------------
 # IDEs e Editores
@@ -74,6 +75,7 @@ logs/
 tmp/
 temp/
 *.tmp
+homologation-artifacts/
 
 # ---------------------------------------------------------------------------
 # Cobertura de testes

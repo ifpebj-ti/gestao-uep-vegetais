@@ -19,6 +19,8 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
@@ -32,13 +34,24 @@ class ModeloCultivoServiceTest {
     private CanteiroAuthorizationService authorizationService;
 
     @Test
-    void listaModelosAtivos() {
+    void listaModelosSomenteDaUepDoProfessor() {
         ModeloCultivo modelo = modelo();
-        when(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()).thenReturn(List.of(modelo));
+        when(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(List.of("olericultura")))
+                .thenReturn(List.of(modelo));
 
-        List<?> resultado = service().listarAtivos();
+        List<?> resultado = service().listarAtivos(professor());
 
         assertThat(resultado).hasSize(1);
+        verify(repository).findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(List.of("olericultura"));
+    }
+
+    @Test
+    void adminListaModelosDasDuasUeps() {
+        Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        when(authorizationService.eAdmin(admin)).thenReturn(true);
+        when(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()).thenReturn(List.of(modelo()));
+
+        assertThat(service().listarAtivos(admin)).hasSize(1);
         verify(repository).findAllByAtivoTrueOrderByCulturaAscVariedadeAsc();
     }
 
@@ -53,21 +66,99 @@ class ModeloCultivoServiceTest {
         assertThat(resultado.categoria()).isEqualTo("Folhosa");
         assertThat(resultado.cicloDias()).isEqualTo(45);
         assertThat(resultado.ativo()).isTrue();
-        verify(authorizationService).exigirProfessor(professor);
+        verify(authorizationService).uepParaCriacao(professor, null);
+    }
+
+    @Test
+    void adminCriaModeloComUepExplicitamenteInformada() {
+        Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        when(authorizationService.uepParaCriacao(admin, "fruticultura")).thenReturn("fruticultura");
+        when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
+
+        var resultado = service().criar(dados("Manga", "Fruta", 120, "fruticultura"), admin);
+
+        assertThat(resultado.uep()).isEqualTo("fruticultura");
     }
 
     @Test
     void atualizaModeloExistente() {
         UUID id = UUID.randomUUID();
         ModeloCultivo modelo = modelo();
+        Usuario professor = professor();
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
         when(repository.save(modelo)).thenReturn(modelo);
 
-        var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor());
+        var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor);
 
         assertThat(resultado.cultura()).isEqualTo("Cenoura");
         assertThat(modelo.getVariedade()).isEqualTo("Lisa");
         assertThat(modelo.getCicloDias()).isEqualTo(90);
+        verify(authorizationService).exigirProfessor(professor);
+        verify(authorizationService).exigirModelo(modelo, professor);
+    }
+
+    @Test
+    void adminAtualizaModeloDeQualquerUepSemUepPropria() {
+        UUID id = UUID.randomUUID();
+        ModeloCultivo modelo = modelo();
+        modelo.setUep("fruticultura");
+        Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        when(authorizationService.eAdmin(admin)).thenReturn(true);
+        when(repository.findById(id)).thenReturn(Optional.of(modelo));
+        when(repository.save(modelo)).thenReturn(modelo);
+
+        var resultado = service().atualizar(id, dados("Manga", "Fruta", 120), admin);
+
+        assertThat(resultado.cultura()).isEqualTo("Manga");
+        assertThat(resultado.uep()).isEqualTo("fruticultura");
+        verify(authorizationService).exigirProfessor(admin);
+        verify(authorizationService).exigirModelo(modelo, admin);
+    }
+
+    @Test
+    void alunoNaoConsultaRepositorioAoTentarAtualizarModelo() {
+        UUID id = UUID.randomUUID();
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).exigirProfessor(aluno);
+
+        assertThatThrownBy(() -> service().atualizar(id, dados("Alface", "Folhosa", 45), aluno))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(repository, never()).findById(any());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void professorSemUepNaoConsultaRepositorioAoTentarAtualizarModelo() {
+        UUID id = UUID.randomUUID();
+        Usuario professorSemUep = new Usuario("Professor", "professor@ifpe.edu.br", "hash", UsuarioRole.PROFESSOR);
+
+        assertThatThrownBy(() -> service().atualizar(id, dados("Alface", "Folhosa", 45), professorSemUep))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class)
+                .hasMessageContaining("UEP");
+        verify(authorizationService).exigirProfessor(professorSemUep);
+        verify(repository, never()).findById(any());
+        verify(repository, never()).save(any());
+    }
+
+    @Test
+    void alunoListaApenasModelosDasUepsVinculadas() {
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        when(authorizationService.uepsDoAluno(aluno)).thenReturn(List.of("olericultura"));
+        when(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(List.of("olericultura")))
+                .thenReturn(List.of(modelo()));
+
+        assertThat(service().listarAtivos(aluno)).hasSize(1);
+        verify(repository).findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(List.of("olericultura"));
+    }
+
+    @Test
+    void alunoSemVinculosRecebeListaVaziaDeModelos() {
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        when(authorizationService.uepsDoAluno(aluno)).thenReturn(List.of());
+
+        assertThat(service().listarAtivos(aluno)).isEmpty();
+        verify(repository, never()).findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(any());
     }
 
     @Test
@@ -90,6 +181,20 @@ class ModeloCultivoServiceTest {
                 .hasMessageContaining("nao encontrado");
     }
 
+    @Test
+    void professorNaoAtualizaModeloDeOutraUep() {
+        UUID id = UUID.randomUUID();
+        ModeloCultivo modelo = modelo();
+        modelo.setUep("fruticultura");
+        Usuario professor = professor();
+        when(repository.findById(id)).thenReturn(Optional.of(modelo));
+        org.mockito.Mockito.doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).exigirModelo(modelo, professor);
+
+        assertThatThrownBy(() -> service().atualizar(id, dados("Alface", "Folhosa", 45), professor))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+    }
+
     private ModeloCultivoService service() {
         return new ModeloCultivoService(repository, authorizationService);
     }
@@ -106,19 +211,26 @@ class ModeloCultivoServiceTest {
         modelo.setUnidadeProducao(UnidadeProducao.KG);
         modelo.setFatorAproveitamento(BigDecimal.ONE);
         modelo.setAtivo(true);
+        modelo.setUep("olericultura");
         return modelo;
     }
 
     private AtualizarModeloCultivoDTO dados(String cultura, String categoria, int ciclo) {
+        return dados(cultura, categoria, ciclo, null);
+    }
+
+    private AtualizarModeloCultivoDTO dados(String cultura, String categoria, int ciclo, String uep) {
         return new AtualizarModeloCultivoDTO(
                 cultura, "Lisa", categoria, ciclo,
                 new BigDecimal("0.30"), new BigDecimal("0.30"),
                 new BigDecimal("0.20"), null, new BigDecimal("0.20"),
-                UnidadeProducao.KG, BigDecimal.ONE, true
+                UnidadeProducao.KG, BigDecimal.ONE, true, uep
         );
     }
 
     private Usuario professor() {
-        return new Usuario("Professor", "professor@ifpe.edu.br", "hash", UsuarioRole.PROFESSOR);
+        Usuario professor = new Usuario("Professor", "professor@ifpe.edu.br", "hash", UsuarioRole.PROFESSOR);
+        professor.alterarUep("olericultura");
+        return professor;
     }
 }

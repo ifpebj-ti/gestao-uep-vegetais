@@ -54,6 +54,15 @@ jobs:
       - name: Validate Release Metadata
         run: node .github/scripts/validate-release-version.mjs
 
+      # Executa testes unitarios dos scripts de composicao e integridade de homologacao
+      - name: Run Homologation Script Tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          jq --version >/dev/null
+          bash .github/scripts/tests/prepare-homologation.test.sh
+          bash .github/scripts/tests/homologation-db-integrity.test.sh
+
       # Configura o ambiente Java para executar os testes do backend
       - name: Setup Java
         uses: actions/setup-java@v6
@@ -168,6 +177,7 @@ jobs:
         with:
           context: ${{ matrix.service.context }}
           file: ${{ matrix.service.file }}
+          pull: ${{ matrix.service.name == 'frontend' }}
           load: true
           tags: ${{ env.IMAGE_NAME }}:temp-scan
           cache-from: type=gha
@@ -205,6 +215,7 @@ jobs:
         with:
           context: ${{ matrix.service.context }}
           file: ${{ matrix.service.file }}
+          pull: ${{ matrix.service.name == 'frontend' }}
           platforms: linux/amd64,linux/arm64
           push: true
           tags: ${{ steps.meta.outputs.tags }}

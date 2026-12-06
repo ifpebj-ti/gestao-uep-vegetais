@@ -23,9 +23,17 @@ public class Canteiro {
     @Column(nullable = false)
     private String nome;
 
+    @Column(nullable = false, length = 12)
+    private String uep;
+
     public Canteiro(String id, String codigo, String nome) {
+        this(id, codigo, nome, "olericultura");
+    }
+
+    public Canteiro(String id, String codigo, String nome, String uep) {
         this.id = id;
         this.codigo = codigo;
         this.nome = nome;
+        this.uep = uep;
     }
 }
