@@ -1,4 +1,4 @@
-import React, { useState } from 'react';
+import React, { useState, useEffect, useCallback, useRef } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -10,150 +10,90 @@ import {
   CheckCircle2,
   AlertTriangle,
   ShieldCheck,
+  AlertCircle,
+  ShieldAlert,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '../../../../components/Button';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { identifyRoleByEmail } from '../../../auth/utils/roleIdentifier';
 import { PomarMenu } from '../../components/PomarMenu';
+import {
+  fruticulturaService,
+  equipamentoApiToMaterialCompat,
+} from '../../../../services/fruticulturaService';
+import { MaterialEquipamentoCompat } from '../../../../types/fruticultura';
+import { ApiError } from '../../../../services/apiClient';
 
-export interface MaterialEquipamento {
-  id: string;
-  nome: string;
-  categoria: 'Ferramenta' | 'Insumo' | 'EPI' | 'Irrigação' | 'Colheita';
-  quantidadeTotal: number;
-  quantidadeDisponivel: number;
-  unidade: string;
-  estado: 'Excelente' | 'Bom' | 'Necessita Manutenção';
-  localizacao: string;
-  ultimaManutencao?: string;
+export type MaterialEquipamento = MaterialEquipamentoCompat;
+
+interface EquipamentosErrorState {
+  status?: number;
+  message: string;
 }
 
-const MATERIAIS_SEED: MaterialEquipamento[] = [
-  {
-    id: 'mat-1',
-    nome: 'Tesoura de Poda Profissional (Bypass)',
-    categoria: 'Ferramenta',
-    quantidadeTotal: 18,
-    quantidadeDisponivel: 15,
-    unidade: 'unidades',
-    estado: 'Excelente',
-    localizacao: 'Armário A1 • Prateleira 2',
-    ultimaManutencao: '10/11/2026',
-  },
-  {
-    id: 'mat-2',
-    nome: 'Serrote de Poda Dobrável',
-    categoria: 'Ferramenta',
-    quantidadeTotal: 10,
-    quantidadeDisponivel: 8,
-    unidade: 'unidades',
-    estado: 'Bom',
-    localizacao: 'Armário A1 • Prateleira 3',
-    ultimaManutencao: '05/11/2026',
-  },
-  {
-    id: 'mat-3',
-    nome: 'Pulverizador Costal Manual (20L)',
-    categoria: 'Ferramenta',
-    quantidadeTotal: 6,
-    quantidadeDisponivel: 5,
-    unidade: 'unidades',
-    estado: 'Bom',
-    localizacao: 'Bancada B • Setor de Calda',
-    ultimaManutencao: '02/11/2026',
-  },
-  {
-    id: 'mat-4',
-    nome: 'Caixas Plásticas Vazadas para Colheita',
-    categoria: 'Colheita',
-    quantidadeTotal: 80,
-    quantidadeDisponivel: 64,
-    unidade: 'caixas',
-    estado: 'Excelente',
-    localizacao: 'Palete Sul • Setor de Carga',
-  },
-  {
-    id: 'mat-5',
-    nome: 'Escada de Alumínio em A (3 Metros)',
-    categoria: 'Ferramenta',
-    quantidadeTotal: 4,
-    quantidadeDisponivel: 3,
-    unidade: 'unidades',
-    estado: 'Excelente',
-    localizacao: 'Suporte de Parede Leste',
-    ultimaManutencao: '12/10/2026',
-  },
-  {
-    id: 'mat-6',
-    nome: 'Gotejadores Autocompensantes (Reposição)',
-    categoria: 'Irrigação',
-    quantidadeTotal: 300,
-    quantidadeDisponivel: 240,
-    unidade: 'peças',
-    estado: 'Excelente',
-    localizacao: 'Gaveteiro G3',
-  },
-  {
-    id: 'mat-7',
-    nome: 'Fita para Enxertia Parafilm',
-    categoria: 'Insumo',
-    quantidadeTotal: 25,
-    quantidadeDisponivel: 21,
-    unidade: 'rolos',
-    estado: 'Excelente',
-    localizacao: 'Armário Central • Gaveta 1',
-  },
-  {
-    id: 'mat-8',
-    nome: 'Óculos de Proteção e Luvas de Vaqueta (Kits)',
-    categoria: 'EPI',
-    quantidadeTotal: 30,
-    quantidadeDisponivel: 27,
-    unidade: 'kits',
-    estado: 'Excelente',
-    localizacao: 'Armário de EPIs • Entrada',
-  },
-  {
-    id: 'mat-9',
-    nome: 'Adubo Foliar Micronutrientes (Frutificação)',
-    categoria: 'Insumo',
-    quantidadeTotal: 40,
-    quantidadeDisponivel: 28,
-    unidade: 'litros',
-    estado: 'Bom',
-    localizacao: 'Prateleira de Fertilizantes',
-  },
-  {
-    id: 'mat-10',
-    nome: 'Podador de Galhos Altos Telescópico',
-    categoria: 'Ferramenta',
-    quantidadeTotal: 3,
-    quantidadeDisponivel: 1,
-    unidade: 'unidades',
-    estado: 'Necessita Manutenção',
-    localizacao: 'Suporte de Parede Oeste',
-    ultimaManutencao: '15/09/2026',
-  },
-];
+const CATEGORIAS = ['todas', 'Ferramenta', 'Colheita', 'Irrigação', 'Insumo', 'EPI'] as const;
 
 export const SalaEquipamentosPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
+  const requestIdRef = useRef(0);
+
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [materiais] = useState<MaterialEquipamento[]>(MATERIAIS_SEED);
+  const [materiais, setMateriais] = useState<MaterialEquipamento[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorState, setErrorState] = useState<EquipamentosErrorState | null>(null);
   const [busca, setBusca] = useState('');
   const [categoriaAtiva, setCategoriaAtiva] = useState<string>('todas');
 
-  const role = user ? identifyRoleByEmail(user.email, user.role) : 'PROFESSOR';
-  const isAluno = role === 'ALUNO';
-  const voltarRota = isAluno ? '/fruticultura/aluno/pomar' : '/fruticultura/professor/pomar';
+  const carregarEquipamentos = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    setIsLoading(true);
+    setErrorState(null);
 
-  const categorias = ['todas', 'Ferramenta', 'Colheita', 'Irrigação', 'Insumo', 'EPI'];
+    try {
+      const resposta = await fruticulturaService.listarEquipamentos();
+      if (reqId !== requestIdRef.current) return;
+
+      setMateriais(resposta.map(equipamentoApiToMaterialCompat));
+    } catch (err: unknown) {
+      if (reqId !== requestIdRef.current) return;
+
+      setMateriais([]);
+      if (err instanceof ApiError && err.status === 403) {
+        setErrorState({
+          status: 403,
+          message:
+            err.message ||
+            'Você não possui permissão para visualizar a Sala de Equipamentos.',
+        });
+      } else {
+        setErrorState({
+          status: err instanceof ApiError ? err.status : undefined,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível carregar os materiais da Sala de Equipamentos.',
+        });
+      }
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregarEquipamentos();
+    return () => {
+      requestIdRef.current++;
+    };
+  }, [carregarEquipamentos]);
 
   const filtrados = materiais.filter((m) => {
+    const termo = busca.toLowerCase();
     const matchBusca =
-      m.nome.toLowerCase().includes(busca.toLowerCase()) ||
-      m.localizacao.toLowerCase().includes(busca.toLowerCase());
+      m.nome.toLowerCase().includes(termo) ||
+      m.localizacao.toLowerCase().includes(termo);
     const matchCategoria = categoriaAtiva === 'todas' || m.categoria === categoriaAtiva;
     return matchBusca && matchCategoria;
   });
@@ -194,7 +134,7 @@ export const SalaEquipamentosPage: React.FC = () => {
             <Button
               variant="outline"
               size="sm"
-              onClick={() => navigate(voltarRota)}
+              onClick={() => navigate('/fruticultura/professor/pomar')}
               leftIcon={<Layers className="h-4 w-4 text-[#27633b]" />}
             >
               <span className="hidden sm:inline">Voltar ao</span> Mapa 3D
@@ -205,187 +145,271 @@ export const SalaEquipamentosPage: React.FC = () => {
 
       {/* Main Content */}
       <main className="mx-auto max-w-7xl p-4 sm:p-6 space-y-6">
-        {/* KPI Cards */}
-        <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
-          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Total de Itens Cadastrados
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#27633b]">
-                <Package className="h-5 w-5" />
+        {isLoading && (
+          <div
+            role="status"
+            aria-live="polite"
+            className="flex flex-col items-center justify-center gap-4 rounded-2xl border border-emerald-900/10 bg-white px-6 py-16 text-center shadow-sm"
+          >
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
+            <div>
+              <p className="text-sm font-bold text-slate-800">Carregando inventário de equipamentos...</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Consultando materiais e ferramentas cadastrados no servidor.
+              </p>
+            </div>
+          </div>
+        )}
+
+        {!isLoading && errorState && (
+          <div
+            role="alert"
+            className="mx-auto max-w-lg rounded-2xl border border-red-200 bg-white p-6 text-center shadow-sm"
+          >
+            <div
+              className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${
+                errorState.status === 403
+                  ? 'bg-amber-50 text-amber-600'
+                  : 'bg-red-50 text-red-600'
+              }`}
+            >
+              {errorState.status === 403 ? (
+                <ShieldAlert className="h-6 w-6" />
+              ) : (
+                <AlertCircle className="h-6 w-6" />
+              )}
+            </div>
+            <h2 className="mt-4 text-base font-bold text-slate-900">
+              {errorState.status === 403
+                ? 'Acesso negado à Sala de Equipamentos'
+                : 'Não foi possível carregar os equipamentos'}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">{errorState.message}</p>
+            <div className="mt-5 flex justify-center">
+              <Button
+                variant="primary"
+                size="sm"
+                onClick={() => void carregarEquipamentos()}
+                leftIcon={<RefreshCw className="h-4 w-4" />}
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          </div>
+        )}
+
+        {!isLoading && !errorState && (
+          <>
+            {/* KPI Cards */}
+            <div className="grid grid-cols-1 gap-4 sm:grid-cols-2 lg:grid-cols-4">
+              <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Total de Itens Cadastrados
+                  </span>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-emerald-50 text-[#27633b]">
+                    <Package className="h-5 w-5" />
+                  </div>
+                </div>
+                <p className="mt-3 text-2xl font-black text-slate-900">{materiais.length}</p>
+                <p className="text-xs text-slate-500 mt-0.5">tipos de materiais e ferramentas</p>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Unidades Disponíveis
+                  </span>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
+                    <CheckCircle2 className="h-5 w-5" />
+                  </div>
+                </div>
+                <p className="mt-3 text-2xl font-black text-blue-700">{totalItensDisponiveis}</p>
+                <p className="text-xs text-slate-500 mt-0.5">prontos para atividades práticas</p>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Manutenção / Revisão
+                  </span>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
+                    <AlertTriangle className="h-5 w-5" />
+                  </div>
+                </div>
+                <p className="mt-3 text-2xl font-black text-amber-700">{itensManutencao}</p>
+                <p className="text-xs text-slate-500 mt-0.5">equipamento aguardando afiação/reparo</p>
+              </div>
+
+              <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
+                <div className="flex items-center justify-between">
+                  <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
+                    Responsável pelo Setor
+                  </span>
+                  <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
+                    <ShieldCheck className="h-5 w-5" />
+                  </div>
+                </div>
+                <p className="mt-3 text-sm font-bold text-slate-900 truncate">
+                  {user?.nome || 'Docente de Fruticultura'}
+                </p>
+                <p className="text-xs text-emerald-800 font-semibold mt-0.5">UEP Fruticultura • IFPE</p>
               </div>
             </div>
-            <p className="mt-3 text-2xl font-black text-slate-900">{materiais.length}</p>
-            <p className="text-xs text-slate-500 mt-0.5">tipos de materiais e ferramentas</p>
-          </div>
 
-          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Unidades Disponíveis
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-blue-50 text-blue-700">
-                <CheckCircle2 className="h-5 w-5" />
+            {materiais.length === 0 ? (
+              <div className="flex flex-col items-center justify-center rounded-2xl border border-dashed border-slate-200 bg-white px-6 py-14 text-center shadow-sm">
+                <Package className="h-10 w-10 text-[#27633b]/70" />
+                <h2 className="mt-3 text-base font-bold text-slate-800">
+                  Nenhum equipamento cadastrado na Sala de Equipamentos
+                </h2>
+                <p className="mt-1 max-w-md text-xs text-slate-500">
+                  Os materiais e ferramentas da UEP Fruticultura aparecerão aqui assim que estiverem registrados no servidor.
+                </p>
+                <div className="mt-4">
+                  <Button
+                    variant="outline"
+                    size="sm"
+                    onClick={() => void carregarEquipamentos()}
+                    leftIcon={<RefreshCw className="h-4 w-4" />}
+                  >
+                    Atualizar lista
+                  </Button>
+                </div>
               </div>
-            </div>
-            <p className="mt-3 text-2xl font-black text-blue-700">{totalItensDisponiveis}</p>
-            <p className="text-xs text-slate-500 mt-0.5">prontos para atividades práticas</p>
-          </div>
+            ) : (
+              <>
+                {/* Filter and Search Bar */}
+                <div className="rounded-2xl border border-emerald-900/10 bg-white p-4 shadow-sm space-y-3">
+                  <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
+                    <div className="relative flex-1">
+                      <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
+                      <input
+                        type="text"
+                        value={busca}
+                        onChange={(e) => setBusca(e.target.value)}
+                        placeholder="Buscar material por nome, ferramenta ou localização..."
+                        className="w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-4 py-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#27633b] focus:outline-none focus:ring-1 focus:ring-[#27633b] transition"
+                      />
+                    </div>
 
-          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Manutenção / Revisão
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-amber-50 text-amber-700">
-                <AlertTriangle className="h-5 w-5" />
-              </div>
-            </div>
-            <p className="mt-3 text-2xl font-black text-amber-700">{itensManutencao}</p>
-            <p className="text-xs text-slate-500 mt-0.5">equipamento aguardando afiação/reparo</p>
-          </div>
+                    <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
+                      <Filter className="h-4 w-4 text-slate-400 shrink-0 ml-1 mr-1" />
+                      {CATEGORIAS.map((cat) => (
+                        <button
+                          key={cat}
+                          onClick={() => setCategoriaAtiva(cat)}
+                          className={`rounded-xl px-3 py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
+                            categoriaAtiva === cat
+                              ? 'bg-[#27633b] text-white shadow-sm'
+                              : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
+                          }`}
+                        >
+                          {cat === 'todas' ? 'Todas as Categorias' : cat}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                </div>
 
-          <div className="rounded-2xl border border-emerald-900/10 bg-white p-5 shadow-sm">
-            <div className="flex items-center justify-between">
-              <span className="text-xs font-bold uppercase tracking-wider text-slate-500">
-                Responsável pelo Setor
-              </span>
-              <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700">
-                <ShieldCheck className="h-5 w-5" />
-              </div>
-            </div>
-            <p className="mt-3 text-sm font-bold text-slate-900 truncate">
-              {user?.nome || 'Docente de Fruticultura'}
-            </p>
-            <p className="text-xs text-emerald-800 font-semibold mt-0.5">UEP Fruticultura • IFPE</p>
-          </div>
-        </div>
+                {/* Inventory List / Table */}
+                <div className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white shadow-sm">
+                  <div className="overflow-x-auto">
+                    <table className="w-full text-left text-xs">
+                      <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
+                        <tr>
+                          <th className="px-5 py-3.5">Material / Ferramenta</th>
+                          <th className="px-5 py-3.5">Categoria</th>
+                          <th className="px-5 py-3.5 text-center">Disponível / Total</th>
+                          <th className="px-5 py-3.5">Estado</th>
+                          <th className="px-5 py-3.5">Localização no Depósito</th>
+                          <th className="px-5 py-3.5 text-right">Última Revisão</th>
+                        </tr>
+                      </thead>
+                      <tbody className="divide-y divide-slate-100">
+                        {filtrados.length === 0 ? (
+                          <tr>
+                            <td colSpan={6} className="py-12 text-center text-slate-400">
+                              Nenhum material encontrado com os filtros informados.
+                            </td>
+                          </tr>
+                        ) : (
+                          filtrados.map((m) => {
+                            const percentual =
+                              m.quantidadeTotal > 0
+                                ? Math.round((m.quantidadeDisponivel / m.quantidadeTotal) * 100)
+                                : 0;
+                            const isCritico = percentual < 30;
 
-        {/* Filter and Search Bar */}
-        <div className="rounded-2xl border border-emerald-900/10 bg-white p-4 shadow-sm space-y-3">
-          <div className="flex flex-col sm:flex-row items-stretch sm:items-center justify-between gap-3">
-            <div className="relative flex-1">
-              <Search className="absolute left-3.5 top-1/2 -translate-y-1/2 h-4 w-4 text-slate-400" />
-              <input
-                type="text"
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar material por nome, ferramenta ou localização..."
-                className="w-full rounded-xl border border-slate-200 bg-slate-50/60 pl-10 pr-4 py-2 text-xs font-medium text-slate-800 placeholder-slate-400 focus:bg-white focus:border-[#27633b] focus:outline-none focus:ring-1 focus:ring-[#27633b] transition"
-              />
-            </div>
-
-            <div className="flex items-center gap-1.5 overflow-x-auto pb-1 sm:pb-0">
-              <Filter className="h-4 w-4 text-slate-400 shrink-0 ml-1 mr-1" />
-              {categorias.map((cat) => (
-                <button
-                  key={cat}
-                  onClick={() => setCategoriaAtiva(cat)}
-                  className={`rounded-xl px-3 py-1.5 text-xs font-bold transition whitespace-nowrap cursor-pointer ${
-                    categoriaAtiva === cat
-                      ? 'bg-[#27633b] text-white shadow-sm'
-                      : 'bg-slate-100 text-slate-600 hover:bg-slate-200'
-                  }`}
-                >
-                  {cat === 'todas' ? 'Todas as Categorias' : cat}
-                </button>
-              ))}
-            </div>
-          </div>
-        </div>
-
-        {/* Inventory List / Table */}
-        <div className="overflow-hidden rounded-2xl border border-emerald-900/10 bg-white shadow-sm">
-          <div className="overflow-x-auto">
-            <table className="w-full text-left text-xs">
-              <thead className="border-b border-slate-100 bg-slate-50/70 text-[11px] font-bold uppercase tracking-wider text-slate-500">
-                <tr>
-                  <th className="px-5 py-3.5">Material / Ferramenta</th>
-                  <th className="px-5 py-3.5">Categoria</th>
-                  <th className="px-5 py-3.5 text-center">Disponível / Total</th>
-                  <th className="px-5 py-3.5">Estado</th>
-                  <th className="px-5 py-3.5">Localização no Depósito</th>
-                  <th className="px-5 py-3.5 text-right">Última Revisão</th>
-                </tr>
-              </thead>
-              <tbody className="divide-y divide-slate-100">
-                {filtrados.length === 0 ? (
-                  <tr>
-                    <td colSpan={6} className="py-12 text-center text-slate-400">
-                      Nenhum material encontrado com os filtros informados.
-                    </td>
-                  </tr>
-                ) : (
-                  filtrados.map((m) => {
-                    const percentual = Math.round((m.quantidadeDisponivel / m.quantidadeTotal) * 100);
-                    const isCritico = percentual < 30;
-
-                    return (
-                      <tr key={m.id} className="hover:bg-slate-50/70 transition">
-                        <td className="px-5 py-4">
-                          <div className="flex items-center gap-3">
-                            <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 shrink-0">
-                              <Wrench className="h-4 w-4 text-[#27633b]" />
-                            </div>
-                            <div>
-                              <p className="font-bold text-slate-900 text-sm leading-tight">{m.nome}</p>
-                              <p className="text-[11px] text-slate-400 mt-0.5">Código: {m.id}</p>
-                            </div>
-                          </div>
-                        </td>
-                        <td className="px-5 py-4">
-                          <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
-                            {m.categoria}
-                          </span>
-                        </td>
-                        <td className="px-5 py-4 text-center">
-                          <div className="inline-flex flex-col items-center">
-                            <span
-                              className={`font-mono text-sm font-extrabold ${
-                                isCritico ? 'text-amber-600' : 'text-slate-800'
-                              }`}
-                            >
-                              {m.quantidadeDisponivel}{' '}
-                              <span className="text-slate-400 font-normal">/ {m.quantidadeTotal}</span>
-                            </span>
-                            <span className="text-[10px] text-slate-400">{m.unidade}</span>
-                          </div>
-                        </td>
-                        <td className="px-5 py-4">
-                          <span
-                            className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
-                              m.estado === 'Excelente'
-                                ? 'bg-emerald-50 text-emerald-700'
-                                : m.estado === 'Bom'
-                                ? 'bg-blue-50 text-blue-700'
-                                : 'bg-amber-50 text-amber-700'
-                            }`}
-                          >
-                            <span
-                              className={`h-1.5 w-1.5 rounded-full ${
-                                m.estado === 'Excelente'
-                                  ? 'bg-emerald-500'
-                                  : m.estado === 'Bom'
-                                  ? 'bg-blue-500'
-                                  : 'bg-amber-500'
-                              }`}
-                            />
-                            {m.estado}
-                          </span>
-                        </td>
-                        <td className="px-5 py-4 font-medium text-slate-600">{m.localizacao}</td>
-                        <td className="px-5 py-4 text-right text-slate-500 font-mono text-[11px]">
-                          {m.ultimaManutencao || '—'}
-                        </td>
-                      </tr>
-                    );
-                  })
-                )}
-              </tbody>
-            </table>
-          </div>
-        </div>
+                            return (
+                              <tr key={m.id} className="hover:bg-slate-50/70 transition">
+                                <td className="px-5 py-4">
+                                  <div className="flex items-center gap-3">
+                                    <div className="flex h-9 w-9 items-center justify-center rounded-xl bg-slate-100 text-slate-700 shrink-0">
+                                      <Wrench className="h-4 w-4 text-[#27633b]" />
+                                    </div>
+                                    <div>
+                                      <p className="font-bold text-slate-900 text-sm leading-tight">{m.nome}</p>
+                                      <p className="text-[11px] text-slate-400 mt-0.5">Código: {m.id}</p>
+                                    </div>
+                                  </div>
+                                </td>
+                                <td className="px-5 py-4">
+                                  <span className="inline-flex rounded-full bg-slate-100 px-2.5 py-1 text-[11px] font-bold text-slate-700">
+                                    {m.categoria}
+                                  </span>
+                                </td>
+                                <td className="px-5 py-4 text-center">
+                                  <div className="inline-flex flex-col items-center">
+                                    <span
+                                      className={`font-mono text-sm font-extrabold ${
+                                        isCritico ? 'text-amber-600' : 'text-slate-800'
+                                      }`}
+                                    >
+                                      {m.quantidadeDisponivel}{' '}
+                                      <span className="text-slate-400 font-normal">/ {m.quantidadeTotal}</span>
+                                    </span>
+                                    <span className="text-[10px] text-slate-400">{m.unidade}</span>
+                                  </div>
+                                </td>
+                                <td className="px-5 py-4">
+                                  <span
+                                    className={`inline-flex items-center gap-1.5 rounded-full px-2.5 py-1 text-[11px] font-bold ${
+                                      m.estado === 'Excelente'
+                                        ? 'bg-emerald-50 text-emerald-700'
+                                        : m.estado === 'Bom'
+                                        ? 'bg-blue-50 text-blue-700'
+                                        : 'bg-amber-50 text-amber-700'
+                                    }`}
+                                  >
+                                    <span
+                                      className={`h-1.5 w-1.5 rounded-full ${
+                                        m.estado === 'Excelente'
+                                          ? 'bg-emerald-500'
+                                          : m.estado === 'Bom'
+                                          ? 'bg-blue-500'
+                                          : 'bg-amber-500'
+                                      }`}
+                                    />
+                                    {m.estado}
+                                  </span>
+                                </td>
+                                <td className="px-5 py-4 font-medium text-slate-600">{m.localizacao}</td>
+                                <td className="px-5 py-4 text-right text-slate-500 font-mono text-[11px]">
+                                  {m.ultimaManutencao || '—'}
+                                </td>
+                              </tr>
+                            );
+                          })
+                        )}
+                      </tbody>
+                    </table>
+                  </div>
+                </div>
+              </>
+            )}
+          </>
+        )}
       </main>
 
       <PomarMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />

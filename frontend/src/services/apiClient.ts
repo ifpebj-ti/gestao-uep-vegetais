@@ -108,7 +108,11 @@ export const apiClient = {
           errorData?.message ||
           errorData?.erro ||
           'Acesso negado: você não tem permissão para realizar esta operação.';
-        throw new ApiError(errorMessage, 403, errorData);
+        const errorCode: ApiErrorCode =
+          typeof errorData?.codigo === 'string' && errorData.codigo.trim()
+            ? errorData.codigo
+            : 'HTTP_ERROR';
+        throw new ApiError(errorMessage, 403, errorData, errorCode);
       }
 
       if (!response.ok) {

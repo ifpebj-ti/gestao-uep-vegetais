@@ -1,4 +1,4 @@
-import React, { useState, useRef, useEffect } from 'react';
+import React, { useState, useRef, useEffect, useCallback, useMemo } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   Menu,
@@ -13,57 +13,103 @@ import {
   Wrench,
   Boxes,
   Edit3,
+  AlertCircle,
+  ShieldAlert,
+  RefreshCw,
 } from 'lucide-react';
 import { PomarMap, PomarMapRef } from '../components/PomarMap';
 import { PomarMenu } from '../components/PomarMenu';
 import {
-  QuadraPomar,
   CORES_FRUTEIRAS,
   totalPlantas,
   isQuadraEquipamento,
 } from '../data/pomarData';
-import { pomarLayoutService } from '../../../services/pomarLayoutService';
+import {
+  fruticulturaService,
+  quadraApiToLayoutCompat,
+} from '../../../services/fruticulturaService';
+import { QuadraPomarLayoutCompat } from '../../../types/fruticultura';
+import { ApiError } from '../../../services/apiClient';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
 import { identifyRoleByEmail } from '../../auth/utils/roleIdentifier';
+
+interface PomarErrorState {
+  status?: number;
+  message: string;
+}
 
 export const PomarPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const mapRef = useRef<PomarMapRef>(null);
+  const requestIdRef = useRef(0);
+
   const [isMenuOpen, setIsMenuOpen] = useState(false);
-  const [quadras, setQuadras] = useState<QuadraPomar[]>(() =>
-    pomarLayoutService.listarQuadras()
-  );
-  const [selectedQuadra, setSelectedQuadra] = useState<QuadraPomar | null>(null);
+  const [quadras, setQuadras] = useState<QuadraPomarLayoutCompat[]>([]);
+  const [isLoading, setIsLoading] = useState(true);
+  const [errorState, setErrorState] = useState<PomarErrorState | null>(null);
+  const [selectedQuadraId, setSelectedQuadraId] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<'isometric' | 'topdown' | 'ground'>('isometric');
 
-  const role = user ? identifyRoleByEmail(user.email, user.role) : 'PROFESSOR';
+  const role = user ? identifyRoleByEmail(user.email, user.role) : 'ALUNO';
   const isAluno = role === 'ALUNO';
-  const equipamentosRota = isAluno
-    ? '/fruticultura/aluno/equipamentos'
-    : '/fruticultura/professor/equipamentos';
+  const isProfessor = role === 'PROFESSOR';
+
+  const selectedQuadra = useMemo(
+    () => quadras.find((q) => q.id === selectedQuadraId) ?? null,
+    [quadras, selectedQuadraId]
+  );
+
+  const carregarQuadras = useCallback(async () => {
+    const reqId = ++requestIdRef.current;
+    setIsLoading(true);
+    setErrorState(null);
+
+    try {
+      const resposta = await fruticulturaService.listarQuadras();
+      if (reqId !== requestIdRef.current) return;
+
+      const mapeadas = resposta.map(quadraApiToLayoutCompat);
+      setQuadras(mapeadas);
+      setSelectedQuadraId((atual) =>
+        atual && mapeadas.some((q) => q.id === atual) ? atual : null
+      );
+    } catch (err: unknown) {
+      if (reqId !== requestIdRef.current) return;
+
+      setQuadras([]);
+      setSelectedQuadraId(null);
+
+      if (err instanceof ApiError && err.status === 403) {
+        setErrorState({
+          status: 403,
+          message:
+            err.message ||
+            'Você não possui permissão ou vínculo ativo para visualizar este Pomar.',
+        });
+      } else {
+        setErrorState({
+          status: err instanceof ApiError ? err.status : undefined,
+          message:
+            err instanceof Error
+              ? err.message
+              : 'Não foi possível carregar as quadras do Pomar.',
+        });
+      }
+    } finally {
+      if (reqId === requestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  }, []);
 
   useEffect(() => {
-    const recarregar = () => {
-      const atualizadas = pomarLayoutService.listarQuadras();
-      setQuadras(atualizadas);
-      if (selectedQuadra) {
-        const encontrada = atualizadas.find((q) => q.id === selectedQuadra.id);
-        setSelectedQuadra(encontrada || null);
-      }
-    };
-
-    window.addEventListener('terrarium:pomar-layout-alterado', recarregar);
-    window.addEventListener('focus', recarregar);
-    window.addEventListener('storage', recarregar);
-
+    void carregarQuadras();
     return () => {
-      window.removeEventListener('terrarium:pomar-layout-alterado', recarregar);
-      window.removeEventListener('focus', recarregar);
-      window.removeEventListener('storage', recarregar);
+      requestIdRef.current++;
     };
-  }, [selectedQuadra]);
+  }, [carregarQuadras]);
 
   const handleCameraPreset = (preset: 'isometric' | 'topdown' | 'ground' | 'reset') => {
     if (preset !== 'reset') setActivePreset(preset);
@@ -75,7 +121,8 @@ export const PomarPage: React.FC = () => {
       activePreset === preset ? 'bg-[#27633b] text-white shadow-sm' : 'text-slate-700 hover:bg-emerald-50'
     }`;
 
-  const totalGeral = quadras.reduce((acc: number, q: QuadraPomar) => acc + totalPlantas(q), 0);
+  const totalGeral = quadras.reduce((acc, q) => acc + totalPlantas(q), 0);
+  const hasQuadras = !isLoading && !errorState && quadras.length > 0;
 
   return (
     <div className="relative h-screen w-screen overflow-hidden bg-[#f4f1e7] font-sans">
@@ -110,58 +157,164 @@ export const PomarPage: React.FC = () => {
         </div>
       </header>
 
-      {/* 2. BARRA DE CÂMERA */}
-      <div className="pointer-events-none absolute inset-x-0 top-4 sm:top-6 z-20 flex justify-center px-4">
-        <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-emerald-900/10 bg-white/90 p-1.5 shadow-xl backdrop-blur-md">
-          <button
-            onClick={() => handleCameraPreset('topdown')}
-            className={presetClass('topdown')}
-            title="Visualização 2D em Planta Baixa"
-          >
-            <Layers className="h-3.5 w-3.5" />
-            <span>Planta Baixa (2D)</span>
-          </button>
-          <button
-            onClick={() => handleCameraPreset('isometric')}
-            className={presetClass('isometric')}
-            title="Visualização Isométrica Tridimensional"
-          >
-            <Compass className="h-3.5 w-3.5" />
-            <span>3D Isométrica</span>
-          </button>
-          <button onClick={() => handleCameraPreset('ground')} className={presetClass('ground')} title="Visão no Nível do Solo">
-            <Eye className="h-3.5 w-3.5" />
-            <span>Nível do Solo</span>
-          </button>
-          <div className="h-4 w-px bg-slate-200" />
-          <button
-            onClick={() => handleCameraPreset('reset')}
-            className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
-            title="Resetar Câmera"
-          >
-            <RotateCcw className="h-3.5 w-3.5" />
-            <span className="hidden sm:inline">Resetar</span>
-          </button>
+      {/* ESTADOS DE CARREGAMENTO, ERRO, 403 E VAZIO */}
+      {isLoading && (
+        <div
+          role="status"
+          aria-live="polite"
+          className="flex h-full w-full items-center justify-center p-6"
+        >
+          <div className="flex flex-col items-center gap-4 rounded-3xl border border-emerald-900/10 bg-white/95 px-8 py-7 text-center shadow-xl">
+            <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
+            <div>
+              <p className="text-sm font-bold text-slate-800">Carregando dados do Pomar...</p>
+              <p className="mt-1 text-xs text-slate-500">
+                Consultando quadras persistidas no servidor.
+              </p>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
 
-      {/* 3. CANVAS 3D */}
-      <PomarMap
-        ref={mapRef}
-        selectedQuadraId={selectedQuadra?.id || null}
-        onSelectQuadra={setSelectedQuadra}
-        quadras={quadras}
-      />
-
-      {/* 4. RESUMO DO POMAR */}
-      <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-start px-4 sm:px-6">
-        <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-emerald-900/10 bg-white/90 px-3.5 py-2 shadow-xl backdrop-blur-md text-xs text-slate-600 font-medium">
-          <TreeDeciduous className="h-3.5 w-3.5 text-[#27633b]" />
-          <span>
-            {quadras.filter((q) => q.tipo !== 'equipamento').length} quadras • {totalGeral} plantas
-          </span>
+      {!isLoading && errorState && (
+        <div
+          role="alert"
+          className="flex h-full w-full items-center justify-center p-6"
+        >
+          <div className="w-full max-w-md rounded-3xl border border-red-200 bg-white/95 p-6 text-center shadow-xl">
+            <div
+              className={`mx-auto flex h-12 w-12 items-center justify-center rounded-2xl ${
+                errorState.status === 403
+                  ? 'bg-amber-50 text-amber-600'
+                  : 'bg-red-50 text-red-600'
+              }`}
+            >
+              {errorState.status === 403 ? (
+                <ShieldAlert className="h-6 w-6" />
+              ) : (
+                <AlertCircle className="h-6 w-6" />
+              )}
+            </div>
+            <h2 className="mt-4 text-base font-bold text-slate-900">
+              {errorState.status === 403
+                ? 'Acesso não autorizado ao Pomar'
+                : 'Não foi possível carregar o Pomar'}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-600">
+              {errorState.message}
+            </p>
+            <div className="mt-5 flex items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void carregarQuadras()}
+                className="inline-flex items-center gap-2 rounded-xl bg-[#27633b] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#1a4428] transition cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Tentar novamente</span>
+              </button>
+            </div>
+          </div>
         </div>
-      </div>
+      )}
+
+      {!isLoading && !errorState && quadras.length === 0 && (
+        <div className="flex h-full w-full items-center justify-center p-6">
+          <div className="w-full max-w-md rounded-3xl border border-emerald-900/10 bg-white/95 p-6 text-center shadow-xl">
+            <div className="mx-auto flex h-12 w-12 items-center justify-center rounded-2xl bg-emerald-50 text-[#27633b]">
+              <TreeDeciduous className="h-6 w-6" />
+            </div>
+            <h2 className="mt-4 text-base font-bold text-slate-900">
+              {isAluno
+                ? 'Nenhuma quadra vinculada à sua conta'
+                : 'Nenhuma quadra cadastrada no Pomar'}
+            </h2>
+            <p className="mt-2 text-xs leading-relaxed text-slate-500">
+              {isAluno
+                ? 'Solicite ao docente responsável a vinculação a uma quadra da UEP Fruticultura.'
+                : 'Cadastre uma nova quadra no editor de layout para iniciar o mapeamento 3D.'}
+            </p>
+            <div className="mt-5 flex flex-wrap items-center justify-center gap-2">
+              <button
+                type="button"
+                onClick={() => void carregarQuadras()}
+                className="inline-flex items-center gap-2 rounded-xl border border-slate-200 bg-white px-4 py-2.5 text-xs font-bold text-slate-700 hover:bg-slate-50 transition cursor-pointer"
+              >
+                <RefreshCw className="h-3.5 w-3.5" />
+                <span>Atualizar</span>
+              </button>
+              {isProfessor && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/fruticultura/professor/configuracoes')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#27633b] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#1a4428] transition cursor-pointer"
+                >
+                  <Edit3 className="h-3.5 w-3.5" />
+                  <span>Configurar Quadras</span>
+                </button>
+              )}
+            </div>
+          </div>
+        </div>
+      )}
+
+      {/* 2. BARRA DE CÂMERA + 3. CANVAS 3D + 4. RESUMO */}
+      {hasQuadras && (
+        <>
+          <div className="pointer-events-none absolute inset-x-0 top-4 sm:top-6 z-20 flex justify-center px-4">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-emerald-900/10 bg-white/90 p-1.5 shadow-xl backdrop-blur-md">
+              <button
+                onClick={() => handleCameraPreset('topdown')}
+                className={presetClass('topdown')}
+                title="Visualização 2D em Planta Baixa"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>Planta Baixa (2D)</span>
+              </button>
+              <button
+                onClick={() => handleCameraPreset('isometric')}
+                className={presetClass('isometric')}
+                title="Visualização Isométrica Tridimensional"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>3D Isométrica</span>
+              </button>
+              <button
+                onClick={() => handleCameraPreset('ground')}
+                className={presetClass('ground')}
+                title="Visão no Nível do Solo"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Nível do Solo</span>
+              </button>
+              <div className="h-4 w-px bg-slate-200" />
+              <button
+                onClick={() => handleCameraPreset('reset')}
+                className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 transition"
+                title="Resetar Câmera"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Resetar</span>
+              </button>
+            </div>
+          </div>
+
+          <PomarMap
+            ref={mapRef}
+            selectedQuadraId={selectedQuadra?.id || null}
+            onSelectQuadra={(q) => setSelectedQuadraId(q?.id ?? null)}
+            quadras={quadras}
+          />
+
+          <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-start px-4 sm:px-6">
+            <div className="pointer-events-auto flex items-center gap-2 rounded-2xl border border-emerald-900/10 bg-white/90 px-3.5 py-2 shadow-xl backdrop-blur-md text-xs text-slate-600 font-medium">
+              <TreeDeciduous className="h-3.5 w-3.5 text-[#27633b]" />
+              <span>
+                {quadras.filter((q) => q.tipo !== 'equipamento').length} quadras • {totalGeral} plantas
+              </span>
+            </div>
+          </div>
+        </>
+      )}
 
       {/* 5. CARD DA QUADRA SELECIONADA */}
       {selectedQuadra && (
@@ -181,7 +334,7 @@ export const PomarPage: React.FC = () => {
               </div>
             </div>
             <button
-              onClick={() => setSelectedQuadra(null)}
+              onClick={() => setSelectedQuadraId(null)}
               aria-label="Fechar painel de detalhes da quadra"
               className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
             >
@@ -203,14 +356,16 @@ export const PomarPage: React.FC = () => {
                   </p>
                 </div>
 
-                <button
-                  onClick={() => navigate(equipamentosRota)}
-                  className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#27633b] py-3 px-4 text-xs font-bold text-white shadow-lg shadow-[#27633b]/20 hover:bg-[#1a4428] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
-                >
-                  <Wrench className="h-3.5 w-3.5" />
-                  <span>Ver materiais disponíveis</span>
-                  <ExternalLink className="h-3.5 w-3.5 ml-1" />
-                </button>
+                {isProfessor && (
+                  <button
+                    onClick={() => navigate('/fruticultura/professor/equipamentos')}
+                    className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#27633b] py-3 px-4 text-xs font-bold text-white shadow-lg shadow-[#27633b]/20 hover:bg-[#1a4428] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
+                  >
+                    <Wrench className="h-3.5 w-3.5" />
+                    <span>Ver materiais disponíveis</span>
+                    <ExternalLink className="h-3.5 w-3.5 ml-1" />
+                  </button>
+                )}
               </div>
             ) : (
               <>
@@ -242,12 +397,12 @@ export const PomarPage: React.FC = () => {
                   </div>
                 </div>
 
-                {!isAluno && (
+                {selectedQuadra.podeEditar && isProfessor && (
                   <div className="pt-2 border-t border-slate-100">
                     <button
                       onClick={() =>
                         navigate(
-                          `/fruticultura/professor/configuracoes?quadra=${selectedQuadra.id}&editar=true`
+                          `/fruticultura/professor/configuracoes?quadra=${encodeURIComponent(selectedQuadra.id)}&editar=true`
                         )
                       }
                       className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 px-3 text-xs font-bold text-[#27633b] hover:bg-emerald-100 transition cursor-pointer"

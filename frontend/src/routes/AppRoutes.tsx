@@ -126,10 +126,6 @@ export default function AppRoutes() {
               {/* Rotas Protegidas - Perfil Aluno (Fruticultura) */}
               <Route element={<ProtectedRoute allowedRoles={['ALUNO']} allowedUep={['fruticultura']} />}>
                 <Route path="/fruticultura/aluno/pomar" element={<PomarPage />} />
-                <Route
-                  path="/fruticultura/aluno/equipamentos"
-                  element={<SalaEquipamentosPage />}
-                />
               </Route>
 
               <Route path="*" element={<Navigate to="/login" replace />} />

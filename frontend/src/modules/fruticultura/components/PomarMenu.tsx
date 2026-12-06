@@ -5,15 +5,12 @@ import {
   Compass,
   ChevronRight,
   Apple,
-  Sprout,
   LogOut,
-  ShieldCheck,
   Settings,
   Wrench,
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
-import { useUep } from '../../../contexts/UepContext';
 import { identifyRoleByEmail } from '../../auth/utils/roleIdentifier';
 import { QuadraPomar } from '../data/pomarData';
 
@@ -27,24 +24,18 @@ export interface PomarMenuProps {
 export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
   const { user, logout } = useAuth();
-  const { setSelectedUep } = useUep();
 
   if (!isOpen) return null;
 
-  const role = user ? identifyRoleByEmail(user.email, user.role) : 'PROFESSOR';
-  const isAdmin = role === 'ADMIN';
+  const role = user ? identifyRoleByEmail(user.email, user.role) : 'ALUNO';
+  const isProfessor = role === 'PROFESSOR';
   const isAluno = role === 'ALUNO';
-  const perfilLabel = isAdmin ? 'Admin' : isAluno ? 'Aluno' : 'Professor';
+  const perfilLabel = isProfessor ? 'Professor' : 'Aluno';
   const nomeUsuario = user?.nome || 'Usuário';
 
   const handleNavigate = (path: string) => {
     onClose();
     navigate(path);
-  };
-
-  const handleSwitchToOlericultura = () => {
-    setSelectedUep('olericultura');
-    handleNavigate(isAluno ? '/olericultura/aluno/mapa' : '/olericultura/professor/mapa');
   };
 
   return (
@@ -91,19 +82,6 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
         </div>
 
         <nav className="flex-1 overflow-y-auto p-4 space-y-1 text-xs">
-          {isAdmin && (
-            <button
-              onClick={() => handleNavigate('/admin')}
-              className="mb-2 flex w-full items-center justify-between rounded-xl border border-emerald-200 bg-emerald-50/80 px-3.5 py-3 font-bold text-[#174b32] hover:bg-emerald-100 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <ShieldCheck className="h-4 w-4 text-[#27633b]" />
-                <span>Painel do Administrador</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-[#27633b]" />
-            </button>
-          )}
-
           <div className="pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3">
             Módulos do Pomar
           </div>
@@ -119,42 +97,30 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
             <span className="h-2 w-2 rounded-full bg-[#27633b]" />
           </button>
 
-          <button
-            onClick={() =>
-              handleNavigate(
-                isAluno ? '/fruticultura/aluno/equipamentos' : '/fruticultura/professor/equipamentos'
-              )
-            }
-            className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-          >
-            <div className="flex items-center gap-3">
-              <Wrench className="h-4 w-4 text-emerald-700" />
-              <span>Materiais & Equipamentos</span>
-            </div>
-            <ChevronRight className="h-4 w-4 text-slate-400" />
-          </button>
+          {isProfessor && (
+            <button
+              onClick={() => handleNavigate('/fruticultura/professor/equipamentos')}
+              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+            >
+              <div className="flex items-center gap-3">
+                <Wrench className="h-4 w-4 text-emerald-700" />
+                <span>Materiais & Equipamentos</span>
+              </div>
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            </button>
+          )}
 
           <div className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3">
             Sistema
           </div>
 
-          {!isAluno && (
+          {isProfessor && (
             <button
               onClick={() => handleNavigate('/fruticultura/professor/configuracoes')}
               className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
             >
               <Settings className="h-4 w-4 text-[#27633b]" />
               <span>Configurações & Layout 3D</span>
-            </button>
-          )}
-
-          {isAdmin && (
-            <button
-              onClick={handleSwitchToOlericultura}
-              className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <Sprout className="h-4 w-4 text-emerald-700" />
-              <span>Acessar Olericultura</span>
             </button>
           )}
 

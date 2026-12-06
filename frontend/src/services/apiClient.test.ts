@@ -143,6 +143,49 @@ describe('apiClient', () => {
     expect(authService.getSession()?.email).toBe('aluno@discente.ifpe.edu.br');
   });
 
+  it('deve propagar errorData.codigo em 403 de negócio mantendo a sessão ativa e usar HTTP_ERROR como padrão', async () => {
+    authService.saveSession({
+      token: 'jwt-valido-aluno',
+      nome: 'Aluno Teste',
+      email: 'aluno@discente.ifpe.edu.br',
+      role: 'ALUNO',
+    });
+
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          codigo: 'ACESSO_UEP_NEGADO',
+          erro: 'Usuário não possui acesso à UEP Fruticultura.',
+        }),
+      }).mockResolvedValueOnce({
+        ok: false,
+        status: 403,
+        json: async () => ({
+          erro: 'Acesso negado sem código explícito.',
+        }),
+      })
+    );
+
+    await expect(apiClient.get('/fruticultura/equipamentos')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 403,
+      code: 'ACESSO_UEP_NEGADO',
+      message: 'Usuário não possui acesso à UEP Fruticultura.',
+    });
+
+    await expect(apiClient.get('/fruticultura/equipamentos')).rejects.toMatchObject({
+      name: 'ApiError',
+      status: 403,
+      code: 'HTTP_ERROR',
+      message: 'Acesso negado sem código explícito.',
+    });
+
+    expect(authService.isAuthenticated()).toBe(true);
+  });
+
   it('deve deslogar o usuário e lançar ApiError(403) quando receber 403 Forbidden no endpoint /auth/me', async () => {
     authService.saveSession({
       token: 'jwt-forjado',
