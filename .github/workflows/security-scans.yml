@@ -102,16 +102,66 @@ jobs:
   zap:
     name: OWASP ZAP DAST
     runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: gestao-uep-dast
     permissions:
       contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Start isolated application
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Restore Maven cache for Docker build
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-maven-
+
+      - name: Prepare Maven cache directory
         run: |
+          mkdir -p "${HOME}/.m2/repository"
+          echo "M2_CACHE_DIR=${HOME}/.m2/repository" >> "$GITHUB_ENV"
+
+      - name: Build backend image with BuildKit and Maven cache
+        id: build_backend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          target: production
+          load: true
+          tags: ${{ env.COMPOSE_PROJECT_NAME }}-backend:latest
+          build-contexts: |
+            m2cache=${{ env.M2_CACHE_DIR }}
+          cache-from: |
+            type=gha,scope=dast-backend
+            type=gha
+          cache-to: type=gha,mode=max,scope=dast-backend
+
+      - name: Build frontend image with BuildKit cache
+        id: build_frontend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          target: production
+          load: true
+          tags: ${{ env.COMPOSE_PROJECT_NAME }}-frontend:latest
+          cache-from: |
+            type=gha,scope=dast-frontend
+            type=gha
+          cache-to: type=gha,mode=max,scope=dast-frontend
+
+      - name: Start isolated application
+        id: start_app
+        run: |
+          set -euo pipefail
           mkdir -p ci-security
-          cat > .env <<'EOF'
+          cat > .env <<EOF
           DB_HOST=database
           DB_PORT=5432
           DB_NAME=gestao_uep_ci
@@ -127,14 +177,23 @@ jobs:
           MAIL_SMTP_STARTTLS=false
           MAIL_FROM=no-reply@example.test
           EOF
-          docker compose up -d --build --remove-orphans
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent --show-error http://127.0.0.1/ >/dev/null; then
+          docker compose up -d --no-build --remove-orphans
+          for _ in $(seq 1 60); do
+            backend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gestao-uep-backend 2>/dev/null || echo 'missing')"
+            frontend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gestao-uep-frontend 2>/dev/null || echo 'missing')"
+            if [ "$backend_health" = "healthy" ] \
+              && [ "$frontend_health" = "healthy" ] \
+              && docker compose exec -T backend wget -qO- http://127.0.0.1:8080/actuator/health | jq -e '.status == "UP"' >/dev/null 2>&1 \
+              && docker compose exec -T frontend wget -qO- http://127.0.0.1:80/api/auth/csrf | jq -e '(.token // "") | length > 0' >/dev/null 2>&1 \
+              && curl --fail --silent --show-error http://127.0.0.1/ >/dev/null 2>&1; then
+              echo "Aplicacao isolada saudavel (backend=healthy/UP, frontend=healthy, proxy /api/auth/csrf OK, http://127.0.0.1/ OK)."
               exit 0
             fi
             sleep 5
           done
-          echo "A aplicacao de teste nao ficou disponivel." >&2
+          echo "A aplicacao de teste nao ficou saudavel (backend=${backend_health:-unknown}, frontend=${frontend_health:-unknown})." >&2
+          docker compose ps >&2 || true
+          docker compose logs --tail=80 backend frontend caddy >&2 || true
           exit 1
 
       - name: Run OWASP ZAP baseline scan
@@ -195,8 +254,17 @@ jobs:
           fi
           echo "- ZAP scanner exit code: ${{ steps.scan.outputs.exit_code }} (o gate usa o relatorio JSON)" >> "$GITHUB_STEP_SUMMARY"
 
+      - name: Report skipped ZAP scan on prerequisite failure
+        if: failure() && steps.scan.outcome == 'skipped'
+        run: |
+          {
+            echo "## OWASP ZAP DAST"
+            echo "- A varredura ZAP nao foi executada porque uma etapa anterior falhou (build_backend=${{ steps.build_backend.outcome }}, build_frontend=${{ steps.build_frontend.outcome }}, start_app=${{ steps.start_app.outcome }})."
+            echo "- Upload de relatorios ZAP omitido por ausencia de execucao do scanner; a falha do job e preservada."
+          } >> "$GITHUB_STEP_SUMMARY"
+
       - name: Upload ZAP reports
-        if: always()
+        if: always() && steps.scan.outcome != 'skipped'
         uses: actions/upload-artifact@v7
         with:
           name: zap-report
