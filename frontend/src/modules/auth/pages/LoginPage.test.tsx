@@ -6,6 +6,7 @@ import { AuthProvider } from '../../../contexts/AuthContext';
 import { UepProvider } from '../../../contexts/UepContext';
 import { authService, UserSession } from '../../../services/authService';
 import { GoogleOAuthProvider } from '@react-oauth/google';
+import packageJson from '../../../../package.json';
 
 describe('LoginPage', () => {
   beforeEach(() => {
@@ -81,6 +82,10 @@ describe('LoginPage', () => {
     expect(screen.queryByLabelText('E-mail')).not.toBeInTheDocument();
     expect(screen.queryByLabelText('Senha')).not.toBeInTheDocument();
     expect(screen.queryByRole('link', { name: /criar conta/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('link', { name: /crie aqui/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/ainda não tem uma conta/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/terrarium v0\.1\.6/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(`Terrarium v${packageJson.version}`)).not.toBeInTheDocument();
   });
 
   it('deve revelar os campos de e-mail e senha sob demanda e permitir voltar preservando o e-mail', () => {
