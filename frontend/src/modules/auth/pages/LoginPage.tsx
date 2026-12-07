@@ -8,7 +8,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useUep } from '../../../contexts/UepContext';
 import { AuthLayout } from '../components/AuthLayout';
 import { identifyRoleByEmail } from '../utils/roleIdentifier';
-import { UserSession } from '../../../services/authService';
+import { isMfaChallenge, UserSession } from '../../../services/authService';
 
 interface LoginPageProps {
     onLoginSuccess?: (userName: string) => void;
@@ -182,7 +182,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
         setIsLoading(true);
         try {
-            const user = await login({ email: email.trim(), senha });
+            const resultado = await login({ email: email.trim(), senha });
+            if (isMfaChallenge(resultado)) {
+                navigate('/mfa-challenge', {
+                    state: { challengeToken: resultado.challengeToken, returnTo: location.state },
+                    replace: true,
+                });
+                return;
+            }
+            const user = resultado;
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -205,7 +213,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         setSuccessMessage(null);
         setIsLoading(true);
         try {
-            const user = await loginWithGoogle(credential);
+            const resultado = await loginWithGoogle(credential);
+            if (isMfaChallenge(resultado)) {
+                navigate('/mfa-challenge', {
+                    state: { challengeToken: resultado.challengeToken, returnTo: location.state },
+                    replace: true,
+                });
+                return;
+            }
+            const user = resultado;
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);

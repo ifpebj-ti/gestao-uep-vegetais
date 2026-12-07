@@ -12,5 +12,5 @@ public record LoginResponseDTO(
         String email,
         UsuarioRole role,
         String uep
-) {
+) implements RespostaAutenticacaoDTO {
 }

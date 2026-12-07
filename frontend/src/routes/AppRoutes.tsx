@@ -20,6 +20,12 @@ const ConfirmEmailPage = React.lazy(() =>
 const AcceptInvitationPage = React.lazy(() =>
   import('../modules/auth/pages/AcceptInvitationPage').then((m) => ({ default: m.AcceptInvitationPage }))
 );
+const MfaChallengePage = React.lazy(() =>
+  import('../modules/auth/pages/MfaChallengePage').then((m) => ({ default: m.MfaChallengePage }))
+);
+const AccountSecurityPage = React.lazy(() =>
+  import('../modules/auth/pages/AccountSecurityPage').then((m) => ({ default: m.AccountSecurityPage }))
+);
 const MapaPage = React.lazy(() =>
   import('../modules/olericultura/pages/professor/MapaPage').then((m) => ({ default: m.MapaPage }))
 );
@@ -71,6 +77,11 @@ export default function AppRoutes() {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage />} />
               <Route path="/aceitar-convite" element={<AcceptInvitationPage />} />
+              <Route path="/mfa-challenge" element={<MfaChallengePage />} />
+
+              <Route element={<ProtectedRoute />}>
+                <Route path="/account/security" element={<AccountSecurityPage />} />
+              </Route>
 
               {/* Rotas Protegidas - Perfil Administrador */}
               <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>

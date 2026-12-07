@@ -105,6 +105,13 @@
             <version>${guava.version}</version>
         </dependency>
 
+        <!-- Geração local de QR codes de provisionamento TOTP -->
+        <dependency>
+            <groupId>com.google.zxing</groupId>
+            <artifactId>core</artifactId>
+            <version>3.5.4</version>
+        </dependency>
+
         <!-- Lombok -->
         <dependency>
             <groupId>org.projectlombok</groupId>

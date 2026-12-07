@@ -328,6 +328,15 @@ export const AdminDashboardPage: React.FC = () => {
           <div className="flex flex-wrap items-center gap-2.5">
             <Button
               type="button"
+              variant="header-glass"
+              size="sm"
+              onClick={() => navigate('/account/security')}
+              leftIcon={<ShieldCheck className="h-4 w-4" />}
+            >
+              Segurança da Conta
+            </Button>
+            <Button
+              type="button"
               variant="header-light"
               size="sm"
               onClick={handleLogout}
