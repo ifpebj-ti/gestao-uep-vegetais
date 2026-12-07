@@ -65,6 +65,16 @@ public class Usuario implements UserDetails {
     @ColumnDefault("false")
     private boolean trocaSenhaObrigatoria;
 
+    @Column(name = "mfa_secret_encrypted")
+    private String mfaSecretEncrypted;
+
+    @Column(name = "mfa_enabled", nullable = false)
+    @ColumnDefault("false")
+    private boolean mfaEnabled;
+
+    @Column(name = "mfa_last_totp_step")
+    private Long mfaLastTotpStep;
+
     @Column(length = 12)
     private String uep;
 
@@ -156,6 +166,29 @@ public class Usuario implements UserDetails {
 
     public void revogarSessao() {
         this.versaoSessao++;
+    }
+
+    public void guardarSegredoMfa(String segredoCifrado) {
+        this.mfaSecretEncrypted = segredoCifrado;
+        this.mfaEnabled = false;
+        this.mfaLastTotpStep = null;
+    }
+
+    public void ativarMfa(Long passoTOTPValidado) {
+        this.mfaEnabled = true;
+        this.mfaLastTotpStep = passoTOTPValidado;
+        this.revogarSessao();
+    }
+
+    public void atualizarUltimoPassoMfa(long passoTOTP) {
+        this.mfaLastTotpStep = passoTOTP;
+    }
+
+    public void desativarMfa() {
+        this.mfaEnabled = false;
+        this.mfaSecretEncrypted = null;
+        this.mfaLastTotpStep = null;
+        this.revogarSessao();
     }
 
     /**

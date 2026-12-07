@@ -9,6 +9,7 @@ import {
   ArrowRight,
   ListTodo,
   UserCheck,
+  ShieldCheck,
 } from 'lucide-react';
 import { TerrariumMap } from '../../components/TerrariumMap';
 import { EntrarTurmaModal } from '../../components/EntrarTurmaModal';
@@ -154,6 +155,15 @@ export const AlunoMapaPage: React.FC = () => {
           </div>
 
           {/* Botão de Sair / Logout */}
+          <button
+            type="button"
+            onClick={() => navigate('/account/security')}
+            title="Segurança da conta"
+            aria-label="Segurança da conta"
+            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-emerald-50 hover:text-emerald-700 transition cursor-pointer"
+          >
+            <ShieldCheck className="h-4 w-4" />
+          </button>
           <button
             type="button"
             onClick={handleLogout}

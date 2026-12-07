@@ -39,6 +39,8 @@ api:
   security:
     token:
       secret: "${JWT_SECRET:${random.uuid}}"
+    mfa:
+      encryption-key: "${MFA_ENCRYPTION_KEY:${JWT_SECRET:}}"
 
 google:
   client-id: ${GOOGLE_CLIENT_ID:}

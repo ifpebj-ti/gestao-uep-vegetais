@@ -7,6 +7,12 @@ import com.gestao.uep.domain.usuario.dto.ConfirmacaoEmailDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginResponseDTO;
+import com.gestao.uep.domain.usuario.dto.MfaChallengeDTO;
+import com.gestao.uep.domain.usuario.dto.MfaCodeDTO;
+import com.gestao.uep.domain.usuario.dto.MfaRecoveryCodesDTO;
+import com.gestao.uep.domain.usuario.dto.MfaSetupDTO;
+import com.gestao.uep.domain.usuario.dto.MfaVerifyLoginDTO;
+import com.gestao.uep.domain.usuario.dto.RespostaAutenticacaoDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
 import com.gestao.uep.domain.usuario.dto.TrocaSenhaInicialDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
@@ -19,6 +25,7 @@ import com.gestao.uep.services.GoogleAuthenticationException;
 import com.gestao.uep.services.GoogleIdentity;
 import com.gestao.uep.services.GoogleIdentityService;
 import com.gestao.uep.services.RateLimitService;
+import com.gestao.uep.services.MfaService;
 import com.gestao.uep.services.TokenService;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
@@ -30,6 +37,7 @@ import org.springframework.mail.MailException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -44,7 +52,6 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.nio.charset.StandardCharsets;
@@ -76,7 +83,38 @@ public class AuthController {
     private final RateLimitService rateLimitService;
     private final AuditoriaService auditoria;
     private final TransactionOperations transacoes;
+    private final MfaService mfaService;
 
+    @Autowired
+    public AuthController(
+            AuthenticationManager authenticationManager,
+            UsuarioRepository usuarioRepository,
+            TokenService tokenService,
+            PasswordEncoder passwordEncoder,
+            EmailInstitucionalService emailInstitucionalService,
+            EmailVerificationTokenService verificationTokenService,
+            EmailService emailService,
+            GoogleIdentityService googleIdentityService,
+            RateLimitService rateLimitService,
+            AuditoriaService auditoria,
+            TransactionOperations transacoes,
+            MfaService mfaService
+    ) {
+        this.authenticationManager = authenticationManager;
+        this.usuarioRepository = usuarioRepository;
+        this.tokenService = tokenService;
+        this.passwordEncoder = passwordEncoder;
+        this.emailInstitucionalService = emailInstitucionalService;
+        this.verificationTokenService = verificationTokenService;
+        this.emailService = emailService;
+        this.googleIdentityService = googleIdentityService;
+        this.rateLimitService = rateLimitService;
+        this.auditoria = auditoria;
+        this.transacoes = transacoes;
+        this.mfaService = mfaService;
+    }
+
+    /** Compatibilidade para consumidores diretos do controller sem MFA. */
     public AuthController(
             AuthenticationManager authenticationManager,
             UsuarioRepository usuarioRepository,
@@ -90,19 +128,28 @@ public class AuthController {
             AuditoriaService auditoria,
             TransactionOperations transacoes
     ) {
-        this.authenticationManager = authenticationManager;
-        this.usuarioRepository = usuarioRepository;
-        this.tokenService = tokenService;
-        this.passwordEncoder = passwordEncoder;
-        this.emailInstitucionalService = emailInstitucionalService;
-        this.verificationTokenService = verificationTokenService;
-        this.emailService = emailService;
-        this.googleIdentityService = googleIdentityService;
-        this.rateLimitService = rateLimitService;
-        this.auditoria = auditoria;
-        this.transacoes = transacoes;
+        this(authenticationManager, usuarioRepository, tokenService, passwordEncoder,
+                emailInstitucionalService, verificationTokenService, emailService, googleIdentityService,
+                rateLimitService, auditoria, transacoes, null);
     }
 
+    /** Compatibilidade para consumidores diretos sem rate limit ou MFA. */
+    public AuthController(
+            AuthenticationManager authenticationManager,
+            UsuarioRepository usuarioRepository,
+            TokenService tokenService,
+            PasswordEncoder passwordEncoder,
+            EmailInstitucionalService emailInstitucionalService,
+            EmailVerificationTokenService verificationTokenService,
+            EmailService emailService,
+            GoogleIdentityService googleIdentityService
+    ) {
+        this(authenticationManager, usuarioRepository, tokenService, passwordEncoder,
+                emailInstitucionalService, verificationTokenService, emailService, googleIdentityService,
+                null, null, null, null);
+    }
+
+    @GetMapping("/csrf")
     @GetMapping("/csrf")
     public ResponseEntity<Map<String, String>> csrf(CsrfToken token) {
         return ResponseEntity.ok()
@@ -111,7 +158,8 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponseDTO> login(@RequestBody @Valid LoginDTO dados, HttpServletRequest request) {
+    public ResponseEntity<? extends RespostaAutenticacaoDTO> login(
+            @RequestBody @Valid LoginDTO dados, HttpServletRequest request) {
         String email = emailInstitucionalService.normalizar(dados.email());
         rateLimitService.requireAllowed("auth-login", clientIp(request), email,
                 30, 10, Duration.ofMinutes(15));
@@ -133,13 +181,17 @@ public class AuthController {
         var usuario = (Usuario) auth.getPrincipal();
         rateLimitService.recordLoginSuccess(email);
 
-        String token = tokenService.gerarToken(usuario);
-
-        return respostaLogin(usuario, token);
+        return respostaAposAutenticacao(usuario);
     }
 
     public ResponseEntity<LoginResponseDTO> login(LoginDTO dados) {
-        return login(dados, null);
+        ResponseEntity<? extends RespostaAutenticacaoDTO> response = login(dados, null);
+        if (!(response.getBody() instanceof LoginResponseDTO loginResponse)) {
+            throw new IllegalStateException("O login exige uma segunda etapa de autenticacao");
+        }
+        return ResponseEntity.status(response.getStatusCode())
+                .headers(response.getHeaders())
+                .body(loginResponse);
     }
 
     @PostMapping("/login/google")
@@ -209,7 +261,80 @@ public class AuthController {
             }
         }
 
-        return respostaLogin(usuario, tokenService.gerarToken(usuario));
+        return respostaAposAutenticacao(usuario);
+    }
+
+    @PostMapping("/mfa/verify-login")
+    @PostMapping("/mfa/verify-login")
+    public ResponseEntity<?> verificarSegundoFatorNoLogin(@RequestBody @Valid MfaVerifyLoginDTO dados) {
+        if (mfaService == null) {
+            return respostaCodigoMfaInvalido();
+        }
+        Usuario usuario = mfaService.verificarDesafio(dados.challengeToken(), dados.code());
+        if (usuario == null) {
+            return respostaCodigoMfaInvalido();
+        }
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore())
+                .body(respostaLogin(usuario, tokenService.gerarToken(usuario)));
+    }
+
+    @GetMapping("/mfa/status")
+    public ResponseEntity<?> statusMfa(@AuthenticationPrincipal Usuario usuario) {
+        if (usuario == null) {
+            return respostaUsuarioNaoAutenticado();
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(mfaService.status(usuario.getId()));
+    }
+
+    @PostMapping("/mfa/setup")
+    public ResponseEntity<?> iniciarConfiguracaoMfa(@AuthenticationPrincipal Usuario usuario) {
+        if (usuario == null) {
+            return respostaUsuarioNaoAutenticado();
+        }
+        try {
+            MfaSetupDTO setup = mfaService.iniciarConfiguracao(usuario.getId());
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(setup);
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("erro", exception.getMessage()));
+        }
+    }
+
+    @PostMapping("/mfa/enable")
+    public ResponseEntity<?> ativarMfa(
+            @AuthenticationPrincipal Usuario usuario,
+            @RequestBody @Valid MfaCodeDTO dados
+    ) {
+        if (usuario == null) {
+            return respostaUsuarioNaoAutenticado();
+        }
+        try {
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(new MfaRecoveryCodesDTO(mfaService.ativar(usuario.getId(), dados.code())));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.badRequest().body(Map.of("erro", exception.getMessage()));
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("erro", exception.getMessage()));
+        }
+    }
+
+    @PostMapping("/mfa/disable")
+    public ResponseEntity<?> desativarMfa(
+            @AuthenticationPrincipal Usuario usuario,
+            @RequestBody @Valid MfaCodeDTO dados
+    ) {
+        if (usuario == null) {
+            return respostaUsuarioNaoAutenticado();
+        }
+        try {
+            mfaService.desativar(usuario.getId(), dados.code());
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                    .body(Map.of("message", "Autenticação em dois fatores desativada"));
+        } catch (IllegalArgumentException exception) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED).body(Map.of("erro", exception.getMessage()));
+        } catch (IllegalStateException exception) {
+            return ResponseEntity.status(HttpStatus.CONFLICT).body(Map.of("erro", exception.getMessage()));
+        }
     }
 
     public ResponseEntity<?> loginComGoogle(GoogleLoginDTO dados) {
@@ -375,6 +500,30 @@ public class AuthController {
                 new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(),
                         usuario.getUep(), usuario.isTrocaSenhaObrigatoria())
         );
+    }
+
+    private ResponseEntity<? extends RespostaAutenticacaoDTO> respostaAposAutenticacao(Usuario usuario) {
+        if (usuario.isMfaEnabled()) {
+            if (mfaService == null) {
+                throw new IllegalStateException("MFA não foi configurado no servidor");
+            }
+            MfaChallengeDTO desafio = mfaService.criarDesafio(usuario);
+            return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(desafio);
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore())
+                .body(respostaLogin(usuario, tokenService.gerarToken(usuario)));
+    }
+
+    private ResponseEntity<Map<String, String>> respostaCodigoMfaInvalido() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .cacheControl(CacheControl.noStore())
+                .body(Map.of("codigo", "MFA_CODIGO_INVALIDO", "erro", "Código inválido ou desafio expirado"));
+    }
+
+    private ResponseEntity<Map<String, String>> respostaUsuarioNaoAutenticado() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                .body(Map.of("erro", "Usuário não autenticado"));
     }
 
     private String clientIp(HttpServletRequest request) {

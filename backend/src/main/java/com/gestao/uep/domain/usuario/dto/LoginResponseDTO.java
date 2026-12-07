@@ -13,5 +13,5 @@ public record LoginResponseDTO(
         UsuarioRole role,
         String uep,
         boolean trocaSenhaObrigatoria
-) {
+) implements RespostaAutenticacaoDTO {
 }
