@@ -2,11 +2,15 @@ import { render, screen } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import AppRoutes from './AppRoutes';
 import * as AuthContextModule from '../contexts/AuthContext';
+import { fruticulturaService } from '../services/fruticulturaService';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 // Mock Three.js / Canvas heavy components to speed up route testing
 vi.mock('../modules/olericultura/components/TerrariumMap', () => ({
   TerrariumMap: () => <div data-testid="terrarium-map-mock">Mapa 3D Mock</div>,
+}));
+vi.mock('../modules/fruticultura/components/PomarMap', () => ({
+  PomarMap: () => <div data-testid="pomar-map-mock">Pomar 3D Mock</div>,
 }));
 
 describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () => {
@@ -89,6 +93,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
         nome: 'Estudante IFPE',
         email: 'aluno@discente.ifpe.edu.br',
         role: 'ALUNO',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
@@ -112,6 +117,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
         nome: 'Prof George',
         email: 'george@belojardim.ifpe.edu.br',
         role: 'PROFESSOR',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
@@ -172,5 +178,258 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
     expect(screen.getByText('ADMIN')).toBeInTheDocument();
     expect(screen.queryByTestId('terrarium-map-mock')).not.toBeInTheDocument();
+  });
+
+  it('SEGURANÇA: deve bloquear Professor de Olericultura ao tentar acessar rota de Fruticultura', async () => {
+    window.history.pushState({}, '', '/fruticultura/professor/configuracoes');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof-oleri',
+        nome: 'Prof Olericultura',
+        email: 'prof.oleri@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText(/PROFESSOR \(Olericultura\)/)).toBeInTheDocument();
+  });
+
+  it('SEGURANÇA: deve bloquear Aluno de Olericultura ao tentar acessar rota de Fruticultura (/fruticultura/aluno/pomar)', async () => {
+    window.history.pushState({}, '', '/fruticultura/aluno/pomar');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-oleri',
+        nome: 'Aluno Olericultura',
+        email: 'aluno.oleri@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText(/ALUNO \(Olericultura\)/)).toBeInTheDocument();
+  });
+
+  it('SEGURANÇA: deve bloquear Aluno de Fruticultura ao tentar acessar rota de Olericultura (/olericultura/aluno/mapa)', async () => {
+    window.history.pushState({}, '', '/olericultura/aluno/mapa');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-fruti',
+        nome: 'Aluno Fruticultura',
+        email: 'aluno.fruti@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText(/ALUNO \(Fruticultura\)/)).toBeInTheDocument();
+  });
+
+  it('SEGURANÇA: deve permitir acesso de Aluno de Fruticultura à rota de Fruticultura (/fruticultura/aluno/pomar)', async () => {
+    window.history.pushState({}, '', '/fruticultura/aluno/pomar');
+
+    vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([
+      {
+        id: 'banana',
+        codigo: 'BA',
+        nome: 'Banana',
+        uep: 'fruticultura',
+        tipo: 'fruteira',
+        tipoFruteira: 'banana',
+        culturas: ['Banana'],
+        origemXPx: 461,
+        origemYPx: 58,
+        colunas: 10,
+        linhas: 4,
+        passoXPx: 24,
+        passoYPx: 22,
+        larguraPx: 24,
+        alturaPx: 21,
+        rotacaoGraus: -3,
+        ativo: true,
+        versao: 1,
+        plantas: [],
+        responsaveis: [],
+        podeEditar: false,
+      },
+    ]);
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-fruti',
+        nome: 'Aluno Fruticultura',
+        email: 'aluno.fruti@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByTestId('pomar-map-mock', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+  });
+
+  it('SEGURANÇA (Fail-Closed): deve bloquear Aluno sem UEP atribuída ao tentar acessar rota de Olericultura', async () => {
+    window.history.pushState({}, '', '/olericultura/aluno/mapa');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-sem-uep',
+        nome: 'Aluno Sem UEP',
+        email: 'aluno@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: undefined,
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText(/ALUNO \(Não confirmada\)/)).toBeInTheDocument();
+  });
+
+  it('SEGURANÇA (Fail-Closed): deve bloquear Aluno sem UEP atribuída ao tentar acessar rota de Fruticultura (/fruticultura/aluno/pomar)', async () => {
+    window.history.pushState({}, '', '/fruticultura/aluno/pomar');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-sem-uep',
+        nome: 'Aluno Sem UEP',
+        email: 'aluno@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: undefined,
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText(/ALUNO \(Não confirmada\)/)).toBeInTheDocument();
+    expect(screen.queryByTestId('pomar-map-mock')).not.toBeInTheDocument();
+  });
+
+  it.each([
+    '/fruticultura/professor/pomar',
+    '/fruticultura/professor/equipamentos',
+    '/fruticultura/professor/configuracoes',
+  ])(
+    'SEGURANÇA (ADMIN Opção A): deve bloquear ADMIN com 403 ao tentar acessar rota de professor de Fruticultura (%s)',
+    async (rotaFruticultura) => {
+      window.history.pushState({}, '', rotaFruticultura);
+
+      vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+        user: {
+          token: 'token-admin',
+          nome: 'Administrador Terrarium',
+          email: 'admin@belojardim.ifpe.edu.br',
+          role: 'ADMIN',
+        },
+        isAuthenticated: true,
+        isLoading: false,
+        login: vi.fn(),
+        loginWithGoogle: vi.fn(),
+        logout: vi.fn(),
+      });
+
+      renderAppRoutes();
+
+      expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+      expect(screen.getByText('ADMIN')).toBeInTheDocument();
+      expect(screen.queryByTestId('pomar-map-mock')).not.toBeInTheDocument();
+      expect(screen.queryByText(/sala de equipamentos & insumos/i)).not.toBeInTheDocument();
+      expect(screen.queryByText(/editor de layout e plantações do pomar/i)).not.toBeInTheDocument();
+    }
+  );
+
+  it('SEGURANÇA: rota removida /fruticultura/aluno/equipamentos não deve expor Sala de Equipamentos para ALUNO', async () => {
+    window.history.pushState({}, '', '/fruticultura/aluno/equipamentos');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-fruti',
+        nome: 'Aluno Fruticultura',
+        email: 'aluno.fruti@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
+    expect(screen.queryByText(/sala de equipamentos & insumos/i)).not.toBeInTheDocument();
+  });
+
+  it('deve permitir acesso de PROFESSOR de Fruticultura à Sala de Equipamentos (/fruticultura/professor/equipamentos)', async () => {
+    window.history.pushState({}, '', '/fruticultura/professor/equipamentos');
+
+    vi.spyOn(fruticulturaService, 'listarEquipamentos').mockResolvedValue([]);
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof-fruti',
+        nome: 'Profª. Isabela',
+        email: 'isabela@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText(/sala de equipamentos & insumos/i)).toBeInTheDocument();
+    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
   });
 });

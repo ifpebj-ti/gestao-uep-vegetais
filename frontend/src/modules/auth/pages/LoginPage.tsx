@@ -18,9 +18,82 @@ interface LocationState {
     from?: { pathname: string };
 }
 
+const LEGACY_OLERICULTURA_PROFESSOR_PREFIXES = [
+    '/mapa',
+    '/canteiro/',
+    '/cronograma',
+    '/gestao-canteiros',
+    '/colheita',
+    '/turmas',
+    '/configuracoes',
+];
+
+function inferPathUep(pathname: string): 'olericultura' | 'fruticultura' | null {
+    if (pathname === '/fruticultura' || pathname.startsWith('/fruticultura/')) {
+        return 'fruticultura';
+    }
+    if (
+        pathname === '/olericultura' ||
+        pathname.startsWith('/olericultura/') ||
+        LEGACY_OLERICULTURA_PROFESSOR_PREFIXES.some(
+            (prefix) => pathname === prefix || pathname.startsWith(`${prefix}/`) || (prefix.endsWith('/') && pathname.startsWith(prefix))
+        )
+    ) {
+        return 'olericultura';
+    }
+    return null;
+}
+
+function isFromPathAllowedForUser(
+    fromPath: string,
+    role: string,
+    confirmedUep: 'olericultura' | 'fruticultura' | null
+): boolean {
+    if (!confirmedUep) {
+        return false;
+    }
+    if (fromPath === '/admin' || fromPath.startsWith('/admin/')) {
+        return false;
+    }
+
+    const pathUep = inferPathUep(fromPath);
+    if (!pathUep || pathUep !== confirmedUep) {
+        return false;
+    }
+
+    if (role === 'PROFESSOR') {
+        return !fromPath.includes('/aluno/');
+    }
+
+    if (role === 'ALUNO') {
+        if (fromPath.includes('/professor/')) {
+            return false;
+        }
+        if (
+            fromPath === '/olericultura/configuracoes' ||
+            fromPath.startsWith('/olericultura/configuracoes/')
+        ) {
+            return false;
+        }
+        if (fromPath === '/fruticultura/aluno/equipamentos' || fromPath.startsWith('/fruticultura/aluno/equipamentos/')) {
+            return false;
+        }
+        if (
+            LEGACY_OLERICULTURA_PROFESSOR_PREFIXES.some(
+                (prefix) => fromPath === prefix || fromPath.startsWith(`${prefix}/`) || (prefix.endsWith('/') && fromPath.startsWith(prefix))
+            )
+        ) {
+            return false;
+        }
+        return true;
+    }
+
+    return false;
+}
+
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const { login, loginWithGoogle } = useAuth();
-    const { setSelectedUep } = useUep();
+    const { setSelectedUep, clearSelectedUep } = useUep();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -72,28 +145,26 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             return;
         }
 
-        const userUep = user.uep === 'fruticultura' ? 'fruticultura' : 'olericultura';
-        setSelectedUep(userUep);
+        const confirmedUep: 'olericultura' | 'fruticultura' | null =
+            user.uep === 'fruticultura' || user.uep === 'olericultura' ? user.uep : null;
 
-        // Define a rota padrão com base no perfil e na UEP
-        const rotaPadrao = userUep === 'fruticultura'
+        if (confirmedUep) {
+            setSelectedUep(confirmedUep);
+        } else {
+            clearSelectedUep();
+        }
+
+        // Define a rota padrão com base no perfil e na UEP autoritativa
+        const rotaPadrao = confirmedUep === 'fruticultura'
             ? (role === 'ALUNO' ? '/fruticultura/aluno/pomar' : '/fruticultura/professor/pomar')
             : (role === 'ALUNO' ? '/olericultura/aluno/mapa' : '/olericultura/professor/mapa');
 
         const fromPath = (location.state as LocationState | null)?.from?.pathname;
 
-        // Se houver uma rota anterior salva, só redireciona para ela se for permitida para o perfil do usuário
-        if (fromPath) {
-            const rotaValida = role === 'PROFESSOR'
-                ? !fromPath.includes('/aluno/') && !fromPath.includes('/admin')
-                : role === 'ALUNO'
-                    ? !fromPath.includes('/professor/') && !fromPath.includes('/admin')
-                    : false;
-
-            if (rotaValida) {
-                navigate(fromPath, { replace: true });
-                return;
-            }
+        // Só redireciona para a rota anterior se for compatível com o papel E a UEP confirmada do usuário
+        if (fromPath && isFromPathAllowedForUser(fromPath, role, confirmedUep)) {
+            navigate(fromPath, { replace: true });
+            return;
         }
 
         navigate(rotaPadrao, { replace: true });
