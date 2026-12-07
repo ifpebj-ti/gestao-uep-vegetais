@@ -1,22 +1,39 @@
 # =============================================================================
 # Backend Dockerfile — Java / Spring Boot (Multi-Stage Build)
 # =============================================================================
-# Estágio 1: Build Maven com cache de dependências
-# Estágio 2: Imagem final JRE 21 Alpine (mínima)
+# Estágio 0: Contexto opcional de seed do cache Maven (vazio por padrão)
+# Estágio 1: Build Maven com cache BuildKit e retry com backoff para HTTP 429
+# Estágio 2: Imagem final JRE 25 (Ubuntu Noble, usuário não-root)
 # =============================================================================
+
+# ---- Estágio 0: Seed opcional de cache Maven ----
+# Em builds locais permanece vazio; no CI pode ser sobreposto via
+# `--build-context m2cache=/caminho/.m2/repository` para reutilizar o cache GHA.
+FROM scratch AS m2cache
 
 # ---- Estágio 1: Build da aplicação com Maven ----
 FROM maven:3.9-eclipse-temurin-21 AS builder
 
 WORKDIR /app
 
-# Copia apenas o pom.xml primeiro para cachear download de dependências
-COPY pom.xml .
-RUN mvn dependency:go-offline -B
+# Helper de retry com backoff exponencial exclusivamente para erros transitórios (ex.: HTTP 429)
+COPY .mvn/mvn-retry.sh /usr/local/bin/mvn-retry.sh
+RUN chmod +x /usr/local/bin/mvn-retry.sh
 
-# Copia o código-fonte e empacota o JAR
+# Copia apenas o pom.xml primeiro para pré-aquecer dependências e plugins no cache BuildKit
+COPY pom.xml .
+RUN --mount=type=cache,id=gestao-uep-m2,target=/root/.m2/repository \
+    --mount=type=bind,from=m2cache,source=.,target=/tmp/m2-seed \
+    if [ -d /tmp/m2-seed ] && [ -n "$(ls -A /tmp/m2-seed 2>/dev/null)" ]; then \
+      cp -rn /tmp/m2-seed/. /root/.m2/repository/ 2>/dev/null || true; \
+    fi \
+    && find /root/.m2/repository -name '*.lastUpdated' -type f -delete 2>/dev/null || true \
+    && /usr/local/bin/mvn-retry.sh dependency:go-offline dependency:resolve-plugins -nsu
+
+# Copia o código-fonte e empacota o JAR reutilizando o cache BuildKit sem downloads redundantes
 COPY src ./src
-RUN mvn package -DskipTests -B
+RUN --mount=type=cache,id=gestao-uep-m2,target=/root/.m2/repository \
+    /usr/local/bin/mvn-retry.sh package -DskipTests -nsu
 
 # ---- Estágio 2: Imagem final de produção ----
 FROM eclipse-temurin:25-jre-noble AS production

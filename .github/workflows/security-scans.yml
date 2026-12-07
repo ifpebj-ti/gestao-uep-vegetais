@@ -102,16 +102,66 @@ jobs:
   zap:
     name: OWASP ZAP DAST
     runs-on: ubuntu-latest
+    env:
+      COMPOSE_PROJECT_NAME: gestao-uep-dast
     permissions:
       contents: read
     steps:
       - name: Checkout repository
         uses: actions/checkout@v7
 
-      - name: Start isolated application
+      - name: Configure Docker Buildx
+        uses: docker/setup-buildx-action@v4
+
+      - name: Restore Maven cache for Docker build
+        uses: actions/cache/restore@v4
+        with:
+          path: ~/.m2/repository
+          key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}
+          restore-keys: |
+            setup-java-${{ runner.os }}-x64-maven-
+
+      - name: Prepare Maven cache directory
         run: |
+          mkdir -p "${HOME}/.m2/repository"
+          echo "M2_CACHE_DIR=${HOME}/.m2/repository" >> "$GITHUB_ENV"
+
+      - name: Build backend image with BuildKit and Maven cache
+        id: build_backend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./backend
+          file: ./backend/Dockerfile
+          target: production
+          load: true
+          tags: ${{ env.COMPOSE_PROJECT_NAME }}-backend:latest
+          build-contexts: |
+            m2cache=${{ env.M2_CACHE_DIR }}
+          cache-from: |
+            type=gha,scope=dast-backend
+            type=gha
+          cache-to: type=gha,mode=max,scope=dast-backend
+
+      - name: Build frontend image with BuildKit cache
+        id: build_frontend
+        uses: docker/build-push-action@v7
+        with:
+          context: ./frontend
+          file: ./frontend/Dockerfile
+          target: production
+          load: true
+          tags: ${{ env.COMPOSE_PROJECT_NAME }}-frontend:latest
+          cache-from: |
+            type=gha,scope=dast-frontend
+            type=gha
+          cache-to: type=gha,mode=max,scope=dast-frontend
+
+      - name: Start isolated application
+        id: start_app
+        run: |
+          set -euo pipefail
           mkdir -p ci-security
-          cat > .env <<'EOF'
+          cat > .env <<EOF
           DB_HOST=database
           DB_PORT=5432
           DB_NAME=gestao_uep_ci
@@ -119,84 +169,177 @@ jobs:
           DB_PASS=ci-dast-${GITHUB_RUN_ID}
           JWT_SECRET=ci-dast-${GITHUB_RUN_ID}
           GOOGLE_CLIENT_ID=
-          FRONTEND_URL=http://localhost
-          CORS_ALLOWED_ORIGINS=http://localhost
+          FRONTEND_URL=http://frontend
+          CORS_ALLOWED_ORIGINS=http://frontend
           MAIL_HOST=mailpit
           MAIL_PORT=1025
           MAIL_SMTP_AUTH=false
           MAIL_SMTP_STARTTLS=false
           MAIL_FROM=no-reply@example.test
           EOF
-          docker compose up -d --build --remove-orphans
-          for attempt in $(seq 1 60); do
-            if curl --fail --silent --show-error http://127.0.0.1/ >/dev/null; then
+          # Inicia apenas a pilha aplicacional isolada (sem o Caddy de producao) para evitar
+          # redirecionamento HTTPS/ACME externo e testar diretamente a superficie HTTP servida
+          # pelo Nginx (SPA + cabecalhos/CSP + proxy reverso /api -> backend -> PostgreSQL).
+          docker compose up -d --no-build --remove-orphans database mailpit backend frontend
+          for _ in $(seq 1 60); do
+            db_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gestao-uep-database 2>/dev/null || echo 'missing')"
+            backend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gestao-uep-backend 2>/dev/null || echo 'missing')"
+            frontend_health="$(docker inspect --format '{{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' gestao-uep-frontend 2>/dev/null || echo 'missing')"
+            if [ "$db_health" = "healthy" ] \
+              && [ "$backend_health" = "healthy" ] \
+              && [ "$frontend_health" = "healthy" ] \
+              && docker compose exec -T backend wget -qO- http://127.0.0.1:8080/actuator/health | jq -e '.status == "UP"' >/dev/null 2>&1 \
+              && docker compose exec -T frontend wget -qO- http://127.0.0.1:80/ | grep -qi '<!doctype html>' \
+              && docker compose exec -T frontend wget -qO- http://127.0.0.1:80/api/auth/csrf | jq -e '(.token // "") | length > 0' >/dev/null 2>&1; then
+              echo "Aplicacao isolada saudavel (database=healthy, backend=healthy/UP, frontend=healthy/HTML 200, proxy /api/auth/csrf OK)."
               exit 0
             fi
             sleep 5
           done
-          echo "A aplicacao de teste nao ficou disponivel." >&2
+          echo "A aplicacao de teste nao ficou saudavel (database=${db_health:-unknown}, backend=${backend_health:-unknown}, frontend=${frontend_health:-unknown})." >&2
+          docker compose ps >&2 || true
+          docker compose logs --tail=80 database backend frontend >&2 || true
           exit 1
 
       - name: Run OWASP ZAP baseline scan
         id: scan
-        continue-on-error: true
         run: |
-          set +e
+          set -uo pipefail
           output_dir="${GITHUB_WORKSPACE}/ci-security"
+          rm -rf "$output_dir"
           mkdir -p "$output_dir"
-          printf '{"site":[],"alerts":[],"error":"ZAP nao gerou uma resposta valida; consulte zap.log"}' \
-            > "$output_dir/zap-report.json"
           container="zap-scan-${GITHUB_RUN_ID}"
-          docker create --name "$container" --network host \
+          docker rm -f "$container" >/dev/null 2>&1 || true
+          set +e
+          docker run --rm \
+            --name "$container" \
+            --network gestao-uep-network \
             --user 0:0 \
+            -v "${output_dir}:/zap/wrk:rw" \
             zaproxy/zap-stable:2.16.1 \
             zap-baseline.py \
-            -t http://127.0.0.1 \
-            -r /tmp/zap-report.html \
-            -J /tmp/zap-report.json \
+            -t http://frontend:80 \
+            -r zap-report.html \
+            -J zap-report.json \
             -I \
             -m 3 \
-            -T 60 > "$output_dir/zap-create.log" 2>&1
-          docker start -a "$container" > "$output_dir/zap.log" 2>&1
+            -T 60 > "$output_dir/zap.log" 2>&1
           status=$?
-          docker cp "$container:/tmp/zap-report.json" "$output_dir/zap-report.json" > "$output_dir/zap-copy.log" 2>&1 || true
-          docker cp "$container:/tmp/zap-report.html" "$output_dir/zap-report.html" > /dev/null 2>&1 || true
-          docker rm -f "$container" > /dev/null 2>&1 || true
-          if [ ! -s "$output_dir/zap-report.json" ]; then
-            printf '{"site":[],"alerts":[],"error":"ZAP nao gerou o relatorio; consulte zap.log"}' \
-              > "$output_dir/zap-report.json"
-          fi
-          echo "exit_code=$status" >> "$GITHUB_OUTPUT"
           set -e
+          has_json="false"
+          has_html="false"
+          has_artifacts="false"
+          if [ -s "$output_dir/zap-report.json" ]; then
+            has_json="true"
+          fi
+          if [ -s "$output_dir/zap-report.html" ]; then
+            has_html="true"
+          fi
+          if [ "$has_json" = "true" ] || [ "$has_html" = "true" ] || [ -s "$output_dir/zap.log" ]; then
+            has_artifacts="true"
+          fi
+          {
+            echo "exit_code=${status}"
+            echo "has_json=${has_json}"
+            echo "has_html=${has_html}"
+            echo "has_artifacts=${has_artifacts}"
+          } >> "$GITHUB_OUTPUT"
 
       - name: Publish ZAP summary and enforce gate
         run: |
-          report="${GITHUB_WORKSPACE}/ci-security/zap-report.json"
-          test -s "$report"
-          blocking="$(jq '[.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) >= 2 and ((.confidence // "0") | tonumber) >= 2)] | unique_by(.pluginid) | length' "$report")"
+          set -euo pipefail
+          output_dir="${GITHUB_WORKSPACE}/ci-security"
+          report_json="${output_dir}/zap-report.json"
+          report_html="${output_dir}/zap-report.html"
+          zap_log="${output_dir}/zap.log"
+          scan_exit="${{ steps.scan.outputs.exit_code }}"
+
+          if [ "$scan_exit" != "0" ] && [ "$scan_exit" != "1" ] && [ "$scan_exit" != "2" ]; then
+            {
+              echo "## OWASP ZAP DAST — Falha na execucao"
+              echo "- O scanner OWASP ZAP encerrou com erro de execucao (exit code ${scan_exit})."
+              echo "### ZAP diagnostic log"
+              echo '```text'
+              tail -n 80 "$zap_log" 2>/dev/null || echo "(zap.log ausente)"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "Falha na execucao do OWASP ZAP (exit code ${scan_exit})." >&2
+            exit 1
+          fi
+
+          if [ ! -s "$report_json" ] || [ ! -s "$report_html" ]; then
+            {
+              echo "## OWASP ZAP DAST — Relatorios ausentes"
+              echo "- Relatorio JSON presente: $([ -s "$report_json" ] && echo "sim" || echo "nao")"
+              echo "- Relatorio HTML presente: $([ -s "$report_html" ] && echo "sim" || echo "nao")"
+              echo "### ZAP diagnostic log"
+              echo '```text'
+              tail -n 80 "$zap_log" 2>/dev/null || echo "(zap.log ausente)"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "O OWASP ZAP nao gerou os relatorios obrigatorios (zap-report.json e zap-report.html)." >&2
+            exit 1
+          fi
+
+          if ! jq -e 'has("site") and (.site | type == "array") and ((.site | length) > 0)' "$report_json" >/dev/null 2>&1; then
+            {
+              echo "## OWASP ZAP DAST — Relatorio JSON invalido ou vazio"
+              echo "- O arquivo zap-report.json nao contem nenhum site analisado."
+              echo "### ZAP diagnostic log"
+              echo '```text'
+              tail -n 80 "$zap_log" 2>/dev/null || echo "(zap.log ausente)"
+              echo '```'
+            } >> "$GITHUB_STEP_SUMMARY"
+            echo "O OWASP ZAP nao gerou um relatorio JSON valido com sites analisados." >&2
+            exit 1
+          fi
+
+          total_alerts="$(jq '[.site[]?.alerts[]?] | length' "$report_json")"
+          high_alerts="$(jq '[.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) == 3)] | length' "$report_json")"
+          medium_alerts="$(jq '[.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) == 2)] | length' "$report_json")"
+          low_alerts="$(jq '[.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) == 1)] | length' "$report_json")"
+          info_alerts="$(jq '[.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) == 0)] | length' "$report_json")"
+          blocking="$(jq '[.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) >= 2 and ((.confidence // "0") | tonumber) >= 2)] | unique_by(.pluginid) | length' "$report_json")"
+          non_blocking="$(jq '[.site[]?.alerts[]? | select((((.riskcode // "0") | tonumber) < 2) or (((.confidence // "0") | tonumber) < 2))] | length' "$report_json")"
+
           {
             echo "## OWASP ZAP DAST"
-            echo "- Blocking alerts (risk MEDIUM/HIGH + confidence MEDIUM/HIGH): ${blocking}"
-            echo "- Gate: unconfirmed or low-risk alerts remain available in the report for triage."
+            echo "- Alvo analisado: \`http://frontend:80\` (Nginx + SPA + proxy \`/api\` -> backend na rede isolada \`gestao-uep-network\`)"
+            echo "- Scanner exit code: ${scan_exit}"
+            echo "- Total de alertas reportados: ${total_alerts} (High: ${high_alerts}, Medium: ${medium_alerts}, Low: ${low_alerts}, Informational: ${info_alerts})"
+            echo "- Avisos nao bloqueantes (Low/Info ou confianca baixa): ${non_blocking}"
+            echo "- Alertas bloqueantes (risk MEDIUM/HIGH + confidence MEDIUM/HIGH, unicos por plugin): ${blocking}"
+            echo "- Gate: qualquer alerta bloqueante ou falha de execucao do scanner reprova o pipeline."
           } >> "$GITHUB_STEP_SUMMARY"
+
           if [ "$blocking" -gt 0 ]; then
             echo "### Blocking alerts" >> "$GITHUB_STEP_SUMMARY"
-            jq -r '.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) >= 2 and ((.confidence // "0") | tonumber) >= 2) | "- `\(.pluginid)` \(.name) — risk=\(.riskcode), confidence=\(.confidence)"' "$report" | sort -u >> "$GITHUB_STEP_SUMMARY"
-            echo "O ZAP encontrou alertas acima do limiar definido." >&2
+            jq -r '.site[]?.alerts[]? | select(((.riskcode // "0") | tonumber) >= 2 and ((.confidence // "0") | tonumber) >= 2) | "- `\(.pluginid)` \(.name) — risk=\(.riskcode), confidence=\(.confidence)"' "$report_json" | sort -u >> "$GITHUB_STEP_SUMMARY"
+            echo "O ZAP encontrou ${blocking} alerta(s) bloqueante(s) acima do limiar definido." >&2
             exit 1
           fi
-          if ! jq -e 'has("site") and (.site | type == "array")' "$report" >/dev/null; then
-            echo "### ZAP diagnostic log" >> "$GITHUB_STEP_SUMMARY"
-            echo '```text' >> "$GITHUB_STEP_SUMMARY"
-            tail -n 80 "${GITHUB_WORKSPACE}/ci-security/zap.log" >> "$GITHUB_STEP_SUMMARY" || true
-            echo '```' >> "$GITHUB_STEP_SUMMARY"
-            echo "O ZAP nao gerou um relatorio JSON valido." >&2
+
+          if [ "$scan_exit" = "1" ]; then
+            echo "O ZAP reportou falha explicita (exit code 1)." >&2
             exit 1
           fi
-          echo "- ZAP scanner exit code: ${{ steps.scan.outputs.exit_code }} (o gate usa o relatorio JSON)" >> "$GITHUB_STEP_SUMMARY"
+
+          if [ "$non_blocking" -gt 0 ]; then
+            echo "### Non-blocking warnings" >> "$GITHUB_STEP_SUMMARY"
+            jq -r '.site[]?.alerts[]? | select((((.riskcode // "0") | tonumber) < 2) or (((.confidence // "0") | tonumber) < 2)) | "- `\(.pluginid)` \(.name) — risk=\(.riskcode), confidence=\(.confidence)"' "$report_json" | sort -u >> "$GITHUB_STEP_SUMMARY"
+          fi
+
+      - name: Report skipped ZAP scan on prerequisite failure
+        if: failure() && steps.scan.outcome == 'skipped'
+        run: |
+          {
+            echo "## OWASP ZAP DAST"
+            echo "- A varredura ZAP nao foi executada porque uma etapa anterior falhou (build_backend=${{ steps.build_backend.outcome }}, build_frontend=${{ steps.build_frontend.outcome }}, start_app=${{ steps.start_app.outcome }})."
+            echo "- Upload de relatorios ZAP omitido por ausencia de execucao do scanner; a falha do job e preservada."
+          } >> "$GITHUB_STEP_SUMMARY"
 
       - name: Upload ZAP reports
-        if: always()
+        if: always() && steps.scan.outcome != 'skipped' && steps.scan.outputs.has_artifacts == 'true'
         uses: actions/upload-artifact@v7
         with:
           name: zap-report
