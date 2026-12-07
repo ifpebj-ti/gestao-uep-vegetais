@@ -39,13 +39,36 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
       </MemoryRouter>
     );
 
-  it('deve renderizar o título da página, botão do menu e lista inicial de turmas', () => {
+  it('deve renderizar o título da página, botão do menu, botão voltar e lista inicial de turmas', () => {
     renderComponent();
 
     expect(screen.getByRole('heading', { name: /minhas turmas & códigos de acesso/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /abrir menu do sistema/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /voltar/i })).toBeInTheDocument();
     expect(screen.getByText(/como funciona o acesso dos alunos aos canteiros/i)).toBeInTheDocument();
     expect(screen.getAllByText('AGRO-459')[0]).toBeInTheDocument();
+  });
+
+  it('não deve exibir botão duplicado Nova Turma quando não houver turmas cadastradas', () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof-sem-turma',
+        nome: 'Profa. Sem Turmas',
+        email: 'sem.turma@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderComponent();
+
+    expect(screen.getByText(/nenhuma turma cadastrada no momento/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /nova turma/i })).not.toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /criar turma agora/i })).toBeInTheDocument();
   });
 
   it('deve abrir o menu lateral ao clicar no botão de menu', () => {

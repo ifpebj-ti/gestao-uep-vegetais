@@ -36,7 +36,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Acesse sua conta')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
   });
 
   it('deve redirecionar usuário deslogado para /login ao tentar acessar rota protegida /mapa', async () => {
@@ -53,7 +53,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Acesse sua conta')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
   });
 
   it('deve bloquear aluno com tela 403 ao tentar acessar rota exclusiva de professor (/olericultura/professor/mapa)', async () => {

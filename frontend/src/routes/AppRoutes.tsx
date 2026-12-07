@@ -14,9 +14,6 @@ import { TurmaDetalheProfessorPage } from '../modules/olericultura/pages/profess
 const ForgotPasswordPage = React.lazy(() =>
   import('../modules/auth/pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
 );
-const RegisterPage = React.lazy(() =>
-  import('../modules/auth/pages/RegisterPage').then((m) => ({ default: m.RegisterPage }))
-);
 const ConfirmEmailPage = React.lazy(() =>
   import('../modules/auth/pages/ConfirmEmailPage').then((m) => ({ default: m.ConfirmEmailPage }))
 );
@@ -61,7 +58,6 @@ export default function AppRoutes() {
               {/* Autenticação */}
               <Route path="/" element={<Navigate to="/login" replace />} />
               <Route path="/login" element={<LoginPage />} />
-              <Route path="/register" element={<RegisterPage />} />
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage />} />
               <Route path="/aceitar-convite" element={<AcceptInvitationPage />} />
