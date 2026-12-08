@@ -16,6 +16,8 @@ import com.gestao.uep.services.GoogleAuthenticationException;
 import com.gestao.uep.services.GoogleIdentity;
 import com.gestao.uep.services.GoogleIdentityService;
 import com.gestao.uep.services.TokenService;
+import com.gestao.uep.services.RateLimitService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -23,6 +25,7 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mail.MailException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
@@ -37,6 +40,8 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 
 /**
  * Controller REST para autenticacao e verificacao de usuarios.
@@ -56,6 +61,7 @@ public class AuthController {
     private final EmailVerificationTokenService verificationTokenService;
     private final EmailService emailService;
     private final GoogleIdentityService googleIdentityService;
+    private final RateLimitService rateLimitService;
 
     public AuthController(
             AuthenticationManager authenticationManager,
@@ -65,7 +71,8 @@ public class AuthController {
             EmailInstitucionalService emailInstitucionalService,
             EmailVerificationTokenService verificationTokenService,
             EmailService emailService,
-            GoogleIdentityService googleIdentityService
+            GoogleIdentityService googleIdentityService,
+            RateLimitService rateLimitService
     ) {
         this.authenticationManager = authenticationManager;
         this.usuarioRepository = usuarioRepository;
@@ -75,6 +82,7 @@ public class AuthController {
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
         this.googleIdentityService = googleIdentityService;
+        this.rateLimitService = rateLimitService;
     }
 
     @GetMapping("/csrf")
@@ -85,13 +93,27 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponseDTO> login(@RequestBody @Valid LoginDTO dados) {
+    public ResponseEntity<LoginResponseDTO> login(@RequestBody @Valid LoginDTO dados, HttpServletRequest request) {
+        String email = emailInstitucionalService.normalizar(dados.email());
+        rateLimitService.requireAllowed("auth-login", rateLimitService.clientIp(request), email,
+                30, 10, Duration.ofMinutes(15));
+        if (dados.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
+            rateLimitService.recordLoginFailure(email);
+            throw new org.springframework.security.authentication.BadCredentialsException("Credenciais invalidas");
+        }
         var usernamePassword = new UsernamePasswordAuthenticationToken(
-                emailInstitucionalService.normalizar(dados.email()), dados.senha()
+                email, dados.senha()
         );
 
-        var auth = authenticationManager.authenticate(usernamePassword);
+        final org.springframework.security.core.Authentication auth;
+        try {
+            auth = authenticationManager.authenticate(usernamePassword);
+        } catch (AuthenticationException exception) {
+            rateLimitService.recordLoginFailure(email);
+            throw new org.springframework.security.authentication.BadCredentialsException("Credenciais invalidas");
+        }
         var usuario = (Usuario) auth.getPrincipal();
+        rateLimitService.recordLoginSuccess(email);
 
         String token = tokenService.gerarToken(usuario);
 
@@ -100,7 +122,9 @@ public class AuthController {
 
     @PostMapping("/login/google")
     @Transactional
-    public ResponseEntity<?> loginComGoogle(@RequestBody @Valid GoogleLoginDTO dados) {
+    public ResponseEntity<?> loginComGoogle(@RequestBody @Valid GoogleLoginDTO dados, HttpServletRequest request) {
+        rateLimitService.requireAllowed("auth-google-login", rateLimitService.clientIp(request), null,
+                30, 30, Duration.ofMinutes(15));
         final GoogleIdentity identidade;
         try {
             identidade = googleIdentityService.validar(dados.credential());
@@ -140,8 +164,8 @@ public class AuthController {
             usuarioRepository.save(usuario);
         } else {
             if (!usuario.isAtivo() || usuario.isConfirmacaoNovoEmailPendente()) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("erro", "Confirme o e-mail institucional ou aceite o convite antes de entrar"));
+                return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                        .body(Map.of("erro", "Não foi possível autenticar com essa conta"));
             }
             if (usuario.getGoogleSubject() != null
                     && !usuario.getGoogleSubject().equals(identidade.subject())) {
@@ -161,8 +185,11 @@ public class AuthController {
     }
 
     @PostMapping("/registrar")
-    public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados) {
+    public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados, HttpServletRequest request) {
         String email = emailInstitucionalService.normalizar(dados.email());
+        rateLimitService.requireAllowed("auth-register", rateLimitService.clientIp(request), null,
+                20, 20, Duration.ofHours(1));
+        validarCustoSenha(dados.senha());
         var papel = emailInstitucionalService.identificarPapel(email);
 
         if (papel.isEmpty()) {
@@ -171,9 +198,9 @@ public class AuthController {
         }
 
         if (usuarioRepository.findByEmail(email) != null) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("erro", "E-mail ja cadastrado"));
+            return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
         }
+        rateLimitService.requireAllowed("auth-register-new-identity", email, 20, Duration.ofHours(1));
 
         Usuario novoUsuario = new Usuario(
                 dados.nome().trim(),
@@ -191,12 +218,16 @@ public class AuthController {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
         }
 
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Map.of("message", "Conta criada. Verifique seu e-mail institucional."));
+        return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
     }
 
     @GetMapping("/confirmar-email")
-    public ResponseEntity<?> confirmarEmail(@RequestParam String token) {
+    public ResponseEntity<?> confirmarEmail(@RequestParam String token, HttpServletRequest request) {
+        if (token.length() > 128) {
+            return ResponseEntity.badRequest().body(Map.of("erro", "Token inválido ou expirado"));
+        }
+        rateLimitService.requireAllowed("auth-confirm", rateLimitService.clientIp(request), token,
+                60, 10, Duration.ofMinutes(15));
         try {
             verificationTokenService.confirmar(token);
             return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
@@ -208,9 +239,11 @@ public class AuthController {
 
     @PostMapping("/reenviar-confirmacao")
     public ResponseEntity<?> reenviarConfirmacao(
-            @RequestBody @Valid ReenvioConfirmacaoDTO dados
+            @RequestBody @Valid ReenvioConfirmacaoDTO dados, HttpServletRequest request
     ) {
         String email = emailInstitucionalService.normalizar(dados.email());
+        rateLimitService.requireAllowed("auth-resend-confirmation", rateLimitService.clientIp(request), email,
+                20, 3, Duration.ofHours(1));
         boolean dominioDeCadastroPublico = emailInstitucionalService.identificarPapel(email).isPresent();
         if (!dominioDeCadastroPublico && !emailInstitucionalService.aceitaEmailDocenteAdministrativo(email)) {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
@@ -230,8 +263,7 @@ public class AuthController {
         } catch (IllegalStateException exception) {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
         } catch (MailException exception) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("erro", "Nao foi possivel enviar o e-mail de confirmacao"));
+            return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
         }
 
         return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
@@ -265,5 +297,11 @@ public class AuthController {
         return ResponseEntity.ok(
                 new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(), usuario.getUep())
         );
+    }
+
+    private static void validarCustoSenha(String senha) {
+        if (senha.getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("A senha deve ter no máximo 72 bytes UTF-8");
+        }
     }
 }

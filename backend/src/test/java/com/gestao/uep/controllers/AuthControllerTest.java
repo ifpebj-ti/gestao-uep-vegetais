@@ -15,6 +15,9 @@ import com.gestao.uep.services.GoogleAuthenticationException;
 import com.gestao.uep.services.GoogleIdentity;
 import com.gestao.uep.services.GoogleIdentityService;
 import com.gestao.uep.services.TokenService;
+import com.gestao.uep.services.RateLimitService;
+import com.gestao.uep.services.RateLimitExceededException;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
@@ -40,6 +43,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -71,6 +75,9 @@ class AuthControllerTest {
     @Mock
     private GoogleIdentityService googleIdentityService;
 
+    @Mock
+    private RateLimitService rateLimitService;
+
     private AuthController controller;
     private MockMvc mockMvc;
 
@@ -84,19 +91,22 @@ class AuthControllerTest {
                 emailInstitucionalService,
                 verificationTokenService,
                 emailService,
-                googleIdentityService
+                googleIdentityService,
+                rateLimitService
         );
 
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
                 .setValidator(validator)
+                .setControllerAdvice(new AuthExceptionHandler())
                 .build();
     }
 
     @Test
     void deveAutenticarUsuarioERetornarTokenEPapel() {
         Usuario usuario = usuarioComum();
+        when(emailInstitucionalService.normalizar(usuario.getEmail())).thenReturn(usuario.getEmail());
         Authentication authentication = UsernamePasswordAuthenticationToken.authenticated(
                 usuario,
                 null,
@@ -105,22 +115,26 @@ class AuthControllerTest {
         when(authenticationManager.authenticate(any())).thenReturn(authentication);
         when(tokenService.gerarToken(usuario)).thenReturn("jwt-de-teste");
 
-        var response = controller.login(new LoginDTO(usuario.getEmail(), "senha"));
+        var response = controller.login(new LoginDTO(usuario.getEmail(), "senha"), mock(HttpServletRequest.class));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().token()).isEqualTo("jwt-de-teste");
         assertThat(response.getBody().role()).isEqualTo(UsuarioRole.USUARIO);
+        verify(rateLimitService).recordLoginSuccess(usuario.getEmail());
     }
 
     @Test
     void deveRejeitarCredenciaisInvalidas() {
+        when(emailInstitucionalService.normalizar("maria@discente.ifpe.edu.br"))
+                .thenReturn("maria@discente.ifpe.edu.br");
         when(authenticationManager.authenticate(any()))
                 .thenThrow(new BadCredentialsException("Credenciais invalidas"));
 
         org.assertj.core.api.Assertions.assertThatThrownBy(() ->
-                        controller.login(new LoginDTO("maria@discente.ifpe.edu.br", "senha-incorreta")))
+                        controller.login(new LoginDTO("maria@discente.ifpe.edu.br", "senha-incorreta"), mock(HttpServletRequest.class)))
                 .isInstanceOf(BadCredentialsException.class);
+        verify(rateLimitService).recordLoginFailure("maria@discente.ifpe.edu.br");
     }
 
     @Test
@@ -136,7 +150,7 @@ class AuthControllerTest {
         when(authenticationManager.authenticate(any())).thenReturn(authentication);
         when(tokenService.gerarToken(usuario)).thenReturn("jwt-de-teste");
 
-        controller.login(new LoginDTO(" MARIA@DISCENTE.IFPE.EDU.BR ", "senha"));
+        controller.login(new LoginDTO(" MARIA@DISCENTE.IFPE.EDU.BR ", "senha"), mock(HttpServletRequest.class));
 
         ArgumentCaptor<Authentication> captor = ArgumentCaptor.forClass(Authentication.class);
         verify(authenticationManager).authenticate(captor.capture());
@@ -173,6 +187,30 @@ class AuthControllerTest {
     }
 
     @Test
+    void deveRetornar429ComRetryAfterQuandoLoginExcedeOLimite() throws Exception {
+        when(emailInstitucionalService.normalizar("maria@discente.ifpe.edu.br"))
+                .thenReturn("maria@discente.ifpe.edu.br");
+        when(rateLimitService.clientIp(any())).thenReturn("203.0.113.10");
+        org.mockito.Mockito.doThrow(new RateLimitExceededException(120))
+                .when(rateLimitService).requireAllowed(
+                        org.mockito.ArgumentMatchers.eq("auth-login"),
+                        org.mockito.ArgumentMatchers.eq("203.0.113.10"),
+                        org.mockito.ArgumentMatchers.eq("maria@discente.ifpe.edu.br"),
+                        org.mockito.ArgumentMatchers.eq(30), org.mockito.ArgumentMatchers.eq(10), any()
+                );
+
+        mockMvc.perform(post("/api/auth/login")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"maria@discente.ifpe.edu.br\",\"senha\":\"senha\"}"))
+                .andExpect(status().isTooManyRequests())
+                .andExpect(org.springframework.test.web.servlet.result.MockMvcResultMatchers.header()
+                        .string("Retry-After", "120"))
+                .andExpect(jsonPath("$.codigo").value("MUITAS_TENTATIVAS"));
+
+        verifyNoInteractions(authenticationManager);
+    }
+
+    @Test
     void deveCriarAutomaticamenteUsuarioInstitucionalNoLoginGoogle() {
         String email = "ana@discente.ifpe.edu.br";
         when(googleIdentityService.validar("credencial-valida"))
@@ -193,7 +231,7 @@ class AuthControllerTest {
         when(passwordEncoder.encode(any())).thenReturn("senha-aleatoria-hash");
         when(tokenService.gerarToken(any(Usuario.class))).thenReturn("jwt-google");
 
-        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"));
+        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"), mock(HttpServletRequest.class));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         assertThat(response.getBody()).isInstanceOf(com.gestao.uep.domain.usuario.dto.LoginResponseDTO.class);
@@ -216,7 +254,7 @@ class AuthControllerTest {
         when(emailInstitucionalService.identificarPapel(email))
                 .thenReturn(java.util.Optional.empty());
 
-        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-pessoal"));
+        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-pessoal"), mock(HttpServletRequest.class));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         verifyNoInteractions(usuarioRepository, passwordEncoder, tokenService);
@@ -227,7 +265,7 @@ class AuthControllerTest {
         when(googleIdentityService.validar("credencial-invalida"))
                 .thenThrow(new GoogleAuthenticationException("ID token Google invalido"));
 
-        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-invalida"));
+        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-invalida"), mock(HttpServletRequest.class));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         verifyNoInteractions(usuarioRepository, passwordEncoder, tokenService);
@@ -259,9 +297,9 @@ class AuthControllerTest {
         when(verificationTokenService.emitir(any(Usuario.class), org.mockito.ArgumentMatchers.eq(false)))
                 .thenReturn("token-bruto");
 
-        var response = controller.registrar(dados);
+        var response = controller.registrar(dados, mock(HttpServletRequest.class));
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
 
         ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
         verify(usuarioRepository).save(captor.capture());
@@ -280,7 +318,7 @@ class AuthControllerTest {
         when(emailInstitucionalService.identificarPapel(dados.email()))
                 .thenReturn(java.util.Optional.empty());
 
-        var response = controller.registrar(dados);
+        var response = controller.registrar(dados, mock(HttpServletRequest.class));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
         verifyNoInteractions(usuarioRepository, passwordEncoder, emailService);
@@ -298,9 +336,9 @@ class AuthControllerTest {
                 .thenReturn(java.util.Optional.of(UsuarioRole.ALUNO));
         when(usuarioRepository.findByEmail(dados.email())).thenReturn(usuarioComum());
 
-        var response = controller.registrar(dados);
+        var response = controller.registrar(dados, mock(HttpServletRequest.class));
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         verifyNoInteractions(passwordEncoder, emailService);
     }
 
@@ -308,7 +346,7 @@ class AuthControllerTest {
     void deveConfirmarEmailComTokenValido() {
         when(verificationTokenService.confirmar("token-valido")).thenReturn(usuarioComum());
 
-        var response = controller.confirmarEmail("token-valido");
+        var response = controller.confirmarEmail("token-valido", mock(HttpServletRequest.class));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(verificationTokenService).confirmar("token-valido");
@@ -330,7 +368,7 @@ class AuthControllerTest {
         when(verificationTokenService.emitir(pendente, true)).thenReturn("novo-token");
 
         var response = controller.reenviarConfirmacao(
-                new ReenvioConfirmacaoDTO(pendente.getEmail())
+                new ReenvioConfirmacaoDTO(pendente.getEmail()), mock(HttpServletRequest.class)
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
@@ -347,7 +385,7 @@ class AuthControllerTest {
                 .thenReturn(null);
 
         var response = controller.reenviarConfirmacao(
-                new ReenvioConfirmacaoDTO("desconhecido@discente.ifpe.edu.br")
+                new ReenvioConfirmacaoDTO("desconhecido@discente.ifpe.edu.br"), mock(HttpServletRequest.class)
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);

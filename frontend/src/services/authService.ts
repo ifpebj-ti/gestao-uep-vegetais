@@ -186,6 +186,13 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('Retry-After'));
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0
+          ? ` Tente novamente em ${retryAfter} segundos.`
+          : '';
+        throw new Error(`Muitas tentativas de acesso.${wait}`);
+      }
       if (errorData?.codigo === 'EMAIL_NAO_VERIFICADO') {
         throw new Error('Confirme seu e-mail institucional antes de entrar.');
       }
