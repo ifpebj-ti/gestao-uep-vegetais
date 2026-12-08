@@ -6,6 +6,8 @@
 
 Os snapshots contêm apenas campos explicitamente permitidos. Não inclua senha/hash, token, segredo, e-mail, nome, IP, corpo, query string ou cabeçalhos. Logs estruturados registram identificador do evento, request ID e metadados mínimos, nunca o snapshot completo.
 
+O Nginx desativa o access log em todo o servidor da SPA e do proxy da API. Assim, links de convite e confirmação, referers e IPs de clientes ficam fora desse log. Para acompanhar uma chamada à API, use o `X-Request-Id` da resposta. O backend registra método, padrão de rota (ou `UNMAPPED`), status e duração com o mesmo ID.
+
 ## Consultas operacionais
 
 Execute estas consultas somente em conexão autorizada, usando parâmetros preparados:

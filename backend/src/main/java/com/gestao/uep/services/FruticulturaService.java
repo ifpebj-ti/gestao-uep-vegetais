@@ -214,7 +214,7 @@ public class FruticulturaService {
     @Transactional
     public void removerQuadra(String id, Usuario usuario) {
         authorization.exigirEdicaoFruticultura(usuario);
-        QuadraPomar quadra = buscarQuadraAtiva(id);
+        QuadraPomar quadra = bloquearQuadraAtiva(id);
         Map<String, Object> antes = estadoQuadra(quadra);
         List<PlantaPomar> plantas = plantaRepository
                 .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(id, EstadoPlantaPomar.REMOVIDA);
@@ -239,7 +239,7 @@ public class FruticulturaService {
             Usuario usuario
     ) {
         authorization.exigirEdicaoFruticultura(usuario);
-        QuadraPomar quadra = buscarQuadraAtiva(quadraId);
+        QuadraPomar quadra = bloquearQuadraAtiva(quadraId);
         List<UUID> ids = dados == null || dados.alunoIds() == null ? List.of() : dados.alunoIds();
         if (ids.stream().anyMatch(Objects::isNull)) {
             throw new IllegalArgumentException("A lista de alunos nao pode conter identificadores nulos");
@@ -525,6 +525,11 @@ public class FruticulturaService {
                         .stream().map(QuadraPomarResponsavel::getUsuario).map(AlunoResumoDTO::from).toList()
                 : List.of(AlunoResumoDTO.from(usuario));
         return QuadraPomarDTO.from(quadra, plantas, responsaveis, authorization.podeEditar(quadra, usuario));
+    }
+
+    private QuadraPomar bloquearQuadraAtiva(String id) {
+        return quadraRepository.findAtivaByIdForUpdate(id)
+                .orElseThrow(() -> new FruticulturaNotFoundException("Quadra", id));
     }
 
     private QuadraPomar buscarQuadraAtiva(String id) {

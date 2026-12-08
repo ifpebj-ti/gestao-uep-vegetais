@@ -82,12 +82,10 @@ class ProfessorAdminServiceTest {
         assertThat(salvo.isAtivo()).isFalse();
         assertThat(salvo.isEmailVerificado()).isFalse();
         assertThat(resultado.professor().convitePendente()).isTrue();
-        verify(convites).enviarConvite(salvo);
+        verify(convites).enviarConvite(salvo, administrador, false);
         verify(auditoria).registrar(administrador, "professor.conta.criada", "professor", salvo.getId().toString(),
                 null, Map.of("ativo", false, "verificado", false, "uep", "fruticultura", "convitePendente", true),
                 "SUCESSO");
-        verify(auditoria).registrar(administrador, "professor.convite.emitido", "professor", salvo.getId().toString(),
-                Map.of("convitePendente", false), Map.of("convitePendente", true), "SOLICITADO");
     }
 
     @Test
@@ -145,10 +143,7 @@ class ProfessorAdminServiceTest {
         assertThat(resultado.professor().email()).isEqualTo("ana.silva@belojardim.ifpe.edu.br");
         assertThat(resultado.professor().convitePendente()).isTrue();
         verify(usuarios).saveAndFlush(professor);
-        verify(convites).enviarConvite(professor);
-        verify(auditoria).registrar(administrador, "professor.convite.emitido", "professor",
-                professor.getId().toString(), Map.of("convitePendente", true),
-                Map.of("convitePendente", true), "SOLICITADO");
+        verify(convites).enviarConvite(professor, administrador, false);
     }
 
     @Test
@@ -157,7 +152,7 @@ class ProfessorAdminServiceTest {
         when(usuarios.findByIdForUpdate(professor.getId())).thenReturn(professor);
         when(convites.convitePendente(professor)).thenReturn(false);
         when(usuarios.findByEmail("ana.silva@belojardim.ifpe.edu.br")).thenReturn(null);
-        when(convites.enviarConfirmacaoDeNovoEmail(professor)).thenAnswer(invocacao -> {
+        when(convites.enviarConfirmacaoDeNovoEmail(professor, administrador)).thenAnswer(invocacao -> {
             professor.exigirConfirmacaoDoNovoEmail();
             return null;
         });
@@ -165,7 +160,7 @@ class ProfessorAdminServiceTest {
         var resultado = service().atualizar(administrador, professor.getId(), dados("Ana", "ana.silva@belojardim.ifpe.edu.br", "olericultura"));
 
         assertThat(resultado.professor().emailVerificado()).isFalse();
-        verify(convites).enviarConfirmacaoDeNovoEmail(professor);
+        verify(convites).enviarConfirmacaoDeNovoEmail(professor, administrador);
         verify(auditoria).registrar(administrador, "professor.perfil.atualizado", "professor",
                 professor.getId().toString(),
                 Map.of("verificado", true, "reconfirmacaoPendente", false, "convitePendente", false),
@@ -230,11 +225,7 @@ class ProfessorAdminServiceTest {
 
         assertThat(service().reenviarConvite(administrador, professor.getId()).professor().convitePendente()).isTrue();
 
-        var ordem = org.mockito.Mockito.inOrder(convites, auditoria);
-        ordem.verify(convites).enviarConvite(professor);
-        ordem.verify(auditoria).registrar(administrador, "professor.convite.reenvio.solicitado", "professor",
-                professor.getId().toString(), Map.of("convitePendente", true),
-                Map.of("convitePendente", true), "SOLICITADO");
+        verify(convites).enviarConvite(professor, administrador, true);
     }
 
     @Test
