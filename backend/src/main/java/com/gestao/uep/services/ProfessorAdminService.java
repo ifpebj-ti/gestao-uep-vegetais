@@ -79,10 +79,13 @@ public class ProfessorAdminService {
     @Transactional
     public ResultadoAlteracao atualizar(Usuario administrador, UUID id, DadosProfessorDTO dados) {
         Usuario usuario = buscarProfessorComBloqueio(id);
-        String email = validarEmail(dados.email());
+        String email = emailInstitucional.normalizar(dados.email());
         boolean convitePendente = convites.convitePendente(usuario);
         boolean identificacaoAlterada = !Objects.equals(usuario.getNome(), dados.nome());
         boolean contatoAlterado = !usuario.getEmail().equals(email);
+        if (contatoAlterado) {
+            email = validarEmail(email);
+        }
         Map<String, Object> antes = estadoDoPerfil(usuario, convitePendente);
 
         usuario.alterarNome(dados.nome());

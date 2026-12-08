@@ -131,6 +131,32 @@ class ProfessorAdminServiceTest {
     }
 
     @Test
+    void permiteEditarProfessorLegadoSemAlterarEmailDiscente() {
+        Usuario professor = professor("Italo", "ifl1@discente.ifpe.edu.br");
+        when(usuarios.findByIdForUpdate(professor.getId())).thenReturn(professor);
+        when(convites.convitePendente(professor)).thenReturn(false);
+
+        var resultado = service().atualizar(administrador, professor.getId(),
+                dados("Italo Silva", professor.getEmail(), "fruticultura"));
+
+        assertThat(resultado.professor().nome()).isEqualTo("Italo Silva");
+        assertThat(resultado.professor().email()).isEqualTo("ifl1@discente.ifpe.edu.br");
+        assertThat(resultado.envio()).isNull();
+    }
+
+    @Test
+    void rejeitaTrocaDeEmailLegadoParaDominioDiscente() {
+        Usuario professor = professor("Italo", "ifl1@discente.ifpe.edu.br");
+        when(usuarios.findByIdForUpdate(professor.getId())).thenReturn(professor);
+
+        assertThatThrownBy(() -> service().atualizar(administrador, professor.getId(),
+                dados("Italo", "novo@discente.ifpe.edu.br", "fruticultura")))
+                .isInstanceOf(ResponseStatusException.class)
+                .extracting(exception -> ((ResponseStatusException) exception).getStatusCode())
+                .isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
+    }
+
+    @Test
     void trocaEmailDeConvitePendenteEEmiteNovoConvite() {
         Usuario professor = professor("Ana", "ana@belojardim.ifpe.edu.br");
         professor.desativar();

@@ -7,11 +7,13 @@ import static org.assertj.core.api.Assertions.assertThat;
 class AuthExceptionHandlerTest {
 
     @Test
-    void deveInformarQuandoContaAindaNaoFoiConfirmada() {
-        var response = new AuthExceptionHandler()
-                .contaNaoVerificada();
+    void deveOcultarSeContaEstaDesativadaOuCredenciaisSaoInvalidas() {
+        var handler = new AuthExceptionHandler();
+        var desativada = handler.contaNaoVerificada();
+        var credenciaisInvalidas = handler.credenciaisInvalidas();
 
-        assertThat(response.getStatusCode().value()).isEqualTo(403);
-        assertThat(response.getBody()).containsEntry("codigo", "EMAIL_NAO_VERIFICADO");
+        assertThat(desativada.getStatusCode().value()).isEqualTo(401);
+        assertThat(desativada.getBody()).containsEntry("erro", "E-mail ou senha incorretos");
+        assertThat(desativada).isEqualTo(credenciaisInvalidas);
     }
 }
