@@ -6,6 +6,7 @@ import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.TokenService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Tag;
 import org.springframework.boot.webmvc.test.autoconfigure.WebMvcTest;
 import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
@@ -35,8 +36,10 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
 
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.web.filter.ForwardedHeaderFilter;
 
 @WebMvcTest(controllers = SecurityConfigurationsWebTest.SecurityProbeController.class)
+@Tag("authorization-policy")
 @Import({SecurityConfigurations.class, ApiSecurityErrorHandler.class,
         com.gestao.uep.controllers.ConfirmacaoEmailPageController.class,
         SecurityConfigurationsWebTest.SecurityProbeController.class,
@@ -57,7 +60,7 @@ class SecurityConfigurationsWebTest {
     @BeforeEach
     void configuraMockMvcComSuporteDoSpringSecurityTest() {
         mockMvc = webAppContextSetup(webApplicationContext)
-                .addFilters(new RequestIdFilter())
+                .addFilters(new RequestIdFilter(), new ForwardedHeaderFilter())
                 .apply(springSecurity())
                 .build();
     }
@@ -70,6 +73,21 @@ class SecurityConfigurationsWebTest {
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"))
                 .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
+    }
+
+    @Test
+    void exigeAutenticacaoParaRotaApiNovaCobertaPelaRegraPadrao() throws Exception {
+        mockMvc.perform(get("/api/policy-gate/probe"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USUARIO")
+    void permiteRotaNovaAoUsuarioAposAutenticacao() throws Exception {
+        mockMvc.perform(get("/api/policy-gate/probe"))
+                .andExpect(status().isOk());
     }
 
     @Test
@@ -194,6 +212,15 @@ class SecurityConfigurationsWebTest {
 
     @Test
     @WithMockUser(roles = "USUARIO")
+    void aplicaHstsQuandoProxyInformaProtocoloHttps() throws Exception {
+        mockMvc.perform(get("/api/private").header("X-Forwarded-Proto", "https"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Strict-Transport-Security",
+                        "max-age=31536000 ; includeSubDomains"));
+    }
+
+    @Test
+    @WithMockUser(roles = "USUARIO")
     void aceitaCorsConfiguradoERejeitaOrigemNaoPermitida() throws Exception {
         mockMvc.perform(options("/api/private")
                         .header(HttpHeaders.ORIGIN, "http://localhost:5173")
@@ -215,6 +242,11 @@ class SecurityConfigurationsWebTest {
         @GetMapping("/api/private")
         String privateRoute() {
             return "private";
+        }
+
+        @GetMapping("/api/policy-gate/probe")
+        String policyGateProbe() {
+            return "policy-gate";
         }
 
         @PostMapping("/api/private")
