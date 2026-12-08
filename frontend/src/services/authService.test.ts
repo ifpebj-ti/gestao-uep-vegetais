@@ -251,6 +251,9 @@ describe('authService', () => {
         `${APP_CONFIG.apiBaseUrl}/auth/login`,
         expect.any(Object)
       );
+      if (!('token' in session)) {
+        throw new Error('O backend deveria retornar uma sessão completa.');
+      }
       expect(session.role).toBe('ADMIN');
       expect(session.token).toBe(mockBackendResponse.token);
     });

@@ -22,6 +22,7 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -139,4 +140,3 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
     expect(btnsVerAlunos.length).toBeGreaterThan(0);
   });
 });
-
