@@ -10,6 +10,8 @@ import org.slf4j.MDC;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.lang.reflect.Array;
 import java.math.BigDecimal;
@@ -37,12 +39,7 @@ public class AuditoriaService {
             "authorization", "autorizacao", "body", "corpo", "email", "name", "nome",
             "credential", "credencial", "cookie", "query", "header", "cabecalho"
     );
-    private static final Set<String> CHAVES_DE_IP = Set.of(
-            "ip", "enderecoip", "clientip", "remoteip", "sourceip", "iporigem", "origemip"
-    );
     private static final Pattern PALAVRA_IP = Pattern.compile("(?:^|[^a-z0-9])ip(?:$|[^a-z0-9])");
-    private static final Pattern LIMITE_CAMEL_CASE = Pattern.compile(
-            "(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
 
     private final EventoAuditoriaRepository repository;
     private final Clock clock;
@@ -66,13 +63,19 @@ public class AuditoriaService {
                 acao, tipoRecurso, recursoId, resultado, snapshotAntes, snapshotDepois
         ));
 
-        log.atInfo()
-                .addKeyValue("auditEventId", evento.getId())
-                .addKeyValue("requestId", requestId)
-                .addKeyValue("action", acao)
-                .addKeyValue("resourceType", tipoRecurso)
-                .addKeyValue("resourceId", recursoId)
-                .log("Evento de auditoria gravado");
+        UUID eventoId = evento.getId();
+        TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+            @Override
+            public void afterCommit() {
+                log.atInfo()
+                        .addKeyValue("auditEventId", eventoId)
+                        .addKeyValue("requestId", requestId)
+                        .addKeyValue("action", acao)
+                        .addKeyValue("resourceType", tipoRecurso)
+                        .addKeyValue("resourceId", recursoId)
+                        .log("Evento de auditoria gravado");
+            }
+        });
     }
 
     private Map<String, Object> copiarSnapshot(Map<?, ?> snapshot, Map<Object, Boolean> visitados) {
@@ -92,12 +95,12 @@ public class AuditoriaService {
     }
 
     private boolean chaveSensivel(String chave) {
-        String normalizada = Normalizer.normalize(chave, Normalizer.Form.NFKD).replaceAll("\\p{M}", "");
-        String palavras = LIMITE_CAMEL_CASE.matcher(normalizada).replaceAll(" ").toLowerCase(Locale.ROOT);
-        String compacta = palavras.replaceAll("[^a-z0-9]", "");
+        String normalizada = Normalizer.normalize(chave, Normalizer.Form.NFKD)
+                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
+        String compacta = normalizada.replaceAll("[^a-z0-9]", "");
         return TERMOS_SENSIVEIS.stream().anyMatch(compacta::contains)
-                || compacta.contains("ipaddress") || CHAVES_DE_IP.contains(compacta)
-                || PALAVRA_IP.matcher(palavras).find();
+                || compacta.startsWith("ip") || compacta.endsWith("ip") || compacta.contains("ipaddress")
+                || PALAVRA_IP.matcher(normalizada).find();
     }
 
     private Object copiarValor(Object valor, Map<Object, Boolean> visitados) {
