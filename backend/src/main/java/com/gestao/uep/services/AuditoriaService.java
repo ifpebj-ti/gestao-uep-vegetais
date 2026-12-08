@@ -39,7 +39,10 @@ public class AuditoriaService {
             "authorization", "autorizacao", "body", "corpo", "email", "name", "nome",
             "credential", "credencial", "cookie", "query", "header", "cabecalho"
     );
-    private static final Pattern PALAVRA_IP = Pattern.compile("(?:^|[^a-z0-9])ip(?:$|[^a-z0-9])");
+    private static final Pattern PALAVRA_IP = Pattern.compile("(?:^|[^a-z0-9])ip(?:v[46])?(?:$|[^a-z0-9])");
+    private static final Pattern CHAVE_IP_COMPOSTA = Pattern.compile(
+            "(?:request|client|remote|source|destination|proxy|endereco|origem|destino)?"
+                    + "ip(?:v[46])?(?:address|endereco|origem|destino)?");
 
     private final EventoAuditoriaRepository repository;
     private final Clock clock;
@@ -99,7 +102,7 @@ public class AuditoriaService {
                 .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
         String compacta = normalizada.replaceAll("[^a-z0-9]", "");
         return TERMOS_SENSIVEIS.stream().anyMatch(compacta::contains)
-                || compacta.startsWith("ip") || compacta.endsWith("ip") || compacta.contains("ipaddress")
+                || CHAVE_IP_COMPOSTA.matcher(compacta).matches()
                 || PALAVRA_IP.matcher(normalizada).find();
     }
 
