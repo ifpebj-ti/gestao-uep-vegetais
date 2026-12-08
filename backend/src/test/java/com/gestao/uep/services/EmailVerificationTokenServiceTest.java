@@ -15,6 +15,7 @@ import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -22,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -33,6 +35,9 @@ class EmailVerificationTokenServiceTest {
     @Mock
     private UsuarioRepository usuarioRepository;
 
+    @Mock
+    private AuditoriaService auditoria;
+
     @Test
     void deveEmitirTokenHashEComValidadeDe24Horas() {
         Usuario usuario = usuarioNaoVerificado();
@@ -41,8 +46,7 @@ class EmailVerificationTokenServiceTest {
         when(repository.findByUsuarioAndUsadoEmIsNullAndInvalidadoEmIsNull(usuario))
                 .thenReturn(List.of());
 
-        EmailVerificationTokenService service = new EmailVerificationTokenService(repository, usuarioRepository);
-        String token = service.emitir(usuario, false);
+        String token = service().emitir(usuario);
 
         assertThat(token).isNotBlank();
         ArgumentCaptor<EmailVerificationToken> captor =
@@ -53,6 +57,7 @@ class EmailVerificationTokenServiceTest {
         assertThat(salvo.getUsuario()).isSameAs(usuario);
         assertThat(salvo.getTokenHash()).hasSize(64).isNotEqualTo(token);
         assertThat(salvo.getExpiraEm()).isAfter(salvo.getCriadoEm());
+        verifyNoInteractions(auditoria);
     }
 
     @Test
@@ -69,12 +74,14 @@ class EmailVerificationTokenServiceTest {
         when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
         when(repository.findByTokenHash(sha256(tokenBruto))).thenReturn(Optional.of(token));
 
-        EmailVerificationTokenService service = new EmailVerificationTokenService(repository, usuarioRepository);
-        Usuario confirmado = service.confirmar(tokenBruto);
+        Usuario confirmado = service().confirmar(tokenBruto);
 
         assertThat(confirmado).isSameAs(usuario);
         assertThat(usuario.isEnabled()).isTrue();
         assertThat(token.getUsadoEm()).isNotNull();
+        verify(auditoria).registrar(usuario, "conta.confirmacao.concluida", "conta", usuario.getId().toString(),
+                Map.of("ativo", true, "verificado", false, "reconfirmacaoPendente", false),
+                Map.of("ativo", true, "verificado", true, "reconfirmacaoPendente", false), "SUCESSO");
     }
 
     @Test
@@ -91,12 +98,11 @@ class EmailVerificationTokenServiceTest {
         when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
         when(repository.findByTokenHash(sha256(tokenBruto))).thenReturn(Optional.of(token));
 
-        EmailVerificationTokenService service = new EmailVerificationTokenService(repository, usuarioRepository);
-
-        assertThatThrownBy(() -> service.confirmar(tokenBruto))
+        assertThatThrownBy(() -> service().confirmar(tokenBruto))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("invalido ou expirado");
         assertThat(usuario.isEnabled()).isFalse();
+        verifyNoInteractions(auditoria);
     }
 
     @Test
@@ -113,10 +119,42 @@ class EmailVerificationTokenServiceTest {
         when(repository.findByUsuarioAndUsadoEmIsNullAndInvalidadoEmIsNull(usuario))
                 .thenReturn(List.of(anterior));
 
-        EmailVerificationTokenService service = new EmailVerificationTokenService(repository, usuarioRepository);
-        service.emitir(usuario, false);
+        service().emitir(usuario);
 
         assertThat(anterior.getInvalidadoEm()).isNotNull();
+    }
+
+    @Test
+    void auditaReenvioAposEmitirNovoToken() {
+        Usuario usuario = usuarioNaoVerificado();
+        when(usuarioRepository.findByIdAndEmailForUpdate(usuario.getId(), usuario.getEmail())).thenReturn(usuario);
+
+        String tokenBruto = service().reenviar(usuario, null);
+
+        ArgumentCaptor<EmailVerificationToken> captor = ArgumentCaptor.forClass(EmailVerificationToken.class);
+        var ordem = org.mockito.Mockito.inOrder(repository, auditoria);
+        ordem.verify(repository).save(captor.capture());
+        assertThat(captor.getValue().getTokenHash()).isEqualTo(TokenEmail.hash(tokenBruto));
+        ordem.verify(auditoria).registrar(null, "conta.confirmacao.reenvio.solicitado", "conta",
+                usuario.getId().toString(), null, Map.of("confirmacaoPendente", true), "SOLICITADO");
+    }
+
+    @Test
+    void naoAuditaReenvioBloqueadoPeloLimite() {
+        Usuario usuario = usuarioNaoVerificado();
+        when(usuarioRepository.findByIdAndEmailForUpdate(usuario.getId(), usuario.getEmail())).thenReturn(usuario);
+        when(repository.findTopByUsuarioOrderByCriadoEmDesc(usuario)).thenReturn(Optional.of(
+                new EmailVerificationToken(usuario, "hash-anterior", Instant.now(), Instant.now().plusSeconds(3600))));
+
+        assertThatThrownBy(() -> service().reenviar(usuario, null))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("Aguarde");
+
+        verifyNoInteractions(auditoria);
+    }
+
+    private EmailVerificationTokenService service() {
+        return new EmailVerificationTokenService(repository, usuarioRepository, auditoria);
     }
 
     private Usuario usuarioNaoVerificado() {

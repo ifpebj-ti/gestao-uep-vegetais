@@ -1,5 +1,6 @@
 package com.gestao.uep.controllers;
 
+import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.dto.DadosProfessorDTO;
 import com.gestao.uep.domain.usuario.dto.ProfessorAdminDTO;
 import com.gestao.uep.services.ProfessorAdminService;
@@ -10,6 +11,7 @@ import jakarta.validation.constraints.NotNull;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.http.converter.HttpMessageNotReadableException;
+import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.ObjectError;
 import org.springframework.web.bind.MethodArgumentNotValidException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -44,28 +46,41 @@ public class ProfessorAdminController {
     }
 
     @PostMapping
-    public ResponseEntity<RespostaAlteracao> criar(@RequestBody @Valid DadosProfessorDTO dados) {
-        return responderAlteracao(professores.criar(dados), HttpStatus.CREATED);
+    public ResponseEntity<RespostaAlteracao> criar(
+            @AuthenticationPrincipal Usuario administrador, @RequestBody @Valid DadosProfessorDTO dados
+    ) {
+        return responderAlteracao(professores.criar(administrador, dados), HttpStatus.CREATED);
     }
 
     @PutMapping("/{id}")
-    public ResponseEntity<RespostaAlteracao> atualizar(@PathVariable UUID id, @RequestBody @Valid DadosProfessorDTO dados) {
-        return responderAlteracao(professores.atualizar(id, dados), HttpStatus.OK);
+    public ResponseEntity<RespostaAlteracao> atualizar(
+            @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id,
+            @RequestBody @Valid DadosProfessorDTO dados
+    ) {
+        return responderAlteracao(professores.atualizar(administrador, id, dados), HttpStatus.OK);
     }
 
     @PatchMapping("/{id}/uep")
-    public ProfessorAdminDTO alterarUep(@PathVariable UUID id, @RequestBody @Valid AlterarUepDTO dados) {
-        return professores.alterarUep(id, dados.uep());
+    public ProfessorAdminDTO alterarUep(
+            @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id,
+            @RequestBody @Valid AlterarUepDTO dados
+    ) {
+        return professores.alterarUep(administrador, id, dados.uep());
     }
 
     @PostMapping("/{id}/reenviar-convite")
-    public ResponseEntity<RespostaAlteracao> reenviarConvite(@PathVariable UUID id) {
-        return responderAlteracao(professores.reenviarConvite(id), HttpStatus.OK);
+    public ResponseEntity<RespostaAlteracao> reenviarConvite(
+            @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id
+    ) {
+        return responderAlteracao(professores.reenviarConvite(administrador, id), HttpStatus.OK);
     }
 
     @PatchMapping("/{id}/status")
-    public ProfessorAdminDTO alterarStatus(@PathVariable UUID id, @RequestBody @Valid AlterarStatusDTO dados) {
-        return professores.alterarStatus(id, dados.ativo());
+    public ProfessorAdminDTO alterarStatus(
+            @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id,
+            @RequestBody @Valid AlterarStatusDTO dados
+    ) {
+        return professores.alterarStatus(administrador, id, dados.ativo());
     }
 
     @ExceptionHandler(ResponseStatusException.class)

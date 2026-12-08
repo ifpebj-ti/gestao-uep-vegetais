@@ -18,6 +18,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -48,6 +49,9 @@ class ConviteProfessorServiceTest {
 
     @Mock
     private EmailService emailService;
+
+    @Mock
+    private AuditoriaService auditoria;
 
     @AfterEach
     void limparSincronizacaoTransacional() {
@@ -110,7 +114,7 @@ class ConviteProfessorServiceTest {
                 null, UsuarioRole.PROFESSOR, true
         );
         professor.alterarEmail("ana.nova@belojardim.ifpe.edu.br");
-        when(verificationTokenService.emitir(professor, false)).thenReturn("token-confirmacao");
+        when(verificationTokenService.emitir(professor)).thenReturn("token-confirmacao");
         TransactionSynchronizationManager.initSynchronization();
 
         ConviteProfessorService.EnvioEmail envio = service().enviarConfirmacaoDeNovoEmail(professor);
@@ -140,6 +144,9 @@ class ConviteProfessorServiceTest {
         assertThat(professor.isEmailVerificado()).isTrue();
         assertThat(professor.getPassword()).isEqualTo("senha-criptografada");
         assertThat(convite.estaAtivo(Instant.now())).isFalse();
+        verify(auditoria).registrar(professor, "professor.convite.aceito", "professor", professor.getId().toString(),
+                Map.of("ativo", false, "verificado", false, "convitePendente", true),
+                Map.of("ativo", true, "verificado", true, "convitePendente", false), "SUCESSO");
     }
 
     @Test
@@ -148,7 +155,7 @@ class ConviteProfessorServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("72 bytes");
 
-        verifyNoInteractions(convites, usuarios, passwordEncoder, verificationTokenService, emailService);
+        verifyNoInteractions(convites, usuarios, passwordEncoder, verificationTokenService, emailService, auditoria);
     }
 
     @Test
@@ -169,10 +176,12 @@ class ConviteProfessorServiceTest {
 
         assertThat(professor.isAtivo()).isFalse();
         verify(passwordEncoder, never()).encode(any());
+        verifyNoInteractions(auditoria);
     }
 
     private ConviteProfessorService service() {
-        return new ConviteProfessorService(convites, usuarios, passwordEncoder, verificationTokenService, emailService);
+        return new ConviteProfessorService(
+                convites, usuarios, passwordEncoder, verificationTokenService, emailService, auditoria);
     }
 
     private static Usuario professorInativo() {
