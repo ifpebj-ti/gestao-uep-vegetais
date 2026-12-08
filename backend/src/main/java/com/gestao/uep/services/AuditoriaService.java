@@ -58,16 +58,35 @@ public class AuditoriaService {
     }
 
     @Transactional(propagation = Propagation.MANDATORY)
-    public void registrar(
+    public EventoAuditoria registrar(
             Usuario ator, String acao, String tipoRecurso, String recursoId,
             Map<String, Object> antes, Map<String, Object> depois, String resultado
     ) {
+        return gravar(RequestId.validarOuGerar(MDC.get(RequestId.MDC_KEY)), ator == null ? null : ator.getId(),
+                ator == null ? "ANONYMOUS" : ator.getRole().name(), acao, tipoRecurso, recursoId,
+                antes, depois, resultado);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public void registrarSistema(String acao, String tipoRecurso, String recursoId,
+                                Map<String, Object> antes, Map<String, Object> depois, String resultado) {
+        gravar(RequestId.validarOuGerar(MDC.get(RequestId.MDC_KEY)), null, "SYSTEM", acao, tipoRecurso,
+                recursoId, antes, depois, resultado);
+    }
+
+    @Transactional(propagation = Propagation.REQUIRES_NEW)
+    public void registrarResultadoEnvio(EventoAuditoria solicitacao, String acao, boolean enviado) {
+        gravar(solicitacao.getRequestId(), solicitacao.getAtorId(), solicitacao.getAtorPapel(), acao,
+                solicitacao.getTipoRecurso(), solicitacao.getRecursoId(), null, null, enviado ? "SUCESSO" : "FALHA");
+    }
+
+    private EventoAuditoria gravar(String requestId, UUID atorId, String atorPapel, String acao,
+                                   String tipoRecurso, String recursoId, Map<String, Object> antes,
+                                   Map<String, Object> depois, String resultado) {
         Map<String, Object> snapshotAntes = copiarSnapshot(antes, new IdentityHashMap<>());
         Map<String, Object> snapshotDepois = copiarSnapshot(depois, new IdentityHashMap<>());
-        String requestId = RequestId.validarOuGerar(MDC.get(RequestId.MDC_KEY));
         EventoAuditoria evento = repository.save(new EventoAuditoria(
-                clock.instant(), requestId, ator == null ? null : ator.getId(),
-                ator == null ? "ANONYMOUS" : ator.getRole().name(),
+                clock.instant(), requestId, atorId, atorPapel,
                 acao, tipoRecurso, recursoId, resultado, snapshotAntes, snapshotDepois
         ));
 
@@ -84,6 +103,7 @@ public class AuditoriaService {
                         .log("Evento de auditoria gravado");
             }
         });
+        return evento;
     }
 
     private Map<String, Object> copiarSnapshot(Map<?, ?> snapshot, Map<Object, Boolean> visitados) {

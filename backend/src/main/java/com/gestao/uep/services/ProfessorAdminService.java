@@ -66,14 +66,13 @@ public class ProfessorAdminService {
         usuario.desativar();
         salvarComEmail(usuario);
 
-        EnvioEmail envio = convites.enviarConvite(usuario);
+        EnvioEmail envio = convites.enviarConvite(usuario, administrador, false);
         auditar(administrador, usuario, "professor.conta.criada", null, Map.of(
                 "uep", usuario.getUep(),
                 "ativo", usuario.isAtivo(),
                 "verificado", usuario.isEmailVerificado(),
                 "convitePendente", true
         ), "SUCESSO");
-        auditarConvite(administrador, usuario, "professor.convite.emitido", false);
         return new ResultadoAlteracao(paraDto(usuario, true), envio);
     }
 
@@ -96,10 +95,9 @@ public class ProfessorAdminService {
             usuario.alterarEmail(email);
             salvarComEmail(usuario);
             if (convitePendente) {
-                envio = convites.enviarConvite(usuario);
-                auditarConvite(administrador, usuario, "professor.convite.emitido", true);
+                envio = convites.enviarConvite(usuario, administrador, false);
             } else {
-                envio = convites.enviarConfirmacaoDeNovoEmail(usuario);
+                envio = convites.enviarConfirmacaoDeNovoEmail(usuario, administrador);
             }
         }
         if (identificacaoAlterada || contatoAlterado) {
@@ -128,8 +126,7 @@ public class ProfessorAdminService {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "O professor não tem convite pendente");
         }
 
-        EnvioEmail envio = convites.enviarConvite(usuario);
-        auditarConvite(administrador, usuario, "professor.convite.reenvio.solicitado", true);
+        EnvioEmail envio = convites.enviarConvite(usuario, administrador, true);
         return new ResultadoAlteracao(paraDto(usuario, true), envio);
     }
 
@@ -159,11 +156,6 @@ public class ProfessorAdminService {
                     Collections.singletonMap("uep", uepAnterior),
                     Map.of("uep", usuario.getUep()), "SUCESSO");
         }
-    }
-
-    private void auditarConvite(Usuario administrador, Usuario usuario, String acao, boolean pendenteAntes) {
-        auditar(administrador, usuario, acao,
-                Map.of("convitePendente", pendenteAntes), Map.of("convitePendente", true), "SOLICITADO");
     }
 
     private void auditar(Usuario administrador, Usuario usuario, String acao,

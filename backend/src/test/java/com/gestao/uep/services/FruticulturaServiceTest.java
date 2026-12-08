@@ -122,6 +122,7 @@ class FruticulturaServiceTest {
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(quadraRepository, never()).findAtivaComCulturasById(any());
+        verify(quadraRepository, never()).findAtivaByIdForUpdate(any());
         verify(plantaRepository, never()).findByIdWithQuadra(any());
     }
 
@@ -295,7 +296,7 @@ class FruticulturaServiceTest {
         PlantaPomar planta = new PlantaPomar(quadra, "P-01", "Banana", 0, 0, EstadoPlantaPomar.ATIVA);
         UUID plantaId = UUID.randomUUID();
         ReflectionTestUtils.setField(planta, "id", plantaId);
-        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(quadraRepository.findAtivaByIdForUpdate("banana")).thenReturn(Optional.of(quadra));
         when(plantaRepository.findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc("banana", EstadoPlantaPomar.REMOVIDA))
                 .thenReturn(List.of(planta));
         when(responsavelRepository.deleteAllByQuadraId("banana"))
@@ -320,7 +321,7 @@ class FruticulturaServiceTest {
 
     @Test
     void substituiResponsaveisComAlunoSemUepERejeitaCrossUepEIdNulo() {
-        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(quadraRepository.findAtivaByIdForUpdate("banana")).thenReturn(Optional.of(quadra));
 
         assertThatThrownBy(() -> service.substituirResponsaveis(
                 "banana", new QuadraPomarResponsaveisDTO(Arrays.asList((UUID) null)), professor))
@@ -354,7 +355,7 @@ class FruticulturaServiceTest {
     void trocarOrdemDaMesmaEquipeDaQuadraNaoGeraEvento() {
         Usuario outroAluno = new Usuario(UUID.randomUUID(), "Outro Aluno", "outro@discente.ifpe.edu.br", "hash",
                 null, UsuarioRole.ALUNO, true);
-        when(quadraRepository.findAtivaComCulturasById(quadra.getId())).thenReturn(Optional.of(quadra));
+        when(quadraRepository.findAtivaByIdForUpdate(quadra.getId())).thenReturn(Optional.of(quadra));
         when(usuarioRepository.findAllByIdInForUpdate(anyList())).thenReturn(List.of(aluno, outroAluno));
         when(responsavelRepository.deleteAllByQuadraId(quadra.getId())).thenReturn(List.of(
                 new QuadraPomarResponsavel(quadra, outroAluno), new QuadraPomarResponsavel(quadra, aluno)));

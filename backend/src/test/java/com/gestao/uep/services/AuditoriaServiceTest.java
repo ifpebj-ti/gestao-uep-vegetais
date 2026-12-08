@@ -25,6 +25,8 @@ import org.springframework.transaction.IllegalTransactionStateException;
 import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
@@ -44,6 +46,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -172,6 +175,49 @@ class AuditoriaServiceTest {
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Referência cíclica no snapshot de auditoria");
         verifyNoInteractions(repository);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void confirmaResultadoDoTransporteEmOutraConexaoComAMesmaCorrelacao(boolean enviado) throws SQLException {
+        DataSource fonte = mock(DataSource.class);
+        Connection principal = mock(Connection.class);
+        Connection entrega = mock(Connection.class);
+        when(fonte.getConnection()).thenReturn(principal, entrega);
+        when(repository.save(any())).thenAnswer(chamada -> chamada.getArgument(0));
+        var gerenciador = new DataSourceTransactionManager(fonte);
+        var proxy = new ProxyFactory(service());
+        proxy.addAdvice(new TransactionInterceptor(gerenciador, new AnnotationTransactionAttributeSource()));
+        var auditoria = (AuditoriaService) proxy.getProxy();
+        var admin = new Usuario(UUID.randomUUID(), "Admin", "contato@example.test", "hash",
+                null, UsuarioRole.ADMIN, true);
+        String recursoId = UUID.randomUUID().toString();
+        MDC.put(RequestId.MDC_KEY, REQUEST_ID);
+        new TransactionTemplate(gerenciador).executeWithoutResult(status -> {
+            EventoAuditoria solicitacao = auditoria.registrar(admin, "professor.convite.emitido", "professor",
+                    recursoId, null, Map.of("convitePendente", true), "SOLICITADO");
+            MDC.remove(RequestId.MDC_KEY);
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    auditoria.registrarResultadoEnvio(solicitacao, "professor.convite.envio", enviado);
+                }
+            });
+        });
+
+        verify(principal).commit();
+        verify(entrega).commit();
+        var captor = ArgumentCaptor.forClass(EventoAuditoria.class);
+        verify(repository, times(2)).save(captor.capture());
+        var resultado = captor.getAllValues().getLast();
+        assertThat(resultado.getRequestId()).isEqualTo(REQUEST_ID);
+        assertThat(resultado.getAtorId()).isEqualTo(admin.getId());
+        assertThat(resultado.getAtorPapel()).isEqualTo("ADMIN");
+        assertThat(resultado.getTipoRecurso()).isEqualTo("professor");
+        assertThat(resultado.getRecursoId()).isEqualTo(recursoId);
+        assertThat(resultado.getResultado()).isEqualTo(enviado ? "SUCESSO" : "FALHA");
+        assertThat(resultado.getAntes()).isNull();
+        assertThat(resultado.getDepois()).isNull();
     }
 
     @Test

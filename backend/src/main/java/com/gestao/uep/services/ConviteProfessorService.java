@@ -1,10 +1,13 @@
 package com.gestao.uep.services;
 
+import com.gestao.uep.domain.auditoria.EventoAuditoria;
 import com.gestao.uep.domain.usuario.ConviteProfessor;
 import com.gestao.uep.domain.usuario.ConviteProfessorRepository;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
@@ -20,6 +23,8 @@ import java.util.UUID;
 
 @Service
 public class ConviteProfessorService {
+
+    private static final Logger log = LoggerFactory.getLogger(ConviteProfessorService.class);
 
     private final ConviteProfessorRepository convites;
     private final UsuarioRepository usuarios;
@@ -54,26 +59,30 @@ public class ConviteProfessorService {
      * Consulte o resultado do envio após o commit dessa transação.
      */
     @Transactional(propagation = Propagation.MANDATORY)
-    public EnvioEmail enviarConvite(Usuario usuario) {
+    public EnvioEmail enviarConvite(Usuario usuario, Usuario administrador, boolean reenvio) {
         if (!podeAceitarConvite(usuario)) {
             throw new IllegalArgumentException("A conta não pode receber um convite");
         }
 
         Instant agora = Instant.now();
-        convites.findByUsuarioAndUsadoEmIsNullAndInvalidadoEmIsNull(usuario)
-                .forEach(convite -> convite.invalidar(agora));
+        var anteriores = convites.findByUsuarioAndUsadoEmIsNullAndInvalidadoEmIsNull(usuario);
+        anteriores.forEach(convite -> convite.invalidar(agora));
         convites.flush();
 
         String token = TokenEmail.gerar();
         convites.save(new ConviteProfessor(usuario, TokenEmail.hash(token), agora, agora.plus(TokenEmail.VALIDADE)));
 
         String email = usuario.getEmail();
-        return enviarAposCommit(() -> emailService.enviarConviteProfessor(email, token));
+        String acao = reenvio ? "professor.convite.reenvio.solicitado" : "professor.convite.emitido";
+        EventoAuditoria solicitacao = auditoria.registrar(administrador, acao, "professor", usuario.getId().toString(),
+                Map.of("convitePendente", !anteriores.isEmpty()), Map.of("convitePendente", true), "SOLICITADO");
+        return enviarAposCommit(solicitacao, "professor.convite.envio",
+                () -> emailService.enviarConviteProfessor(email, token));
     }
 
     /** Use na transação que bloqueia o professor e atualiza seu endereço. */
     @Transactional(propagation = Propagation.MANDATORY)
-    public EnvioEmail enviarConfirmacaoDeNovoEmail(Usuario usuario) {
+    public EnvioEmail enviarConfirmacaoDeNovoEmail(Usuario usuario, Usuario administrador) {
         if (usuario.getRole() != UsuarioRole.PROFESSOR || usuario.isEmailVerificado() || convitePendente(usuario)) {
             throw new IllegalArgumentException("A conta não pode receber confirmação de novo e-mail");
         }
@@ -81,7 +90,10 @@ public class ConviteProfessorService {
         usuario.exigirConfirmacaoDoNovoEmail();
         String token = verificationTokenService.emitir(usuario);
         String email = usuario.getEmail();
-        return enviarAposCommit(() -> emailService.enviarConfirmacao(email, token));
+        EventoAuditoria solicitacao = auditoria.registrar(administrador, "professor.confirmacao.solicitada",
+                "professor", usuario.getId().toString(), null, null, "SOLICITADO");
+        return enviarAposCommit(solicitacao, "professor.confirmacao.envio",
+                () -> emailService.enviarConfirmacao(email, token));
     }
 
     @Transactional
@@ -135,7 +147,7 @@ public class ConviteProfessorService {
         return new IllegalArgumentException("Convite inválido ou expirado");
     }
 
-    private EnvioEmail enviarAposCommit(Runnable enviar) {
+    private EnvioEmail enviarAposCommit(EventoAuditoria solicitacao, String acao, Runnable enviar) {
         EnvioEmail resultado = new EnvioEmail();
         TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
             @Override
@@ -144,7 +156,14 @@ public class ConviteProfessorService {
                     enviar.run();
                     resultado.enviado = true;
                 } catch (MailException exception) {
-                    // A conta e o token já foram persistidos. O reenvio pode emitir um novo token.
+                    // O reenvio pode emitir um novo token.
+                }
+                try {
+                    auditoria.registrarResultadoEnvio(solicitacao, acao, resultado.enviado);
+                } catch (RuntimeException falhaAuditoria) {
+                    // A operação já foi confirmada. Evite expor dados do transporte ou induzir um novo envio.
+                    log.atError().addKeyValue("requestId", solicitacao.getRequestId())
+                            .addKeyValue("action", acao).log("Falha ao gravar resultado de envio");
                 }
             }
         });
