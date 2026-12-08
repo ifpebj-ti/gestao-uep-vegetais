@@ -4,6 +4,8 @@ import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.dto.DadosProfessorDTO;
 import com.gestao.uep.domain.usuario.dto.ProfessorAdminDTO;
+import com.gestao.uep.infra.auditoria.RequestId;
+import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.ProfessorAdminService;
 import com.gestao.uep.services.ProfessorAdminService.ResultadoAlteracao;
 import org.junit.jupiter.api.Test;
@@ -19,12 +21,32 @@ import java.util.UUID;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.json.JsonCompareMode.STRICT;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 class ProfessorAdminControllerTest {
+
+    @Test
+    void usaEnvelopeComumParaIdentificadorInvalido() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        var mvc = MockMvcBuilders.standaloneSetup(new ProfessorAdminController(mock(ProfessorAdminService.class)))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .addFilters(new RequestIdFilter())
+                .build();
+
+        mvc.perform(post("/api/admin/professores/id-invalido/reenviar-convite")
+                        .header(RequestId.HEADER, requestId))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"DADOS_INVALIDOS","erro":"Revise os dados enviados","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+    }
 
     @Test
     void passaAdministradorAutenticadoParaTodasAsMutacoes() throws Exception {

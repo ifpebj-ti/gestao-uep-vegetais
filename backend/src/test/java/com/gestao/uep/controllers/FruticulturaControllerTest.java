@@ -15,6 +15,8 @@ import com.gestao.uep.domain.fruticultura.dto.QuadraPomarDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.infra.auditoria.RequestId;
+import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.infra.security.SecurityConfigurations;
 import com.gestao.uep.infra.security.SecurityFilter;
 import com.gestao.uep.services.FruticulturaConflictException;
@@ -60,8 +62,10 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.security.test.web.servlet.setup.SecurityMockMvcConfigurers.springSecurity;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -76,6 +80,8 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
 @TestPropertySource(properties = "app.cors.allowed-origins=http://localhost:5173")
 class FruticulturaControllerTest {
 
+    private static final String REQUEST_ID = "00000000-0000-0000-0000-000000000245";
+
     @Autowired private WebApplicationContext context;
     @Autowired private FruticulturaService service;
     @Autowired private TokenService tokenService;
@@ -89,6 +95,7 @@ class FruticulturaControllerTest {
     void setUp() {
         reset(service, tokenService, usuarioRepository);
         mockMvc = webAppContextSetup(context)
+                .addFilters(new RequestIdFilter())
                 .apply(springSecurity())
                 .build();
         professor = new Usuario(
@@ -248,7 +255,8 @@ class FruticulturaControllerTest {
         when(service.buscarQuadra(eq("negada"), any())).thenThrow(new AccessDeniedException("sem acesso"));
         mockMvc.perform(get("/api/fruticultura/quadras/negada").with(auth(professor)))
                 .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.erro").value("sem acesso"));
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"))
+                .andExpect(jsonPath("$.erro").value("Acesso negado"));
 
         when(service.buscarQuadra(eq("ausente"), any())).thenThrow(new FruticulturaNotFoundException("Quadra", "ausente"));
         mockMvc.perform(get("/api/fruticultura/quadras/ausente").with(auth(professor)))
@@ -269,15 +277,59 @@ class FruticulturaControllerTest {
                 .andExpect(status().isConflict())
                 .andExpect(jsonPath("$.codigo").value("CONFLITO_VERSAO"))
                 .andExpect(jsonPath("$.erro", not(containsString("QuadraPomar"))));
+    }
 
+    @Test
+    void retornaConflitoDeUnicidadeSemExporSql() throws Exception {
         SQLException uniqueViolation = new SQLException("duplicate key value violates unique constraint uk_quadras_pomar_codigo_ativo", "23505");
         doThrow(new DataIntegrityViolationException("erro", uniqueViolation))
                 .when(service).criarQuadra(any(), any());
         mockMvc.perform(post("/api/fruticultura/quadras").with(auth(professor)).with(csrf())
+                        .header(RequestId.HEADER, REQUEST_ID)
                         .contentType(MediaType.APPLICATION_JSON).content(quadraJson("BA", 0)))
                 .andExpect(status().isConflict())
+                .andExpect(header().string(RequestId.HEADER, REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID))
                 .andExpect(jsonPath("$.codigo").value("CODIGO_DUPLICADO"))
-                .andExpect(jsonPath("$.erro", not(containsString("uk_quadras_pomar"))));
+                .andExpect(content().string(not(containsString("uk_quadras_pomar"))));
+    }
+
+    @Test
+    void retornaConflitoDeIntegridadeNaoUnicaSemExporSql() throws Exception {
+        SQLException foreignKeyViolation = new SQLException("foreign key constraint fk_privada", "23503");
+        doThrow(new DataIntegrityViolationException("erro", foreignKeyViolation))
+                .when(service).criarQuadra(any(), any());
+        mockMvc.perform(post("/api/fruticultura/quadras").with(auth(professor)).with(csrf())
+                        .header(RequestId.HEADER, REQUEST_ID)
+                        .contentType(MediaType.APPLICATION_JSON).content(quadraJson("BA", 0)))
+                .andExpect(status().isConflict())
+                .andExpect(header().string(RequestId.HEADER, REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID))
+                .andExpect(jsonPath("$.codigo").value("CONFLITO_INTEGRIDADE"))
+                .andExpect(content().string(not(containsString("fk_privada"))));
+    }
+
+    @Test
+    void distingueRotaAusenteMetodoInvalidoETipoDeMidiaInvalido() throws Exception {
+        mockMvc.perform(get("/api/fruticultura/rota-inexistente").with(auth(professor)).header(RequestId.HEADER, REQUEST_ID))
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.codigo").value("RECURSO_NAO_ENCONTRADO"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
+
+        mockMvc.perform(patch("/api/fruticultura/quadras").with(auth(professor)).with(csrf())
+                        .header(RequestId.HEADER, REQUEST_ID))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(jsonPath("$.codigo").value("METODO_NAO_SUPORTADO"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
+
+        mockMvc.perform(post("/api/fruticultura/quadras").with(auth(professor)).with(csrf())
+                        .header(RequestId.HEADER, REQUEST_ID)
+                        .contentType(MediaType.TEXT_PLAIN).content("detalhe privado"))
+                .andExpect(status().isUnsupportedMediaType())
+                .andExpect(jsonPath("$.codigo").value("TIPO_MIDIA_NAO_SUPORTADO"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
     }
 
     @Test
