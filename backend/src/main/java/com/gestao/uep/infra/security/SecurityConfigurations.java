@@ -1,5 +1,6 @@
 package com.gestao.uep.infra.security;
 
+import com.gestao.uep.infra.auditoria.RequestId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -125,7 +126,9 @@ public class SecurityConfigurations {
                 .toList();
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", CSRF_HEADER));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", CSRF_HEADER,
+                RequestId.HEADER));
+        configuration.setExposedHeaders(List.of(RequestId.HEADER));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 
