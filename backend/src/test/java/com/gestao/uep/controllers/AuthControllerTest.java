@@ -8,6 +8,8 @@ import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
+import com.gestao.uep.infra.auditoria.RequestId;
+import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.AuditoriaService;
 import com.gestao.uep.services.EmailInstitucionalService;
 import com.gestao.uep.services.EmailService;
@@ -48,7 +50,11 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.json.JsonCompareMode.STRICT;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -102,8 +108,25 @@ class AuthControllerTest {
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new ApiExceptionHandler())
+                .addFilters(new RequestIdFilter())
                 .setValidator(validator)
                 .build();
+    }
+
+    @Test
+    void retornaEnvelopeComumQuandoParametroTokenEstaAusente() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+
+        mockMvc.perform(get("/api/auth/confirmar-email").header(RequestId.HEADER, requestId))
+                .andExpect(status().isBadRequest())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"codigo":"DADOS_INVALIDOS","erro":"Revise os dados enviados","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+
+        verifyNoInteractions(verificationTokenService);
     }
 
     @Test

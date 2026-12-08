@@ -18,6 +18,7 @@ import org.springframework.web.ErrorResponse;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.HttpRequestMethodNotSupportedException;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
@@ -45,7 +46,8 @@ public class ApiExceptionHandler {
         return erroPadrao(HttpStatus.BAD_REQUEST, EMPTY);
     }
 
-    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class})
+    @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class,
+            MissingServletRequestParameterException.class})
     public ResponseEntity<ApiErrorResponse> argumentoInvalido() {
         return erroPadrao(HttpStatus.BAD_REQUEST, EMPTY);
     }
@@ -91,10 +93,15 @@ public class ApiExceptionHandler {
                 case "uk_plantas_pomar_quadra_posicao_ativa" -> conflito(CODIGO_POSICAO_OCUPADA);
                 case "uk_quadras_pomar_codigo_ativo", "uk_plantas_pomar_quadra_codigo_ativa" ->
                         conflito(CODIGO_DUPLICADO);
-                default -> erroPadrao(HttpStatus.CONFLICT, EMPTY);
+                default -> conflitoIntegridade();
             };
         }
-        return erroPadrao(HttpStatus.CONFLICT, EMPTY);
+        return conflitoIntegridade();
+    }
+
+    private ResponseEntity<ApiErrorResponse> conflitoIntegridade() {
+        return resposta(HttpStatus.CONFLICT, "CONFLITO_INTEGRIDADE",
+                "Os dados informados violam uma restrição de integridade", EMPTY);
     }
 
     private String nomeRestricao(DataIntegrityViolationException exception, SQLException sqlException) {
@@ -132,8 +139,7 @@ public class ApiExceptionHandler {
             case 403 -> resposta(status, "ACESSO_NEGADO", "Acesso negado", headers);
             case 404 -> resposta(status, "RECURSO_NAO_ENCONTRADO", "Recurso não encontrado", headers);
             case 405 -> resposta(status, "METODO_NAO_SUPORTADO", "Método HTTP não suportado", headers);
-            case 409 -> resposta(status, "CONFLITO_INTEGRIDADE",
-                    "Os dados informados violam uma restrição de integridade", headers);
+            case 409 -> resposta(status, "CONFLITO_ESTADO", "O estado atual do recurso impede a operação", headers);
             case 415 -> resposta(status, "TIPO_MIDIA_NAO_SUPORTADO", "Tipo de mídia não suportado", headers);
             case 422 -> resposta(status, "REGRA_NEGOCIO", "A operação viola uma regra de negócio", headers);
             default -> status.is5xxServerError()

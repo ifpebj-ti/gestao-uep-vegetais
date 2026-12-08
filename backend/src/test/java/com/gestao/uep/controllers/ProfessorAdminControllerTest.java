@@ -9,11 +9,13 @@ import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.ProfessorAdminService;
 import com.gestao.uep.services.ProfessorAdminService.ResultadoAlteracao;
 import org.junit.jupiter.api.Test;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Instant;
 import java.util.UUID;
@@ -45,6 +47,29 @@ class ProfessorAdminControllerTest {
                 .andExpect(header().string(RequestId.HEADER, requestId))
                 .andExpect(content().json("""
                         {"codigo":"DADOS_INVALIDOS","erro":"Revise os dados enviados","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+    }
+
+    @Test
+    void usaCodigoDeConflitoDeEstadoQuandoNaoHaConvitePendente() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        UUID id = UUID.randomUUID();
+        var service = mock(ProfessorAdminService.class);
+        when(service.reenviarConvite(null, id)).thenThrow(
+                new ResponseStatusException(HttpStatus.CONFLICT, "O professor não tem convite pendente"));
+        var mvc = MockMvcBuilders.standaloneSetup(new ProfessorAdminController(service))
+                .setControllerAdvice(new ApiExceptionHandler())
+                .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
+                .addFilters(new RequestIdFilter())
+                .build();
+
+        mvc.perform(post("/api/admin/professores/{id}/reenviar-convite", id)
+                        .header(RequestId.HEADER, requestId))
+                .andExpect(status().isConflict())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"codigo":"CONFLITO_ESTADO","erro":"O estado atual do recurso impede a operação","requestId":"%s"}
                         """.formatted(requestId), STRICT));
     }
 
