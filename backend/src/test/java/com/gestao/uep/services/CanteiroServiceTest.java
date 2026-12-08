@@ -6,6 +6,7 @@ import com.gestao.uep.domain.canteiro.CanteiroResponsavel;
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
 import com.gestao.uep.domain.canteiro.AlteracaoFichaCampo;
 import com.gestao.uep.domain.canteiro.FichaCampo;
+import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.gestao.uep.domain.canteiro.FichaCampoRepository;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampo;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampoRepository;
@@ -98,11 +99,11 @@ class CanteiroServiceTest {
         Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
         AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
                 null, null, null, "Conteudo alterado", null, null, null, null,
-                null, null, null, null, "aprovado", "2026-12-05", true,
+                null, null, null, null, StatusFichaCampo.APROVADO, "2026-12-05", true,
                 "2026-12-05", "Parecer forjado", null, null, null);
 
         assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
-                .isInstanceOf(AccessDeniedException.class)
+                .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("A data de entrega e os campos de avaliação são definidos pelo servidor");
 
         assertThat(persistida.getCultura()).isNull();
@@ -133,7 +134,7 @@ class CanteiroServiceTest {
         Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
         AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(
                 null, null, null, "Cultura corrigida", null, null, null, null,
-                null, null, null, null, "aprovado", null, null,
+                null, null, null, null, StatusFichaCampo.APROVADO, null, null,
                 null, null, null, null, null);
 
         service.atualizarFicha("canteiro-01", dados, aluno);
@@ -158,7 +159,7 @@ class CanteiroServiceTest {
         Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
         AtualizarFichaCampoDTO payload = new AtualizarFichaCampoDTO(
                 null, null, null, "Cultura corrigida", null, null, null, null,
-                null, null, null, null, "pendente", null, null,
+                null, null, null, null, StatusFichaCampo.PENDENTE, null, null,
                 null, null, null, null, null);
 
         assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", payload, aluno))
@@ -169,35 +170,23 @@ class CanteiroServiceTest {
     }
 
     @Test
-    void alunoNaoPodeEnviarAprovadoComEspacosOuStatusArbitrario() {
-        FichaCampo persistida = new FichaCampo(canteiro);
-        persistida.setCultura("Alface");
-        persistida.setStatusEntrega("entregue");
-        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
-        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+    void statusFichaAceitaVariacaoDeCaixaMasRejeitaValoresDesconhecidos() {
+        assertThat(StatusFichaCampo.from("APROVADO")).isEqualTo(StatusFichaCampo.APROVADO);
+        assertThatThrownBy(() -> StatusFichaCampo.from("forjado"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
 
-        for (String statusInvalido : List.of(" aprovado ", "APROVADO")) {
-            AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
-                    null, null, null, "Alteracao rejeitada", null, null, null, null,
-                    null, null, null, null, statusInvalido, null, null,
-                    null, null, null, null, null);
+    @Test
+    void rejeitaDataDePlantioInvalidaAntesDePersistir() {
+        when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
+        AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", "31/02/2026", null, null, null,
+                null, null, null, null, null, null, null, null, null, null, null, null);
 
-            assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
-                    .isInstanceOf(AccessDeniedException.class);
-        }
-        for (String statusInvalido : List.of("forjado", "   ")) {
-            AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
-                    null, null, null, "Alteracao rejeitada", null, null, null, null,
-                    null, null, null, null, statusInvalido, null, null,
-                    null, null, null, null, null);
-            assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
-                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
-        }
-
-        assertThat(persistida.getCultura()).isEqualTo("Alface");
-        assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", dados, professor()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("data de plantio");
         verify(fichaRepository, never()).save(any(FichaCampo.class));
-        verify(historicoRepository, never()).save(any(HistoricoFichaCampo.class));
     }
 
     @Test
@@ -214,7 +203,7 @@ class CanteiroServiceTest {
 
         AtualizarFichaCampoDTO entrega = new AtualizarFichaCampoDTO(
                 null, null, null, "Alface", null, null, null, null,
-                null, null, null, null, " ENTREGUE ", null, null,
+                null, null, null, null, StatusFichaCampo.from(" ENTREGUE "), null, null,
                 null, null, null, null, null);
         service.atualizarFicha("canteiro-01", entrega, aluno);
         assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
@@ -226,7 +215,7 @@ class CanteiroServiceTest {
         persistida.setParecer("Validado");
         AtualizarFichaCampoDTO semAlteracao = new AtualizarFichaCampoDTO(
                 null, null, null, "Alface", null, null, null, null,
-                null, null, null, null, "aprovado", null, null,
+                null, null, null, null, StatusFichaCampo.APROVADO, null, null,
                 null, null, null, null, null);
         service.atualizarFicha("canteiro-01", semAlteracao, aluno);
 
@@ -354,11 +343,11 @@ class CanteiroServiceTest {
     void professorNaoPodeAlterarStatusPeloEndpointDeProducao() {
         AtualizarFichaCampoDTO payload = new AtualizarFichaCampoDTO(
                 null, null, null, "Alface", null, null, null, null,
-                null, null, null, null, "aprovado", null, true,
+                null, null, null, null, StatusFichaCampo.APROVADO, null, true,
                 "2026-12-07", "Parecer forjado", null, null, null);
 
         assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", payload, professor()))
-                .isInstanceOf(AccessDeniedException.class)
+                .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Use o endpoint de aprovação para alterar o status ou o parecer da ficha");
 
         verify(fichaRepository, never()).save(any(FichaCampo.class));
@@ -371,7 +360,7 @@ class CanteiroServiceTest {
         when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         AtualizarFichaCampoDTO payload = new AtualizarFichaCampoDTO(
                 null, null, null, null, null, null, null, null,
-                null, null, null, null, "pendente", null, null,
+                null, null, null, null, StatusFichaCampo.PENDENTE, null, null,
                 null, null, null, null, null);
 
         assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", payload,
@@ -436,7 +425,7 @@ class CanteiroServiceTest {
         HistoricoFichaCampo eventoAntigo = evento(anterior, "Alface");
         HistoricoFichaCampo eventoRecente = evento(recente, "Batata");
         when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
-        when(historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
+        when(historicoRepository.findTop100ByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
                 .thenReturn(List.of(eventoRecente, eventoAntigo));
         Usuario leitora = professor();
 
@@ -453,7 +442,7 @@ class CanteiroServiceTest {
                     assertThat(alteracao.valorNovo()).isEqualTo("Batata");
                 });
         verify(authorizationService).exigirLeitura(canteiro, leitora);
-        verify(historicoRepository).findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01");
+        verify(historicoRepository).findTop100ByCanteiroIdOrderByDataHoraDesc("canteiro-01");
     }
 
     @Test

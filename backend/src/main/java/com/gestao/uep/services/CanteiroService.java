@@ -135,7 +135,7 @@ public class CanteiroService {
     public List<HistoricoFichaCampoDTO> buscarHistorico(String id, Usuario usuario) {
         Canteiro canteiro = buscar(id);
         authorizationService.exigirLeitura(canteiro, usuario);
-        return historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc(id).stream()
+        return historicoRepository.findTop100ByCanteiroIdOrderByDataHoraDesc(id).stream()
                 .map(HistoricoFichaCampoDTO::from)
                 .toList();
     }
@@ -148,7 +148,8 @@ public class CanteiroService {
         FichaCampo ficha = fichaRepository.findByCanteiroIdForUpdate(id).orElseGet(() -> new FichaCampo(canteiro));
         boolean aluno = usuario != null && usuario.getRole() == UsuarioRole.ALUNO;
         StatusFichaCampo statusAnterior = StatusFichaCampo.from(ficha.getStatusEntrega());
-        StatusFichaCampo statusInformado = parseStatus(dados.statusEntrega());
+        StatusFichaCampo statusInformado = dados.statusEntrega();
+        String dataPlantio = normalizarDataPlantio(dados.dataPlantio());
         if (aluno) {
             exigirCamposAprovacaoIntocados(dados, statusAnterior, statusInformado);
         } else {
@@ -161,10 +162,9 @@ public class CanteiroService {
         }
         ficha.setCanteiroCodigo(valorOuPadrao(dados.canteiroCodigo(), canteiro.getCodigo()));
         ficha.setCultura(dados.cultura());
-        ficha.setDataPlantio(dados.dataPlantio());
+        ficha.setDataPlantio(dataPlantio);
         ficha.setEspacamento(dados.espacamento());
         ficha.setPlantasPorCanteiro(dados.plantasPorCanteiro());
-        ficha.setPrevisaoColheita(dados.previsaoColheita());
         ficha.setAdubacao(dados.adubacao());
         ficha.setControlePragas(dados.controlePragas());
         ficha.setLimpaCapina(dados.limpaCapina());
@@ -275,8 +275,7 @@ public class CanteiroService {
     ) {
         if (dados.dataEntrega() != null || dados.vistoAssinado() != null
                 || dados.dataVisto() != null || dados.parecer() != null) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "A data de entrega e os campos de avaliação são definidos pelo servidor");
+            throw new IllegalArgumentException("A data de entrega e os campos de avaliação são definidos pelo servidor");
         }
         if (statusInformado == StatusFichaCampo.APROVADO
                 && statusAnterior != StatusFichaCampo.APROVADO) {
@@ -288,20 +287,28 @@ public class CanteiroService {
     private void exigirUsoEndpointAprovacao(AtualizarFichaCampoDTO dados) {
         if (dados.statusEntrega() != null || dados.dataEntrega() != null
                 || dados.vistoAssinado() != null || dados.dataVisto() != null || dados.parecer() != null) {
-            throw new org.springframework.security.access.AccessDeniedException(
-                    "Use o endpoint de aprovação para alterar o status ou o parecer da ficha");
+            throw new IllegalArgumentException("Use o endpoint de aprovação para alterar o status ou o parecer da ficha");
         }
     }
 
-    private StatusFichaCampo parseStatus(String status) {
+    private String normalizarDataPlantio(String valor) {
+        if (valor == null || valor.isBlank()) return null;
+        LocalDate data;
         try {
-            return StatusFichaCampo.from(status);
-        } catch (IllegalArgumentException exception) {
-            throw new org.springframework.web.server.ResponseStatusException(
-                    org.springframework.http.HttpStatus.CONFLICT, "Transição de status inválida");
+            data = LocalDate.parse(valor.trim());
+        } catch (java.time.format.DateTimeParseException isoErro) {
+            try {
+                data = LocalDate.parse(valor.trim(), java.time.format.DateTimeFormatter.ofPattern("d/M/uuuu")
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException formatoErro) {
+                throw new IllegalArgumentException("A data de plantio deve usar o formato AAAA-MM-DD ou D/M/AAAA");
+            }
         }
+        if (data.isBefore(LocalDate.of(1900, 1, 1)) || data.isAfter(LocalDate.now().plusDays(365))) {
+            throw new IllegalArgumentException("A data de plantio está fora do intervalo plausível");
+        }
+        return data.toString();
     }
-
     private void validarTransicaoAluno(StatusFichaCampo anterior, StatusFichaCampo proximo) {
         if (anterior == proximo) return;
         if (anterior == StatusFichaCampo.PENDENTE && proximo == StatusFichaCampo.ENTREGUE) return;

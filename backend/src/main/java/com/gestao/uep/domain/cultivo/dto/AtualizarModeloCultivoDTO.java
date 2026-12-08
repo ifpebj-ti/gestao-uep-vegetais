@@ -13,10 +13,10 @@ import jakarta.validation.constraints.Size;
 import java.math.BigDecimal;
 
 public record AtualizarModeloCultivoDTO(
-        @NotBlank String cultura,
-        String variedade,
+        @NotBlank @Size(max = 120) String cultura,
+        @Size(max = 120) String variedade,
         @Size(max = 80) String categoria,
-        @Min(1) @Max(730) Integer cicloDias,
+        @NotNull @Min(1) @Max(730) Integer cicloDias,
         @NotNull @DecimalMin("0.0001") BigDecimal espacamentoLinhasM,
         @NotNull @DecimalMin("0.0001") BigDecimal espacamentoPlantasM,
         @DecimalMin("0.0001") BigDecimal produtividadeKgPorPlanta,

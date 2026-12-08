@@ -8,4 +8,6 @@ import java.util.UUID;
 public interface HistoricoFichaCampoRepository extends JpaRepository<HistoricoFichaCampo, UUID> {
 
     List<HistoricoFichaCampo> findAllByCanteiroIdOrderByDataHoraDesc(String canteiroId);
+
+    List<HistoricoFichaCampo> findTop100ByCanteiroIdOrderByDataHoraDesc(String canteiroId);
 }

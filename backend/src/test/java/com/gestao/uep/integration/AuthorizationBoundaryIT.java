@@ -1,5 +1,7 @@
 package com.gestao.uep.integration;
 
+
+import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gestao.uep.domain.canteiro.Canteiro;
@@ -279,7 +281,7 @@ class AuthorizationBoundaryIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(fichaJson("Cultura original " + suffix, "entregue", false,
                                 null, null, "2030-01-01")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest());
 
         FichaCampo persistida = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(persistida.getDataEntrega()).isEqualTo("2026-12-01");
@@ -295,7 +297,9 @@ class AuthorizationBoundaryIT {
                             .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(fichaJson("Cultura indevida", statusInvalido, false, null, null, "2026-12-01")))
-                    .andExpect(status().isForbidden());
+                    .andExpect(statusInvalido.trim().equalsIgnoreCase("aprovado")
+                            ? status().isConflict()
+                            : status().isBadRequest());
         }
 
         FichaCampo aposRejeicoes = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
@@ -433,7 +437,7 @@ class AuthorizationBoundaryIT {
         try {
             return objectMapper.writeValueAsString(new AtualizarFichaCampoDTO(
                     "Grupo de teste", null, null, cultura, "2026-12-01", null, null, null,
-                    null, null, null, "Observação do teste", status, dataEntrega, visto,
+                    null, null, null, "Observação do teste", StatusFichaCampo.from(status), dataEntrega, visto,
                     dataVisto, parecer, null, null, null));
         } catch (Exception exception) {
             throw new AssertionError("Falha ao serializar payload do teste", exception);

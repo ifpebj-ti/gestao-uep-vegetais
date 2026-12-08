@@ -359,6 +359,8 @@ class AuthControllerTest {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
         assertThat(validator.validate(new LoginDTO("", ""))).isNotEmpty();
+        assertThat(validator.validate(new LoginDTO("ana@discente.ifpe.edu.br", "x".repeat(73))))
+                .isNotEmpty();
         assertThat(validator.validate(new RegistroDTO("", "email-invalido", "123")))
                 .isNotEmpty();
     }

@@ -104,7 +104,6 @@ export const canteiroService = {
       dataPlantio: ficha.dataPlantio,
       espacamento: ficha.espacamento,
       plantasPorCanteiro: ficha.plantasPorCanteiro,
-      previsaoColheita: ficha.previsaoColheita,
       adubacao: ficha.adubacao,
       controlePragas: ficha.controlePragas,
       limpaCapina: ficha.limpaCapina,
