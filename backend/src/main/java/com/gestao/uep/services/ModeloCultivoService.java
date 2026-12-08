@@ -107,7 +107,19 @@ public class ModeloCultivoService {
     }
 
     private String normalizar(String valor) {
-        return valor == null ? "" : valor.trim().toLowerCase(java.util.Locale.ROOT);
+        return valor == null ? "" : apararEspacosAscii(valor).toLowerCase(java.util.Locale.ROOT);
+    }
+
+    private String apararEspacosAscii(String valor) {
+        int inicio = 0;
+        int fim = valor.length();
+        while (inicio < fim && espacoAscii(valor.charAt(inicio))) inicio++;
+        while (fim > inicio && espacoAscii(valor.charAt(fim - 1))) fim--;
+        return valor.substring(inicio, fim);
+    }
+
+    private boolean espacoAscii(char caractere) {
+        return caractere == ' ' || caractere >= '\t' && caractere <= '\r';
     }
 
     private boolean mesmoDecimal(BigDecimal atual, BigDecimal informado) {
@@ -124,8 +136,8 @@ public class ModeloCultivoService {
     }
 
     private void preencher(ModeloCultivo modelo, AtualizarModeloCultivoDTO dados, Usuario usuario) {
-        modelo.setCultura(dados.cultura().trim());
-        modelo.setVariedade(dados.variedade() == null ? null : dados.variedade().trim());
+        modelo.setCultura(apararEspacosAscii(dados.cultura()));
+        modelo.setVariedade(dados.variedade() == null ? null : apararEspacosAscii(dados.variedade()));
         if (dados.categoria() != null) {
             if (dados.categoria().isBlank()) {
                 throw new IllegalArgumentException("A categoria da cultura e obrigatoria");
