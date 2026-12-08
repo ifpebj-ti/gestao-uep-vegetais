@@ -23,6 +23,7 @@ public class ConfirmacaoEmailPageController {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .header("Content-Security-Policy", CONTENT_SECURITY_POLICY)
+                .header("Referrer-Policy", "no-referrer")
                 .contentType(MediaType.TEXT_HTML)
                 .body(new ClassPathResource("confirmacao-email.html"));
     }

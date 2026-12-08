@@ -23,6 +23,7 @@ class ConfirmacaoEmailPageControllerTest {
                 .andExpect(header().string("Content-Security-Policy",
                         "default-src 'none'; script-src 'self'; connect-src 'self'; form-action 'none'; "
                                 + "base-uri 'none'; frame-ancestors 'none'"))
+                .andExpect(header().string("Referrer-Policy", "no-referrer"))
                 .andExpect(content().string(org.hamcrest.Matchers.containsString(
                         "<script src=\"/api/auth/confirmacao-script\" defer></script>")));
     }
