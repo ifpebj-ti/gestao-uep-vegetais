@@ -136,7 +136,9 @@ class AuditoriaServiceTest {
     @ValueSource(strings = {
             "SeNhA", "PASSWORD", "senhaHash", "access_token", "JWT", "ClientSecret", "segredo",
             "AUTHORIZATION", "body", "E-Mail", "name", "nomeCompleto", "IP", "CLIENTIPADDRESS",
-            "requestIp", "requestip", "REQUESTIP", "clientIpV4", "clientipv4", "CLIENTIPV4", "origem_ipv6_capturada",
+            "requestIp", "requestip", "REQUESTIP", "clientIpV4", "clientipv4", "CLIENTIPV4",
+            "origem_ipv6_capturada", "origem_IPv6_capturada", "ORIGEM_IPV6_CAPTURADA", "origem_iPv6_capturada",
+            "origemIPv6Capturada",
             "publicIp", "publicip", "PUBLICIP", "userIpAddress", "useripaddress", "USERIPADDRESS", "redeIpSecundaria"
     })
     void rejeitaChavesSensiveisAninhadasAntesDeGravar(String chaveSensivel) {
