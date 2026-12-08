@@ -17,7 +17,7 @@ CREATE INDEX idx_usuario_mfa_codigos_usuario ON usuario_mfa_codigos_recuperacao 
 CREATE TABLE usuario_mfa_desafios_login (
     id UUID PRIMARY KEY,
     usuario_id UUID NOT NULL REFERENCES usuarios (id) ON DELETE CASCADE,
-    desafio_hash CHAR(64) NOT NULL,
+    desafio_hash VARCHAR(64) NOT NULL,
     criado_em TIMESTAMPTZ NOT NULL DEFAULT CURRENT_TIMESTAMP,
     expira_em TIMESTAMPTZ NOT NULL,
     tentativas SMALLINT NOT NULL DEFAULT 0,
