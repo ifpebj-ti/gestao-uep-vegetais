@@ -297,7 +297,7 @@ class AuthorizationBoundaryIT {
                             .content(fichaJson("Cultura indevida", statusInvalido, null, null, null, null)))
                     .andExpect(statusInvalido.trim().equalsIgnoreCase("aprovado")
                             ? status().isForbidden()
-                            : status().isBadRequest());
+                            : status().isConflict());
         }
 
         FichaCampo aposRejeicoes = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
