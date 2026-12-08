@@ -62,6 +62,7 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
