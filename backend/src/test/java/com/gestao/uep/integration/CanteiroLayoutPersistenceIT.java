@@ -39,6 +39,7 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
@@ -810,7 +811,11 @@ class CanteiroLayoutPersistenceIT {
             }
         }
         assertThat(itemB).isNotNull();
-        assertThat(itemB.get("responsaveis")).isEmpty();
+        JsonNode canteiroListadoParaAlunoB = Objects.requireNonNull(
+                itemB,
+                "Canteiro criado deve constar na listagem retornada para o aluno B"
+        );
+        assertThat(canteiroListadoParaAlunoB.get("responsaveis")).isEmpty();
 
         MvcResult detalheB = mockMvc.perform(get("/api/canteiros/{id}", canteiroComAlunoA.getId()).with(bearer(alunoOlericulturaB)))
                 .andExpect(status().isOk())
