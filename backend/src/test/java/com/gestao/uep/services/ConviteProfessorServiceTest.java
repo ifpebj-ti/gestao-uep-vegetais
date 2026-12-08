@@ -14,6 +14,7 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.mail.MailSendException;
 import org.springframework.security.crypto.password.PasswordEncoder;
+import org.springframework.core.task.TaskExecutor;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
@@ -56,6 +57,9 @@ class ConviteProfessorServiceTest {
 
     @Mock
     private EventoAuditoria solicitacao;
+
+    @Mock
+    private TaskExecutor auditResultExecutor;
 
     private final Usuario administrador = new Usuario(
             UUID.randomUUID(), "Admin", "admin@example.org", "hash", null, UsuarioRole.ADMIN, true);
@@ -100,6 +104,10 @@ class ConviteProfessorServiceTest {
         }
         assertThat(envio.foiEnviado()).isTrue();
         verify(emailService).enviarConviteProfessor(eq(professor.getEmail()), any());
+        org.mockito.ArgumentCaptor<Runnable> tarefa = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        verify(auditResultExecutor).execute(tarefa.capture());
+        verify(auditoria, never()).registrarResultadoEnvio(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+        tarefa.getValue().run();
         verify(auditoria).registrarResultadoEnvio(solicitacao, "professor.convite.envio", true);
     }
 
@@ -119,7 +127,7 @@ class ConviteProfessorServiceTest {
 
         assertThat(envio.foiEnviado()).isFalse();
         verify(convites).save(any(ConviteProfessor.class));
-        verify(auditoria).registrarResultadoEnvio(solicitacao, "professor.convite.envio", false);
+        verify(auditResultExecutor).execute(any(Runnable.class));
     }
 
     @Test
@@ -140,7 +148,28 @@ class ConviteProfessorServiceTest {
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
         assertThat(envio.foiEnviado()).isTrue();
         verify(emailService).enviarConfirmacao("ana.nova@belojardim.ifpe.edu.br", "token-confirmacao");
-        verify(auditoria).registrarResultadoEnvio(solicitacao, "professor.confirmacao.envio", true);
+        verify(auditResultExecutor).execute(any(Runnable.class));
+    }
+
+    @Test
+    void registraResultadoDeEnvioEmTarefaSeparadaDoCommit() {
+        Usuario professor = professorInativo();
+        when(convites.findByUsuarioAndUsadoEmIsNullAndInvalidadoEmIsNull(professor)).thenReturn(List.of());
+        when(auditoria.registrar(administrador, "professor.convite.emitido", "professor", professor.getId().toString(),
+                Map.of("convitePendente", false), Map.of("convitePendente", true), "SOLICITADO")).thenReturn(solicitacao);
+        org.mockito.ArgumentCaptor<Runnable> tarefa = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        TransactionSynchronizationManager.initSynchronization();
+
+        ConviteProfessorService.EnvioEmail envio = service().enviarConvite(professor, administrador, false);
+        TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
+
+        assertThat(envio.foiEnviado()).isTrue();
+        verify(auditResultExecutor).execute(tarefa.capture());
+        verify(auditoria, never()).registrarResultadoEnvio(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
+
+        tarefa.getValue().run();
+
+        verify(auditoria).registrarResultadoEnvio(solicitacao, "professor.convite.envio", true);
     }
 
     @Test
@@ -199,7 +228,8 @@ class ConviteProfessorServiceTest {
 
     private ConviteProfessorService service() {
         return new ConviteProfessorService(
-                convites, usuarios, passwordEncoder, verificationTokenService, emailService, auditoria);
+                convites, usuarios, passwordEncoder, verificationTokenService, emailService,
+                auditoria, auditResultExecutor);
     }
 
     private static Usuario professorInativo() {

@@ -63,6 +63,7 @@ Como não há sistema de alertas identificado no repositório, a primeira entreg
 - A tabela e os eventos podem conter identificadores de pessoas; limitar acesso e retenção é parte do controle de privacidade.
 - A trilha é append-only na API, mas não inviolável contra uma credencial de banco com permissão de alteração. A proteção operacional de privilégios deve constar no runbook.
 - O envio de e-mail é externo à transação do banco; auditar estado persistido e resultado do envio sem afirmar atomicidade entre os dois sistemas.
+- Gravar o resultado SMTP em executor separado após o commit. Isso evita pedir uma segunda conexão transacional enquanto a thread HTTP ainda retém a conexão original. Se a fila rejeitar a tarefa ou o registro falhar, manter o evento de solicitação e emitir log correlacionado; a operação de e-mail já concluída não deve ser repetida automaticamente.
 - A issue não informa o prazo de retenção nem o destino dos alertas. Estes pontos permanecem decisões do responsável pelo tratamento e da operação.
 
 ## Validação prevista
