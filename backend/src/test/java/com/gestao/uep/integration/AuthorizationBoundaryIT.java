@@ -434,6 +434,20 @@ class AuthorizationBoundaryIT {
         assertThat(perfil.path("id").asText()).isEqualTo(professorOlericultura.getId().toString());
         assertThat(perfil.path("role").asText()).isEqualTo(UsuarioRole.PROFESSOR.name());
         assertThat(perfil.path("uep").asText()).isEqualTo("olericultura");
+
+        MvcResult canteiros = mockMvc.perform(get("/api/canteiros")
+                        .param("uep", "fruticultura")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenComClaimsAdulteradas))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode lista = objectMapper.readTree(canteiros.getResponse().getContentAsString());
+        List<String> ids = new ArrayList<>();
+        lista.forEach(canteiro -> ids.add(canteiro.path("id").asText()));
+        assertThat(ids).contains(canteiroOlericultura.getId()).doesNotContain(canteiroFruticultura.getId());
+
+        mockMvc.perform(get("/api/admin/professores")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenComClaimsAdulteradas))
+                .andExpect(status().isForbidden());
     }
 
     private Usuario salvarUsuario(String nome, UsuarioRole role, String uep) {
