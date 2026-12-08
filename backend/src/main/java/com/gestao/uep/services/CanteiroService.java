@@ -407,7 +407,7 @@ public class CanteiroService {
         String anterioresTexto = atuais.stream().map(v -> v.getUsuario().getId().toString())
                 .collect(Collectors.joining(","));
         String novosTexto = alunos.stream().map(u -> u.getId().toString()).collect(Collectors.joining(","));
-        boolean alterouVinculos = !atuais.stream().map(v -> v.getUsuario().getId()).toList().equals(idsOrdenados);
+        boolean alterouVinculos = !atuais.stream().map(v -> v.getUsuario().getId()).toList().equals(alunoIds);
         responsavelRepository.deleteByCanteiroId(id);
         // Garante que os vínculos antigos sejam removidos antes de inserir
         // novamente os responsáveis, respeitando a restrição única do banco.

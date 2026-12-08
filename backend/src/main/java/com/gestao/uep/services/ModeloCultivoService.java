@@ -57,6 +57,7 @@ public class ModeloCultivoService {
         if (dados.versao() != null) {
             throw new IllegalArgumentException("Não informe uma versão ao criar um modelo de cultivo");
         }
+        repository.bloquearCriacaoPorIdentidade(uep, dados.cultura(), dados.variedade());
         ModeloCultivo existente = repository.findByIdentidade(uep, dados.cultura(), dados.variedade()).orElse(null);
         if (existente != null) {
             if (mesmosDadosDeCriacao(existente, dados, uep)) return ModeloCultivoDTO.from(existente);

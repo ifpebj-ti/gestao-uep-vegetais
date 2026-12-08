@@ -26,4 +26,19 @@ public interface ModeloCultivoRepository extends JpaRepository<ModeloCultivo, UU
             @Param("cultura") String cultura,
             @Param("variedade") String variedade
     );
+
+    @Query(value = """
+            WITH lock AS MATERIALIZED (
+                SELECT pg_advisory_xact_lock(hashtext(
+                    :uep || chr(31) || lower(btrim(:cultura)) || chr(31)
+                    || lower(coalesce(btrim(:variedade), ''))
+                ))
+            )
+            SELECT 1 FROM lock
+            """, nativeQuery = true)
+    Integer bloquearCriacaoPorIdentidade(
+            @Param("uep") String uep,
+            @Param("cultura") String cultura,
+            @Param("variedade") String variedade
+    );
 }

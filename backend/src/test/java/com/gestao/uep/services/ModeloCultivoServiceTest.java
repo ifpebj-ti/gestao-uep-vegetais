@@ -20,6 +20,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -58,6 +59,7 @@ class ModeloCultivoServiceTest {
     @Test
     void criaModeloValido() {
         Usuario professor = professor();
+        when(authorizationService.uepParaCriacao(professor, null)).thenReturn("olericultura");
         when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
         var resultado = service().criar(dadosCriacao("Alface", "Folhosa", 45), professor);
@@ -67,6 +69,9 @@ class ModeloCultivoServiceTest {
         assertThat(resultado.cicloDias()).isEqualTo(45);
         assertThat(resultado.ativo()).isTrue();
         verify(authorizationService).uepParaCriacao(professor, null);
+        var ordem = inOrder(repository);
+        ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
+        ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
     }
 
     @Test
@@ -110,6 +115,9 @@ class ModeloCultivoServiceTest {
         var resultado = service().criar(dadosCriacao("Alface", "Folhosa", 45), professor);
 
         assertThat(resultado.id()).isEqualTo(existente.getId());
+        var ordem = inOrder(repository);
+        ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
+        ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
         verify(repository, never()).save(any(ModeloCultivo.class));
     }
 
