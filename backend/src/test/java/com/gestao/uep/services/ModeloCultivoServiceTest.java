@@ -83,7 +83,7 @@ class ModeloCultivoServiceTest {
         ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
         ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
         verify(auditoria).registrar(professor, "modelo_cultivo.criado", "modelo_cultivo", resultado.id().toString(),
-                null, estadoEsperado("Alface", "Folhosa", 45, new BigDecimal("0.2")), "SUCESSO");
+                null, estadoEsperado("Alface", "Folhosa", 45, new BigDecimal("0.2000")), "SUCESSO");
     }
 
     @Test
@@ -118,7 +118,7 @@ class ModeloCultivoServiceTest {
         verify(authorizationService).exigirModelo(modelo, professor);
         verify(auditoria).registrar(professor, "modelo_cultivo.atualizado", "modelo_cultivo", id.toString(),
                 estadoEsperado("Alface", "Folhosa", 30, null),
-                estadoEsperado("Cenoura", "Raiz", 90, new BigDecimal("0.2")), "SUCESSO");
+                estadoEsperado("Cenoura", "Raiz", 90, new BigDecimal("0.2000")), "SUCESSO");
     }
 
     @Test
@@ -134,6 +134,28 @@ class ModeloCultivoServiceTest {
 
         verify(repository).save(modelo);
         verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void atualizacaoAuditaEspacamentoNaEscalaPersistida() {
+        UUID id = UUID.randomUUID();
+        Usuario professor = professor();
+        ModeloCultivo modelo = modelo();
+        modelo.setProdutividadeKgPorPlanta(new BigDecimal("0.2000"));
+        when(repository.findById(id)).thenReturn(Optional.of(modelo));
+        when(repository.save(modelo)).thenReturn(modelo);
+
+        var abaixoDoLimite = service().atualizar(id, dadosComEspacamentoLinhas("0.300049"), professor);
+        assertThat(abaixoDoLimite.espacamentoLinhasM()).isEqualTo(new BigDecimal("0.300049"));
+        verifyNoInteractions(auditoria);
+
+        var noLimite = service().atualizar(id, dadosComEspacamentoLinhas("0.30005"), professor);
+        assertThat(noLimite.espacamentoLinhasM()).isEqualTo(new BigDecimal("0.30005"));
+        Map<String, Object> antes = estadoEsperado("Alface", "Folhosa", 30, new BigDecimal("0.2000"));
+        Map<String, Object> depois = new LinkedHashMap<>(antes);
+        depois.put("espacamentoLinhasM", new BigDecimal("0.3001"));
+        verify(auditoria).registrar(professor, "modelo_cultivo.atualizado", "modelo_cultivo", id.toString(),
+                antes, depois, "SUCESSO");
     }
 
     @Test
@@ -278,9 +300,9 @@ class ModeloCultivoServiceTest {
     private Map<String, Object> estadoEsperado(String cultura, String categoria, int ciclo, BigDecimal produtividade) {
         Map<String, Object> estado = new LinkedHashMap<>(Map.of(
                 "cultura", cultura, "variedade", "Lisa", "categoria", categoria, "uep", "olericultura",
-                "cicloDias", ciclo, "espacamentoLinhasM", new BigDecimal("0.3"),
-                "espacamentoPlantasM", new BigDecimal("0.3"), "pesoMedioKgPorPlanta", new BigDecimal("0.2"),
-                "unidadeProducao", UnidadeProducao.KG, "fatorAproveitamento", BigDecimal.ONE
+                "cicloDias", ciclo, "espacamentoLinhasM", new BigDecimal("0.3000"),
+                "espacamentoPlantasM", new BigDecimal("0.3000"), "pesoMedioKgPorPlanta", new BigDecimal("0.2000"),
+                "unidadeProducao", UnidadeProducao.KG, "fatorAproveitamento", new BigDecimal("1.0000")
         ));
         estado.put("ativo", true);
         estado.put("produtividadeKgPorPlanta", produtividade);
@@ -315,6 +337,13 @@ class ModeloCultivoServiceTest {
                 new BigDecimal("0.30"), new BigDecimal("0.30"),
                 new BigDecimal("0.20"), null, new BigDecimal("0.20"),
                 UnidadeProducao.KG, BigDecimal.ONE, true, uep, 0L
+        );
+    }
+
+    private AtualizarModeloCultivoDTO dadosComEspacamentoLinhas(String espacamento) {
+        return new AtualizarModeloCultivoDTO(
+                "Alface", "Lisa", "Folhosa", 30, new BigDecimal(espacamento), new BigDecimal("0.30"),
+                new BigDecimal("0.20"), null, new BigDecimal("0.20"), UnidadeProducao.KG, BigDecimal.ONE, true, null, 0L
         );
     }
 

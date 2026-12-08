@@ -31,6 +31,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.LinkedHashMap;
@@ -44,6 +45,7 @@ import java.util.stream.Collectors;
 public class FruticulturaService {
 
     private static final BigDecimal MAX_DECIMAL_10_3 = new BigDecimal("9999999.999");
+    private static final int ESCALA_DECIMAL_QUADRA = 3;
 
     private final QuadraPomarRepository quadraRepository;
     private final PlantaPomarRepository plantaRepository;
@@ -472,13 +474,17 @@ public class FruticulturaService {
         estado.put("origemYPx", quadra.getOrigemYPx());
         estado.put("colunas", quadra.getColunas());
         estado.put("linhas", quadra.getLinhas());
-        estado.put("passoXPx", quadra.getPassoXPx().stripTrailingZeros());
-        estado.put("passoYPx", quadra.getPassoYPx().stripTrailingZeros());
-        estado.put("larguraPx", quadra.getLarguraPx().stripTrailingZeros());
-        estado.put("alturaPx", quadra.getAlturaPx().stripTrailingZeros());
-        estado.put("rotacaoGraus", quadra.getRotacaoGraus().stripTrailingZeros());
+        estado.put("passoXPx", decimalQuadraParaAuditoria(quadra.getPassoXPx()));
+        estado.put("passoYPx", decimalQuadraParaAuditoria(quadra.getPassoYPx()));
+        estado.put("larguraPx", decimalQuadraParaAuditoria(quadra.getLarguraPx()));
+        estado.put("alturaPx", decimalQuadraParaAuditoria(quadra.getAlturaPx()));
+        estado.put("rotacaoGraus", decimalQuadraParaAuditoria(quadra.getRotacaoGraus()));
         estado.put("ativo", quadra.isAtivo());
         return estado;
+    }
+
+    private BigDecimal decimalQuadraParaAuditoria(BigDecimal valor) {
+        return valor.setScale(ESCALA_DECIMAL_QUADRA, RoundingMode.HALF_UP);
     }
 
     private List<UUID> idsResponsaveis(List<QuadraPomarResponsavel> responsaveis) {
