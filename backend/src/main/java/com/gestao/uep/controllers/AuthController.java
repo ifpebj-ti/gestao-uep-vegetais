@@ -166,6 +166,9 @@ public class AuthController {
 
     @PostMapping("/registrar")
     public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados) {
+        if (dados.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("A senha deve ter no máximo 72 bytes em UTF-8");
+        }
         String email = emailInstitucionalService.normalizar(dados.email());
         var papel = emailInstitucionalService.identificarPapel(email);
 

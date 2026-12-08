@@ -177,6 +177,21 @@ class CanteiroServiceTest {
     }
 
     @Test
+    void alunoNaoPodeAprovarFichaPeloEndpointDeEdicao() {
+        FichaCampo ficha = new FichaCampo(canteiro);
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(ficha));
+        AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, StatusFichaCampo.APROVADO, null, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", dados,
+                new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("endpoint de aprovação");
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
     void rejeitaDataDePlantioInvalidaAntesDePersistir() {
         when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
         AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(

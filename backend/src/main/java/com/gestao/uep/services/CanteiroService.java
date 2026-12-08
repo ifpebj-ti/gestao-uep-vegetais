@@ -279,7 +279,8 @@ public class CanteiroService {
         }
         if (statusInformado == StatusFichaCampo.APROVADO
                 && statusAnterior != StatusFichaCampo.APROVADO) {
-            throw new org.springframework.security.access.AccessDeniedException(
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
                     "Somente o endpoint de aprovação pode aprovar uma ficha");
         }
     }

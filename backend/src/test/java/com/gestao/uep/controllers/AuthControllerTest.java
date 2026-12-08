@@ -366,6 +366,18 @@ class AuthControllerTest {
     }
 
     @Test
+    void cadastroRejeitaSenhaAcimaDoLimiteDeBytesDoBcrypt() {
+        String senhaComCaracteresMultibyte = "😀".repeat(19);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.registrar(
+                        new RegistroDTO("Ana", "ana@discente.ifpe.edu.br", senhaComCaracteresMultibyte)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("72 bytes");
+        org.mockito.Mockito.verifyNoInteractions(usuarioRepository, emailInstitucionalService,
+                verificationTokenService, emailService);
+    }
+
+    @Test
     void deveRetornarPerfilAutoritativoDoUsuarioAutenticadoEmMe() {
         Usuario usuario = usuarioComum();
         usuario.alterarUep("olericultura");
