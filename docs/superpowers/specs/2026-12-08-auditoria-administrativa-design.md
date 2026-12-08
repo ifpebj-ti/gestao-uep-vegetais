@@ -54,6 +54,10 @@ A aplicação não deve escolher um prazo legal por conta própria. A LGPD deter
 
 Documentar consultas internas por período, ator, ação, recurso e `requestId`; controle de acesso ao banco/logs; decisão de expurgo; resposta a incidente; e alertas recomendados para rajadas de desativação, mudança de UEP e remoção de vínculos. O repositório não configura atualmente um SIEM; a entrega define critérios e consultas para integração posterior.
 
+Para autor de eventos, fluxos autenticados usam o UUID e papel do principal validado. No autorregistro ainda não autenticado, o ator é `ANONYMOUS` sem UUID e a conta criada é o recurso; na confirmação de convite/e-mail, o ator é a conta após validação do token. Eventos iniciados por tarefa interna usam `SYSTEM` sem UUID de pessoa.
+
+Como não há sistema de alertas identificado no repositório, a primeira entrega documenta regras e consultas, sem integração externa.
+
 ## Restrições e riscos
 
 - A tabela e os eventos podem conter identificadores de pessoas; limitar acesso e retenção é parte do controle de privacidade.
@@ -72,9 +76,7 @@ Documentar consultas internas por período, ator, ação, recurso e `requestId`;
 
 ## Perguntas pendentes para a aprovação
 
-1. Qual prazo e destino final devem ser usados para expurgo dos eventos? Não existe um prazo geral da LGPD que possa ser inferido sem a finalidade e a política do controlador.
-2. Existe um sistema de alertas de destino no ambiente? Se não, a primeira entrega documentará critérios e consultas sem enviar alertas externos.
-3. A cobertura de vínculos inclui também associação de alunos a turmas feita no fluxo de entrada, além de equipes de canteiro e quadras de pomar? A proposta inclui as três.
+1. Qual prazo de retenção e destinação final dos eventos foram aprovados pelo controlador/encarregado? A proposta exige um período configurado e mantém o expurgo automático desabilitado até essa configuração estar presente, em vez de presumir um prazo legal.
 
 ## Referências
 
