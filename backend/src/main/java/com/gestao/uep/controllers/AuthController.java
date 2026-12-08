@@ -252,11 +252,8 @@ public class AuthController {
         try {
             String token = verificationTokenService.reenviar(usuario, ator);
             emailService.enviarConfirmacao(email, token);
-        } catch (IllegalStateException exception) {
+        } catch (IllegalStateException | MailException exception) {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
-        } catch (MailException exception) {
-            return ResponseEntity.status(HttpStatus.SERVICE_UNAVAILABLE)
-                    .body(Map.of("erro", "Nao foi possivel enviar o e-mail de confirmacao"));
         }
 
         return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));

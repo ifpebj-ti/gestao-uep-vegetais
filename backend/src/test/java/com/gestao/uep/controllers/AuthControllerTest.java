@@ -27,6 +27,8 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
+import org.springframework.http.ResponseEntity;
+import org.springframework.mail.MailSendException;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
@@ -43,6 +45,7 @@ import java.util.Optional;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
@@ -384,10 +387,27 @@ class AuthControllerTest {
                 new ReenvioConfirmacaoDTO(pendente.getEmail()), ator
         );
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        assertThat(response.getBody()).isEqualTo(Map.of(
-                "message", "Se a conta puder receber confirmacao, um novo e-mail sera enviado."));
+        assertRespostaGenericaDeReenvio(response);
         verify(emailService).enviarConfirmacao(pendente.getEmail(), "novo-token");
+    }
+
+    @Test
+    void deveResponderDaMesmaFormaQuandoEnvioDaConfirmacaoFalhar() {
+        Usuario pendente = new Usuario(
+                "Maria", "maria@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO, false);
+        String email = pendente.getEmail();
+        when(emailInstitucionalService.normalizar(email)).thenReturn(email);
+        when(emailInstitucionalService.identificarPapel(email)).thenReturn(Optional.of(UsuarioRole.ALUNO));
+        when(usuarioRepository.findByEmail(email)).thenReturn(pendente);
+        when(verificationTokenService.reenviar(pendente, null)).thenReturn("novo-token");
+        doThrow(new MailSendException("SMTP indisponível")).when(emailService).enviarConfirmacao(email, "novo-token");
+
+        var response = controller.reenviarConfirmacao(new ReenvioConfirmacaoDTO(email), null);
+
+        assertRespostaGenericaDeReenvio(response);
+        var ordem = org.mockito.Mockito.inOrder(verificationTokenService, emailService);
+        ordem.verify(verificationTokenService).reenviar(pendente, null);
+        ordem.verify(emailService).enviarConfirmacao(email, "novo-token");
     }
 
     @Test
@@ -403,9 +423,7 @@ class AuthControllerTest {
                 new ReenvioConfirmacaoDTO("desconhecido@discente.ifpe.edu.br"), null
         );
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        assertThat(response.getBody()).isEqualTo(Map.of(
-                "message", "Se a conta puder receber confirmacao, um novo e-mail sera enviado."));
+        assertRespostaGenericaDeReenvio(response);
         verifyNoInteractions(emailService, verificationTokenService, auditoria);
     }
 
@@ -419,9 +437,7 @@ class AuthControllerTest {
 
         var response = controller.reenviarConfirmacao(new ReenvioConfirmacaoDTO(usuario.getEmail()), null);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
-        assertThat(response.getBody()).isEqualTo(Map.of(
-                "message", "Se a conta puder receber confirmacao, um novo e-mail sera enviado."));
+        assertRespostaGenericaDeReenvio(response);
         verifyNoInteractions(emailService, verificationTokenService, auditoria);
     }
 
@@ -503,6 +519,11 @@ class AuthControllerTest {
             ReflectionTestUtils.setField(usuario, "id", UUID.randomUUID());
             return usuario;
         });
+    }
+
+    private static void assertRespostaGenericaDeReenvio(ResponseEntity<?> response) {
+        assertThat(response).isEqualTo(ResponseEntity.accepted().body(Map.of(
+                "message", "Se a conta puder receber confirmacao, um novo e-mail sera enviado.")));
     }
 
     private void mockIdentidadeGoogle(Usuario usuario) {
