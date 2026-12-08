@@ -32,7 +32,7 @@ Atender à issue #245 removendo tokens novos das URLs de rede, evitando consumo 
 | 400 | `DADOS_INVALIDOS` | Validação e corpo JSON malformado |
 | 404 | `RECURSO_NAO_ENCONTRADO` | Recurso/rota inexistente |
 | 405 | `METODO_NAO_SUPORTADO` | Método HTTP incompatível com a rota |
-| 409 | Código de conflito existente ou `CONFLITO_INTEGRIDADE` | Concorrência, duplicidade e integridade persistida |
+| 409 | Código de conflito existente, `CONFLITO_ESTADO` ou `CONFLITO_INTEGRIDADE` | Concorrência, duplicidade, transições de estado e integridade persistida |
 | 415 | `TIPO_MIDIA_NAO_SUPORTADO` | `Content-Type` não aceito |
 | 422 | `REGRA_NEGOCIO` | Regra de negócio já exposta como 422 |
 | 401 | `AUTENTICACAO_NECESSARIA` ou `CREDENCIAIS_INVALIDAS` | Bearer ausente/inválido ou login inválido |

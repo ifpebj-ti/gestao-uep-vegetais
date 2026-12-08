@@ -43,7 +43,7 @@
 
 - [x] **Step 1: Add failing contract tests**
 
-In `ApiExceptionHandlerTest`, set `MDC.put(RequestId.MDC_KEY, "req-245")`, call the handler methods for validation, missing resource, unsupported method/media, `ResponseStatusException`, and non-unique `DataIntegrityViolationException`, and assert the exact HTTP status, `codigo`, `requestId`, and a static `erro` that excludes exception details. Assert a 409 `ResponseStatusException` maps to `CONFLITO_ESTADO`, while non-unique `DataIntegrityViolationException` maps to `CONFLITO_INTEGRIDADE`. Clear MDC in `@AfterEach`. In `AuthExceptionHandlerTest`, assert disabled accounts and bad credentials produce identical 401 responses with the common envelope. In the existing Fruticultura controller test, cover unique violation and non-unique violation separately and assert both return 409 JSON without leaking SQL text. In Professor admin tests, assert its endpoint now uses the common envelope and a service state conflict returns `CONFLITO_ESTADO`. Exercise a real MVC request to `GET /api/auth/confirmar-email` without `token`; it must return the complete `DADOS_INVALIDOS` JSON envelope and the same request ID in its body/header.
+In `ApiExceptionHandlerTest`, set `MDC.put(RequestId.MDC_KEY, "req-245")`, call the handler methods for validation, missing required parameter, missing resource, unsupported method/media, `ResponseStatusException`, and non-unique `DataIntegrityViolationException`, and assert the exact HTTP status, `codigo`, `requestId`, and a static `erro` that excludes exception details. Assert a 409 `ResponseStatusException` maps to `CONFLITO_ESTADO`, while non-unique `DataIntegrityViolationException` maps to `CONFLITO_INTEGRIDADE`. Clear MDC in `@AfterEach`. In `AuthExceptionHandlerTest`, assert disabled accounts and bad credentials produce identical 401 responses with the common envelope. In the existing Fruticultura controller test, cover unique violation and non-unique violation separately and assert both return 409 JSON without leaking SQL text. In Professor admin tests, assert its endpoint now uses the common envelope and a service state conflict returns `CONFLITO_ESTADO`.
 
 Run: `mvn --batch-mode -Dtest=ApiExceptionHandlerTest,AuthExceptionHandlerTest,FruticulturaControllerTest,ProfessorAdminControllerTest test`
 
@@ -175,11 +175,11 @@ Commit: `feat(auth): serve safe email confirmation page from backend`
 - Modify: `docs/security-hardening.md`
 - Verify: `frontend/` remains unchanged.
 
-- [ ] **Step 1: Document the new route and compatibility rules**
+- [x] **Step 1: Document the new route and compatibility rules**
 
 Document the fragment-based email link, backend HTML route, click-to-confirm POST JSON body, existing CSRF requirements, one-hour lifetime for new confirmation tokens, 24-hour professor invitations, legacy-token GET compatibility until its persisted expiry, stable error codes, and correlation by the `X-Request-ID` header/body.
 
-- [ ] **Step 2: Run scoped, full, and repository checks**
+- [x] **Step 2: Run scoped, full, and repository checks**
 
 Run: `mvn --batch-mode -Dtest=ApiExceptionHandlerTest,EmailVerificationTokenServiceTest,ConviteProfessorServiceTest,AuthControllerTest,ConfirmacaoEmailPageControllerTest,EmailServiceTest,SecurityConfigurationsWebTest test`
 
@@ -191,7 +191,14 @@ Run: `git diff --exit-code -- frontend/`
 
 Expected: all selected and full backend tests pass, whitespace check succeeds, and the final command exits 0 with no frontend diff.
 
-- [ ] **Step 3: Commit documentation and final verification notes**
+- [x] **Step 3: Commit documentation and final verification notes**
 
 Commit: `docs(auth): document secure confirmation and API errors`
+
+### Final verification
+
+- Selected backend tests: 73 passed, 0 failed.
+- Full backend suite: 319 passed, 0 failed.
+- `git diff --check`: passed.
+- `git diff --exit-code -- frontend/`: passed with no frontend changes.
 
