@@ -84,7 +84,133 @@ export interface AlunoResumo {
   email: string;
 }
 
+export type TipoCanteiroApi =
+  | 'HORTALICA'
+  | 'MEDICINAL'
+  | 'COMPOSTEIRA'
+  | 'AGUA'
+  | 'MINHOCARIO'
+  | 'RECEPCAO';
+
+export type TipoFormatoTerrenoApi = 'REAL_UEP' | 'RETANGULAR' | 'PERSONALIZADO';
+
+export interface PosicaoCanteiroApi {
+  x: number;
+  z: number;
+  largura: number;
+  comprimento: number;
+  rotacao?: number | null;
+}
+
+export interface CanteiroResumoApi {
+  id: string;
+  codigo: string;
+  nome: string;
+  tipo: TipoCanteiroApi;
+  setor: string | null;
+  posicao: PosicaoCanteiroApi;
+  areaM2: number;
+  ativo: boolean;
+  versao: number;
+  atualizadoEm: string | null;
+  cultura: string | null;
+  categoria: string | null;
+  turma: string | null;
+  dataPlantio: string | null;
+  cicloDias: number | null;
+  diasPlantio: number | null;
+  progressoCiclo: number | null;
+  statusCiclo: string | null;
+  responsaveis: AlunoResumo[];
+}
+
+export interface CanteiroDetalheApi {
+  id: string;
+  codigo: string;
+  nome: string;
+  tipo: TipoCanteiroApi;
+  setor: string | null;
+  posicao: PosicaoCanteiroApi;
+  areaM2: number;
+  ativo: boolean;
+  versao: number;
+  atualizadoEm: string | null;
+  responsaveis: AlunoResumo[];
+  ficha: FichaCampoApi | null;
+  podeEditar: boolean;
+}
+
+export interface CriarCanteiroApi {
+  codigo: string;
+  nome: string;
+  tipo: TipoCanteiroApi;
+  setor?: string | null;
+  posicao: PosicaoCanteiroApi;
+}
+
+export interface AtualizarCanteiroApi extends CriarCanteiroApi {
+  versao: number;
+}
+
+export interface TerrenoUepApi {
+  uep: string;
+  nomeArea: string;
+  largura: number;
+  comprimento: number;
+  origemX: number;
+  origemZ: number;
+  espacamentoGrade: number;
+  tipoFormato: TipoFormatoTerrenoApi;
+  areaTotalM2: number;
+  versao: number;
+  atualizadoEm: string | null;
+}
+
+export interface AtualizarTerrenoUepApi {
+  nomeArea: string;
+  largura: number;
+  comprimento: number;
+  espacamentoGrade?: number;
+  tipoFormato?: TipoFormatoTerrenoApi;
+  versao: number;
+}
+
 export const canteiroService = {
+  listarCanteiros(): Promise<CanteiroResumoApi[]> {
+    return apiClient.get<CanteiroResumoApi[]>('/canteiros');
+  },
+
+  buscarCanteiro(canteiroId: string): Promise<CanteiroDetalheApi> {
+    return apiClient.get<CanteiroDetalheApi>(`/canteiros/${encodeURIComponent(canteiroId)}`);
+  },
+
+  criarCanteiro(dados: CriarCanteiroApi): Promise<CanteiroResumoApi> {
+    return apiClient.post<CanteiroResumoApi>('/canteiros', dados);
+  },
+
+  atualizarCanteiro(canteiroId: string, dados: AtualizarCanteiroApi): Promise<CanteiroResumoApi> {
+    return apiClient.put<CanteiroResumoApi>(
+      `/canteiros/${encodeURIComponent(canteiroId)}`,
+      dados,
+    );
+  },
+
+  desativarCanteiro(canteiroId: string, versao: number): Promise<void> {
+    return apiClient
+      .delete<void>(
+        `/canteiros/${encodeURIComponent(canteiroId)}?versao=${encodeURIComponent(String(versao))}`,
+      )
+      .then(() => undefined);
+  },
+
+  getTerrenoOlericultura(): Promise<TerrenoUepApi> {
+    return apiClient.get<TerrenoUepApi>('/olericultura/terreno');
+  },
+
+  atualizarTerrenoOlericultura(dados: AtualizarTerrenoUepApi): Promise<TerrenoUepApi> {
+    return apiClient.put<TerrenoUepApi>('/olericultura/terreno', dados);
+  },
+
   getHistorico(canteiroId: string): Promise<HistoricoFichaCampoApi[]> {
     return apiClient.get<HistoricoFichaCampoApi[]>(`/canteiros/${canteiroId}/historico`);
   },

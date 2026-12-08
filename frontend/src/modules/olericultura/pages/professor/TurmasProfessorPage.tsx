@@ -97,7 +97,7 @@ export const TurmasProfessorPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f1e7] text-slate-800 font-sans">
+    <div className="min-h-screen bg-[#f5f8f3] text-slate-800 font-sans">
       {/* Topo / Header de Navegação */}
       <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-emerald-950/10 bg-white/90 px-4 backdrop-blur-md sm:px-6 shadow-xs">
         <div className="flex items-center gap-3">

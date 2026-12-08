@@ -8,7 +8,7 @@ interface AuthLayoutProps {
 
 export const AuthLayout: React.FC<AuthLayoutProps> = ({ children }) => {
     return (
-        <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f4f1e7] px-4 py-10 sm:px-6">
+        <main className="relative flex min-h-screen items-center justify-center overflow-hidden bg-[#f5f8f3] px-4 py-10 sm:px-6">
             <div aria-hidden="true" className="pointer-events-none absolute -left-32 -top-32 h-96 w-96 rounded-full bg-[#dce8c8] opacity-70 blur-3xl" />
             <div aria-hidden="true" className="pointer-events-none absolute -bottom-40 -right-28 h-[28rem] w-[28rem] rounded-full bg-[#ead9b8] opacity-60 blur-3xl" />
 

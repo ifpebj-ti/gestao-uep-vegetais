@@ -1,6 +1,11 @@
 package com.gestao.uep.services;
 
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
+import com.gestao.uep.domain.canteiro.TerrenoUep;
+import com.gestao.uep.domain.canteiro.TerrenoUepRepository;
+import com.gestao.uep.domain.canteiro.TipoFormatoTerreno;
+import com.gestao.uep.domain.canteiro.dto.AtualizarTerrenoUepDTO;
+import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
 import com.gestao.uep.domain.fruticultura.CategoriaEquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomarRepository;
@@ -60,6 +65,7 @@ class FruticulturaServiceTest {
     @Mock private QuadraPomarResponsavelRepository responsavelRepository;
     @Mock private CanteiroResponsavelRepository canteiroResponsavelRepository;
     @Mock private UsuarioRepository usuarioRepository;
+    @Mock private TerrenoUepRepository terrenoRepository;
 
     private FruticulturaService service;
     private Usuario professor;
@@ -75,7 +81,7 @@ class FruticulturaServiceTest {
                 responsavelRepository, vinculoService);
         service = new FruticulturaService(
                 quadraRepository, plantaRepository, manejoRepository, equipamentoRepository,
-                responsavelRepository, usuarioRepository, authorization
+                responsavelRepository, usuarioRepository, authorization, terrenoRepository
         );
         professor = new Usuario(
                 UUID.fromString("00000000-0000-0000-0000-000000000710"),
@@ -397,6 +403,84 @@ class FruticulturaServiceTest {
 
         service.removerEquipamento(equipId, professor);
         assertThat(equipamento.isAtivo()).isFalse();
+    }
+
+    @Test
+    void buscarEAtualizarTerrenoFruticulturaComControleDePermissaoEVersao() {
+        TerrenoUep terreno = new TerrenoUep(
+                "fruticultura",
+                "UEP Fruticultura - Pomar Experimental",
+                new BigDecimal("160.00"),
+                new BigDecimal("135.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                new BigDecimal("1.00"),
+                TipoFormatoTerreno.RETANGULAR
+        );
+        when(terrenoRepository.findById("fruticultura")).thenReturn(Optional.of(terreno));
+        when(terrenoRepository.saveAndFlush(any(TerrenoUep.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(quadraRepository.findAllAtivasComCulturas()).thenReturn(List.of(quadra));
+
+        TerrenoUepDTO buscado = service.buscarTerreno(professor);
+        assertThat(buscado.uep()).isEqualTo("fruticultura");
+        assertThat(buscado.largura()).isEqualByComparingTo("160.00");
+        assertThat(buscado.comprimento()).isEqualByComparingTo("135.00");
+
+        AtualizarTerrenoUepDTO dto = new AtualizarTerrenoUepDTO(
+                "Pomar Expandido",
+                new BigDecimal("175.00"),
+                new BigDecimal("140.00"),
+                new BigDecimal("1.00"),
+                TipoFormatoTerreno.RETANGULAR,
+                0L
+        );
+        TerrenoUepDTO atualizado = service.atualizarTerreno(dto, professor);
+        assertThat(atualizado.nomeArea()).isEqualTo("Pomar Expandido");
+        assertThat(atualizado.largura()).isEqualByComparingTo("175.00");
+        assertThat(atualizado.comprimento()).isEqualByComparingTo("140.00");
+
+        // Quadra rotacionada cujo extremo excede o novo terreno deve bloquear reducao sem gravar
+        QuadraPomar quadraRotacionada = new QuadraPomar(
+                "q-rot", "ROT", "Quadra Rotacionada",
+                TipoQuadraPomar.FRUTEIRA, TipoFruteira.COCO, List.of("Coco"),
+                500, 400, 10, 2,
+                new BigDecimal("25.000"), new BigDecimal("25.000"),
+                new BigDecimal("20.000"), new BigDecimal("20.000"),
+                new BigDecimal("45.000")
+        );
+        when(quadraRepository.findAllAtivasComCulturas()).thenReturn(List.of(quadraRotacionada));
+        AtualizarTerrenoUepDTO reducaoInvalida = new AtualizarTerrenoUepDTO(
+                "Pomar Pequeno",
+                new BigDecimal("110.00"),
+                new BigDecimal("90.00"),
+                new BigDecimal("1.00"),
+                TipoFormatoTerreno.RETANGULAR,
+                0L
+        );
+        assertThatThrownBy(() -> service.atualizarTerreno(reducaoInvalida, professor))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ROT");
+        verify(terrenoRepository, times(1)).saveAndFlush(any(TerrenoUep.class));
+        assertThat(terreno.getLarguraM()).isEqualByComparingTo("175.00");
+        assertThat(terreno.getComprimentoM()).isEqualByComparingTo("140.00");
+
+        AtualizarTerrenoUepDTO versaoDesatualizada = new AtualizarTerrenoUepDTO(
+                "Pomar Antigo",
+                new BigDecimal("150.00"),
+                new BigDecimal("120.00"),
+                new BigDecimal("1.00"),
+                TipoFormatoTerreno.RETANGULAR,
+                5L
+        );
+        assertThatThrownBy(() -> service.atualizarTerreno(versaoDesatualizada, professor))
+                .isInstanceOf(FruticulturaConflictException.class);
+
+        assertThatThrownBy(() -> service.buscarTerreno(professorOlericultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.atualizarTerreno(dto, professorOlericultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.atualizarTerreno(dto, aluno))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     private QuadraPomarInputDTO input(Long versao) {

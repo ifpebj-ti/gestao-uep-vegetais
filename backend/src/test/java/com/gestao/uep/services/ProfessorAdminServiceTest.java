@@ -36,7 +36,8 @@ class ProfessorAdminServiceTest {
     private PasswordEncoder passwordEncoder;
 
     private ProfessorAdminService service() {
-        return new ProfessorAdminService(usuarios, convites, new EmailInstitucionalService(), passwordEncoder);
+        return new ProfessorAdminService(
+                usuarios, convites, new EmailInstitucionalService(), passwordEncoder);
     }
 
     @Test

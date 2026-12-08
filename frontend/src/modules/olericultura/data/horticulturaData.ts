@@ -59,6 +59,15 @@ export interface CanteiroData {
   observacoes: string;
   tarefasPendentes: string[];
   fotosRecentes?: string[];
+  versao?: number;
+  atualizadoEm?: string | null;
+  ativo?: boolean;
+  podeEditar?: boolean;
+  responsaveis?: Array<{
+    id: string;
+    nome: string;
+    email: string;
+  }>;
   posicao: {
     x: number;
     z: number;

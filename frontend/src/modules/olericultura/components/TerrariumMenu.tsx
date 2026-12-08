@@ -17,7 +17,6 @@ import {
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PerfilUsuario } from '../data/horticulturaData';
-import { identifyRoleByEmail } from '../../auth/utils/roleIdentifier';
 import { PainelTurmasProfessor } from './PainelTurmasProfessor';
 
 export interface TerrariumMenuProps {
@@ -38,15 +37,19 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
 
   if (!isOpen) return null;
 
-  const isAdmin = user ? identifyRoleByEmail(user.email, user.role) === 'ADMIN' : false;
+  const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
 
-  // Deriva o perfil diretamente da sessão de login
+  // Deriva o perfil diretamente da sessão validada (ADMIN não atua como perfil pedagógico)
   const perfil: PerfilUsuario = (() => {
     const role = (user?.role || '').toLowerCase();
     if (role === 'aluno') return 'aluno';
-    if (role === 'professor' || role === 'admin') return 'professor';
+    if (role === 'professor') return 'professor';
     return 'indefinido';
   })();
+
+  const podeEditarLayoutOlericultura =
+    perfil === 'professor' &&
+    user?.uep === 'olericultura';
 
   const nomeUsuario = user?.nome || 'Usuário';
   const mapPath = perfil === 'aluno' ? '/olericultura/aluno/mapa' : '/mapa';
@@ -247,13 +250,15 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
               Sistema
             </div>
 
-            <button
-              onClick={() => handleNavigate('/olericultura/configuracoes')}
-              className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <Settings className="h-4 w-4 text-slate-500" />
-              <span>Configurações & Layout 3D</span>
-            </button>
+            {podeEditarLayoutOlericultura && (
+              <button
+                onClick={() => handleNavigate('/olericultura/configuracoes')}
+                className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <Settings className="h-4 w-4 text-slate-500" />
+                <span>Configurações & Layout 3D</span>
+              </button>
+            )}
 
             <button
               onClick={() => {

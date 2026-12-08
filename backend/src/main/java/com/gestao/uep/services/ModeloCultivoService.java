@@ -30,23 +30,25 @@ public class ModeloCultivoService {
 
     @Transactional(readOnly = true)
     public List<ModeloCultivoDTO> listarAtivos(Usuario usuario) {
-        if (authorizationService.eAdmin(usuario)) {
-            return listar(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc());
+        if (usuario == null || !usuario.isEnabled() || usuario.getRole() == UsuarioRole.ADMIN) {
+            throw new AccessDeniedException("Usuario nao possui acesso aos modelos de cultivo das UEPs");
         }
 
-        if (usuario != null && usuario.getRole() == UsuarioRole.PROFESSOR) {
-            if (!Uep.valida(usuario.getUep())) return List.of();
+        if (usuario.getRole() == UsuarioRole.PROFESSOR) {
+            if (!Uep.valida(usuario.getUep())) {
+                return List.of();
+            }
             return listar(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(
                     List.of(usuario.getUep())));
         }
 
-        if (usuario != null && usuario.getRole() == UsuarioRole.ALUNO) {
+        if (usuario.getRole() == UsuarioRole.ALUNO) {
             List<String> ueps = authorizationService.uepsDoAluno(usuario);
             return ueps.isEmpty()
                     ? List.of()
                     : listar(repository.findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(ueps));
         }
-        return List.of();
+        throw new AccessDeniedException("Usuario nao possui acesso aos modelos de cultivo das UEPs");
     }
 
     @Transactional
@@ -62,8 +64,7 @@ public class ModeloCultivoService {
     @Transactional
     public ModeloCultivoDTO atualizar(UUID id, AtualizarModeloCultivoDTO dados, Usuario usuario) {
         authorizationService.exigirProfessor(usuario);
-        if (!authorizationService.eAdmin(usuario)
-                && (usuario == null || !Uep.valida(usuario.getUep()))) {
+        if (usuario == null || !Uep.valida(usuario.getUep())) {
             throw new AccessDeniedException("Professor sem UEP persistida");
         }
         ModeloCultivo modelo = repository.findById(id)

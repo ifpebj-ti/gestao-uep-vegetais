@@ -5,8 +5,21 @@ import { PomarPage } from './PomarPage';
 import * as AuthContextModule from '../../../contexts/AuthContext';
 import { fruticulturaService } from '../../../services/fruticulturaService';
 import { ApiError } from '../../../services/apiClient';
-import { QuadraPomarApi } from '../../../types/fruticultura';
+import { QuadraPomarApi, TerrenoPomarApi } from '../../../types/fruticultura';
 import { QuadraPomar } from '../data/pomarData';
+
+const TERRENO_POMAR: TerrenoPomarApi = {
+  uep: 'fruticultura',
+  nomeArea: 'UEP Fruticultura - Pomar Experimental',
+  largura: 175,
+  comprimento: 145,
+  origemX: 0,
+  origemZ: 0,
+  espacamentoGrade: 1,
+  tipoFormato: 'RETANGULAR',
+  areaTotalM2: 25375,
+  versao: 2,
+};
 
 vi.mock('../components/PomarMap', async () => {
   const React = await import('react');
@@ -15,11 +28,19 @@ vi.mock('../components/PomarMap', async () => {
       (
         {
           quadras,
+          terreno,
           onSelectQuadra,
-        }: { quadras: QuadraPomar[]; onSelectQuadra: (q: QuadraPomar | null) => void },
+        }: {
+          quadras: QuadraPomar[];
+          terreno?: TerrenoPomarApi | null;
+          onSelectQuadra: (q: QuadraPomar | null) => void;
+        },
         _ref: unknown
       ) => (
-        <div data-testid="pomar-map-mock">
+        <div
+          data-testid="pomar-map-mock"
+          data-terreno={terreno ? `${terreno.largura}x${terreno.comprimento}` : 'padrao'}
+        >
           {quadras.map((q) => (
             <button key={q.id} type="button" onClick={() => onSelectQuadra(q)}>
               Selecionar {q.nome}
@@ -84,6 +105,7 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
     vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
+    vi.spyOn(fruticulturaService, 'obterTerreno').mockResolvedValue(TERRENO_POMAR);
   });
 
   const mockAuth = (role: 'PROFESSOR' | 'ALUNO', uep: 'fruticultura' = 'fruticultura') => {
@@ -144,6 +166,7 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
     renderPomarPage();
 
     expect(await screen.findByTestId('pomar-map-mock')).toBeInTheDocument();
+    expect(screen.getByTestId('pomar-map-mock')).toHaveAttribute('data-terreno', '175x145');
     expect(screen.getByText(/1 quadras • 40 plantas/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar banana experimental/i }));
@@ -229,6 +252,30 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
     await waitFor(() => {
       expect(listarSpy).toHaveBeenCalledTimes(2);
       expect(screen.getByTestId('pomar-map-mock')).toBeInTheDocument();
+    });
+  });
+
+  it('deve recarregar quadras e terreno silenciosamente no foco da janela sem desmontar o mapa 3D', async () => {
+    mockAuth('PROFESSOR');
+    const listarSpy = vi
+      .spyOn(fruticulturaService, 'listarQuadras')
+      .mockResolvedValueOnce([QUADRA_BANANA])
+      .mockResolvedValueOnce([QUADRA_BANANA, QUADRA_EQUIPAMENTO]);
+    const terrenoSpy = vi
+      .spyOn(fruticulturaService, 'obterTerreno')
+      .mockResolvedValueOnce(TERRENO_POMAR)
+      .mockResolvedValueOnce({ ...TERRENO_POMAR, largura: 190, comprimento: 155, versao: 3 });
+
+    renderPomarPage();
+
+    expect(await screen.findByTestId('pomar-map-mock')).toHaveAttribute('data-terreno', '175x145');
+
+    fireEvent(window, new Event('focus'));
+
+    await waitFor(() => {
+      expect(listarSpy).toHaveBeenCalledTimes(2);
+      expect(terrenoSpy).toHaveBeenCalledTimes(2);
+      expect(screen.getByTestId('pomar-map-mock')).toHaveAttribute('data-terreno', '190x155');
     });
   });
 });

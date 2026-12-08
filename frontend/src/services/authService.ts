@@ -609,11 +609,9 @@ export const authService = {
     localStorage.removeItem('terrarium_historico_alunos');
     localStorage.removeItem('terrarium_uep_registros_colheita_v2');
     localStorage.removeItem('terrarium_selected_uep');
-
-    // Nota de Preservação:
-    // As configurações físicas estruturais dos laboratórios 3D ('terrarium_canteiro_layout',
-    // 'terrarium_canteiro_terreno', 'terrarium_pomar_layout') são estritamente PRESERVADAS,
-    // pois tratam-se de configurações espaciais e topológicas das UEPs e não de dados cadastrais de sessão.
+    // Remove chaves legadas de layout local (o PostgreSQL e a unica fonte oficial do layout).
+    localStorage.removeItem('terrarium_canteiros_layout_v1');
+    localStorage.removeItem('terrarium_terreno_dimensoes_v1');
   },
 
   isAuthenticated(): boolean {

@@ -308,7 +308,7 @@ export const AdminDashboardPage: React.FC = () => {
   );
 
   return (
-    <div className="min-h-screen bg-[#f4f1e7] text-slate-800">
+    <div className="min-h-screen bg-[#f5f8f3] text-slate-800">
       {/* Cabeçalho Institucional do Admin */}
       <header className="border-b border-emerald-950/10 bg-gradient-to-r from-[#174b32] via-[#22633b] to-[#3b6e3c] text-white shadow-lg">
         <div className="mx-auto flex max-w-6xl flex-col gap-5 px-4 py-7 sm:px-6 lg:flex-row lg:items-center lg:justify-between">

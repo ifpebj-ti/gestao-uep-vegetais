@@ -3,6 +3,8 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { MapaPage } from './MapaPage';
 import { AuthProvider } from '../../../../contexts/AuthContext';
+import { ApiError } from '../../../../services/apiClient';
+import { canteiroLayoutService, DIMENSOES_TERRENO_PADRAO } from '../../../../services/canteiroLayoutService';
 
 const mockNavigate = vi.fn();
 vi.mock('react-router-dom', async () => {
@@ -81,6 +83,8 @@ vi.mock('../../components/TerrariumMap', () => {
 describe('MapaPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
+    vi.spyOn(canteiroLayoutService, 'listarCanteiros').mockResolvedValue([]);
+    vi.spyOn(canteiroLayoutService, 'obterDimensoesTerreno').mockResolvedValue(DIMENSOES_TERRENO_PADRAO);
   });
 
   const renderMapaPage = () => {
@@ -167,5 +171,16 @@ describe('MapaPage', () => {
 
     expect(screen.queryByText('Recepção de Materiais')).not.toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /ver mais/i })).not.toBeInTheDocument();
+  });
+
+  it('exibe aviso claro quando a API retorna 403 (usuário sem permissão na UEP)', async () => {
+    vi.spyOn(canteiroLayoutService, 'listarCanteiros').mockRejectedValueOnce(
+      new ApiError('Somente professores ativos vinculados à UEP Olericultura podem gerenciar este recurso', 403),
+    );
+    renderMapaPage();
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /uep olericultura indisponível para gestão/i,
+    );
   });
 });

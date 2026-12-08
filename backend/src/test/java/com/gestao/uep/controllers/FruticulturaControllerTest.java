@@ -1,6 +1,8 @@
 package com.gestao.uep.controllers;
 
+import com.gestao.uep.domain.canteiro.TipoFormatoTerreno;
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
 import com.gestao.uep.domain.fruticultura.CategoriaEquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EstadoEquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EstadoPlantaPomar;
@@ -304,6 +306,41 @@ class FruticulturaControllerTest {
         mockMvc.perform(post("/api/fruticultura/quadras").with(auth(professor)).with(csrf())
                         .contentType(MediaType.APPLICATION_JSON).content(enumInvalido))
                 .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void consultaEAtualizaTerrenoDaFruticultura() throws Exception {
+        TerrenoUepDTO dto = new TerrenoUepDTO(
+                "fruticultura",
+                "UEP Fruticultura - Pomar Experimental",
+                new BigDecimal("160.00"),
+                new BigDecimal("135.00"),
+                BigDecimal.ZERO,
+                BigDecimal.ZERO,
+                new BigDecimal("1.00"),
+                TipoFormatoTerreno.RETANGULAR,
+                new BigDecimal("21600.00"),
+                1L,
+                Instant.now()
+        );
+        when(service.buscarTerreno(any())).thenReturn(dto);
+        when(service.atualizarTerreno(any(), any())).thenReturn(dto);
+
+        mockMvc.perform(get("/api/fruticultura/terreno").with(auth(professor)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.uep").value("fruticultura"))
+                .andExpect(jsonPath("$.largura").value(160.00))
+                .andExpect(jsonPath("$.comprimento").value(135.00));
+
+        String payload = """
+                {"nomeArea":"UEP Fruticultura - Pomar Experimental","largura":160.00,"comprimento":135.00,
+                "espacamentoGrade":1.00,"tipoFormato":"RETANGULAR","versao":0}
+                """;
+        mockMvc.perform(put("/api/fruticultura/terreno").with(auth(professor)).with(csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payload))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.versao").value(1));
     }
 
     private org.springframework.test.web.servlet.request.RequestPostProcessor auth(Usuario usuario) {

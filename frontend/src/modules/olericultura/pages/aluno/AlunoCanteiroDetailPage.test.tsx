@@ -3,7 +3,12 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AlunoCanteiroDetailPage } from './AlunoCanteiroDetailPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
+import { ApiError } from '../../../../services/apiClient';
 import { canteiroService, FichaCampoApi } from '../../../../services/canteiroService';
+import {
+  canteiroLayoutService,
+  type CanteiroDetalheCarregado,
+} from '../../../../services/canteiroLayoutService';
 
 const fichaApi = (overrides: Partial<FichaCampoApi> = {}): FichaCampoApi => ({
   canteiroId: 'c-01',
@@ -50,11 +55,54 @@ const fichaApi = (overrides: Partial<FichaCampoApi> = {}): FichaCampoApi => ({
   ...overrides,
 });
 
+const detalheAlunoMock = (id = 'c-01', podeEditar = true): CanteiroDetalheCarregado => ({
+  canteiro: {
+    id,
+    codigo: id === 'c-19' ? 'C19' : 'C01',
+    nome: id === 'c-19' ? 'Canteiro 19' : 'Canteiro 01',
+    setor: 'Hortaliças Folhosas',
+    tipo: 'hortalica',
+    cultura: 'Alface Crespa',
+    variedade: '',
+    status: 'em_crescimento',
+    statusLabel: 'Em Crescimento',
+    statusColor: '#0284c7',
+    dataPlantio: '2026-10-10',
+    diasPlantio: 15,
+    diasPrevistosColheita: 40,
+    umidadeSolo: 0,
+    temperaturaSolo: '—',
+    phSolo: 0,
+    areaM2: 8.32,
+    irrigacao: '',
+    adubacao: '',
+    turmaResponsavel: 'Turma API',
+    professorResponsavel: '',
+    estudanteLider: podeEditar ? 'Estudante IFPE' : '',
+    observacoes: '',
+    tarefasPendentes: [],
+    versao: 0,
+    podeEditar,
+    posicao: { x: 5, z: -16.5, largura: 5.2, comprimento: 1.6, rotacao: 0 },
+  },
+  ficha: podeEditar ? fichaApi({ canteiroId: id }) : null,
+  responsaveis: podeEditar
+    ? [{ id: 'aluno-1', nome: 'Estudante IFPE', email: 'aluno@discente.ifpe.edu.br' }]
+    : [],
+  podeEditar,
+});
+
 describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     vi.restoreAllMocks();
+    vi.spyOn(canteiroLayoutService, 'buscarCanteiroPorId').mockImplementation(async (id) => {
+      if (id === 'canteiro-inexistente') {
+        throw new ApiError('Canteiro não encontrado', 404, { codigo: 'RECURSO_NAO_ENCONTRADO' });
+      }
+      return detalheAlunoMock(id, true);
+    });
     vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
     vi.spyOn(canteiroService, 'getFicha').mockResolvedValue(fichaApi());
     vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
@@ -66,6 +114,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
         nome: 'Estudante IFPE',
         email: 'aluno@discente.ifpe.edu.br',
         role: 'ALUNO',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
@@ -81,23 +130,23 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
         <Routes>
           <Route path="/olericultura/aluno/canteiro/:id" element={<AlunoCanteiroDetailPage />} />
         </Routes>
-      </MemoryRouter>
+      </MemoryRouter>,
     );
 
-  it('deve renderizar as métricas do canteiro, abas e tarefas pendentes', () => {
+  it('deve renderizar as métricas do canteiro, abas e tarefas pendentes', async () => {
     renderComponent();
 
-    expect(screen.getAllByText(/canteiro c01/i)[0]).toBeInTheDocument();
+    expect((await screen.findAllByText(/canteiro c01/i))[0]).toBeInTheDocument();
     expect(screen.getByText(/dias de plantio/i)).toBeInTheDocument();
     expect(screen.getByText(/setor \/ área/i)).toBeInTheDocument();
     expect(screen.queryByText(/umidade do solo/i)).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /adicionar tarefa/i })).toBeInTheDocument();
   });
 
-  it('não carrega nem permite editar a ficha em uma rota de canteiro inexistente', () => {
+  it('não carrega nem permite editar a ficha em uma rota de canteiro inexistente (404)', async () => {
     renderComponent('canteiro-inexistente');
 
-    expect(screen.getByRole('alert')).toHaveTextContent('Canteiro não encontrado');
+    expect(await screen.findByRole('alert')).toHaveTextContent('Canteiro não encontrado');
     expect(screen.queryByLabelText('Cultura')).not.toBeInTheDocument();
     expect(canteiroService.getFicha).not.toHaveBeenCalled();
     expect(canteiroService.getHistorico).not.toHaveBeenCalled();
@@ -105,33 +154,42 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     expect(canteiroService.saveFicha).not.toHaveBeenCalled();
   });
 
+  it('exibe modo somente leitura sem consultar ficha privada quando aluno não está vinculado ao canteiro', async () => {
+    vi.mocked(canteiroLayoutService.buscarCanteiroPorId).mockResolvedValueOnce(
+      detalheAlunoMock('c-02', false),
+    );
+
+    renderComponent('c-02');
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/modo somente leitura/i);
+    expect(canteiroService.getFicha).not.toHaveBeenCalled();
+    expect(canteiroService.getHistorico).not.toHaveBeenCalled();
+  });
+
   it('deve permitir abrir o modal de nova tarefa e cadastrar uma atividade prática', async () => {
     renderComponent();
+    await screen.findAllByText(/canteiro c01/i);
 
-    const tabTarefas = screen.getByRole('button', { name: /minhas tarefas práticas/i });
-    fireEvent.click(tabTarefas);
-
-    const btnAdd = screen.getByRole('button', { name: /adicionar tarefa/i });
-    fireEvent.click(btnAdd);
+    fireEvent.click(screen.getByRole('button', { name: /minhas tarefas práticas/i }));
+    fireEvent.click(screen.getByRole('button', { name: /adicionar tarefa/i }));
 
     expect(screen.getByRole('heading', { name: /planejar nova tarefa/i })).toBeInTheDocument();
 
-    const inputTitulo = screen.getByPlaceholderText(/ex: realizar rega e desbaste manual/i);
-    fireEvent.change(inputTitulo, { target: { value: 'Aplicação de calda bordalesa' } });
-
-    const btnSalvar = screen.getByRole('button', { name: /salvar tarefa/i });
-    fireEvent.click(btnSalvar);
+    fireEvent.change(screen.getByPlaceholderText(/ex: realizar rega e desbaste manual/i), {
+      target: { value: 'Aplicação de calda bordalesa' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /salvar tarefa/i }));
 
     await waitFor(() => {
       expect(screen.getByText('Aplicação de calda bordalesa')).toBeInTheDocument();
     });
   });
 
-  it('deve alternar para a aba Linha do Tempo & Histórico e exibir registros de manejo', () => {
+  it('deve alternar para a aba Linha do Tempo & Histórico e exibir registros de manejo', async () => {
     renderComponent();
+    await screen.findAllByText(/canteiro c01/i);
 
-    const tabHistorico = screen.getByRole('button', { name: /linha do tempo & histórico/i });
-    fireEvent.click(tabHistorico);
+    fireEvent.click(screen.getByRole('button', { name: /linha do tempo & histórico/i }));
 
     expect(screen.getByText(/diário de campo e linha do tempo/i)).toBeInTheDocument();
   });
@@ -158,6 +216,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
   it('sinaliza falha do histórico da API sem remover a linha do tempo local de tarefas', async () => {
     vi.mocked(canteiroService.getHistorico).mockRejectedValue(new Error('Servidor indisponível'));
     renderComponent();
+    await screen.findAllByText(/canteiro c01/i);
     fireEvent.click(screen.getByRole('button', { name: /linha do tempo & histórico/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível carregar as alterações da ficha/i);
@@ -167,7 +226,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
   it('deve exibir a aba de Ficha de Campo de Olericultura e carregar dados do servidor', async () => {
     renderComponent();
 
-    expect(screen.getByRole('button', { name: /ficha de campo \(olericultura\)/i })).toBeInTheDocument();
+    expect(await screen.findByRole('button', { name: /ficha de campo \(olericultura\)/i })).toBeInTheDocument();
     expect(await screen.findByText(/ficha de campo oficial do canteiro/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue('Grupo API')).toBeInTheDocument();
     expect(screen.getByDisplayValue('10/12/2026')).toBeInTheDocument();
@@ -181,7 +240,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
 
     renderComponent();
 
-    expect(screen.getByRole('status')).toHaveTextContent(/carregando ficha de campo do servidor/i);
+    expect(await screen.findByText(/carregando ficha de campo do servidor/i)).toBeInTheDocument();
     expect(screen.queryByText(/ficha de campo oficial do canteiro/i)).not.toBeInTheDocument();
     expect(screen.queryByDisplayValue(/alface/i)).not.toBeInTheDocument();
 

@@ -1,5 +1,5 @@
 import React from 'react';
-import { useNavigate } from 'react-router-dom';
+import { useNavigate, useLocation } from 'react-router-dom';
 import {
   X,
   Compass,
@@ -23,6 +23,7 @@ export interface PomarMenuProps {
 
 export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
   const navigate = useNavigate();
+  const location = useLocation();
   const { user, logout } = useAuth();
 
   if (!isOpen) return null;
@@ -32,6 +33,10 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
   const isAluno = role === 'ALUNO';
   const perfilLabel = isProfessor ? 'Professor' : 'Aluno';
   const nomeUsuario = user?.nome || 'Usuário';
+
+  const isPomarActive = location.pathname.endsWith('/pomar');
+  const isEquipamentosActive = location.pathname.includes('/equipamentos');
+  const isConfiguracoesActive = location.pathname.includes('/configuracoes');
 
   const handleNavigate = (path: string) => {
     onClose();
@@ -54,7 +59,9 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
             </div>
             <div>
               <h2 className="text-xl font-bold text-[#27633b] font-brand leading-tight">{APP_CONFIG.name}</h2>
-              <p className="text-[11px] font-semibold text-emerald-800">{APP_CONFIG.institution}</p>
+              <p className="text-[11px] font-semibold text-emerald-800">
+                UEP Fruticultura • {APP_CONFIG.institution}
+              </p>
             </div>
           </div>
           <button
@@ -88,25 +95,41 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
 
           <button
             onClick={() => handleNavigate(isAluno ? '/fruticultura/aluno/pomar' : '/fruticultura/professor/pomar')}
-            className="flex w-full items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-3 font-bold text-[#27633b] cursor-pointer"
+            className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+              isPomarActive
+                ? 'bg-emerald-50 font-bold text-[#27633b]'
+                : 'font-semibold text-slate-700 hover:bg-slate-100'
+            }`}
           >
             <div className="flex items-center gap-3">
-              <Compass className="h-4 w-4" />
+              <Compass className={`h-4 w-4 ${isPomarActive ? 'text-[#27633b]' : 'text-emerald-700'}`} />
               <span>{isAluno ? 'Minhas Quadras & Mapa' : 'Mapa do Pomar'}</span>
             </div>
-            <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+            {isPomarActive ? (
+              <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+            ) : (
+              <ChevronRight className="h-4 w-4 text-slate-400" />
+            )}
           </button>
 
           {isProfessor && (
             <button
               onClick={() => handleNavigate('/fruticultura/professor/equipamentos')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+                isEquipamentosActive
+                  ? 'bg-emerald-50 font-bold text-[#27633b]'
+                  : 'font-semibold text-slate-700 hover:bg-slate-100'
+              }`}
             >
               <div className="flex items-center gap-3">
-                <Wrench className="h-4 w-4 text-emerald-700" />
+                <Wrench className={`h-4 w-4 ${isEquipamentosActive ? 'text-[#27633b]' : 'text-emerald-700'}`} />
                 <span>Materiais & Equipamentos</span>
               </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
+              {isEquipamentosActive ? (
+                <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+              ) : (
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              )}
             </button>
           )}
 
@@ -117,10 +140,17 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
           {isProfessor && (
             <button
               onClick={() => handleNavigate('/fruticultura/professor/configuracoes')}
-              className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-2.5 transition cursor-pointer ${
+                isConfiguracoesActive
+                  ? 'bg-emerald-50 font-bold text-[#27633b]'
+                  : 'font-semibold text-slate-700 hover:bg-slate-100'
+              }`}
             >
-              <Settings className="h-4 w-4 text-[#27633b]" />
-              <span>Configurações & Layout 3D</span>
+              <div className="flex items-center gap-3">
+                <Settings className="h-4 w-4 text-[#27633b]" />
+                <span>Configurações & Layout 3D</span>
+              </div>
+              {isConfiguracoesActive && <span className="h-2 w-2 rounded-full bg-[#27633b]" />}
             </button>
           )}
 

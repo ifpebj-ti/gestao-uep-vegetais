@@ -2,8 +2,11 @@ package com.gestao.uep.domain.canteiro.dto;
 
 import com.gestao.uep.domain.canteiro.Canteiro;
 import com.gestao.uep.domain.canteiro.FichaCampo;
+import com.gestao.uep.domain.canteiro.TipoCanteiro;
 import com.gestao.uep.domain.cultivo.ModeloCultivo;
 
+import java.math.BigDecimal;
+import java.time.Instant;
 import java.time.LocalDate;
 import java.time.format.DateTimeFormatter;
 import java.time.format.DateTimeParseException;
@@ -14,6 +17,13 @@ public record CanteiroResumoDTO(
         String id,
         String codigo,
         String nome,
+        TipoCanteiro tipo,
+        String setor,
+        PosicaoCanteiroDTO posicao,
+        BigDecimal areaM2,
+        boolean ativo,
+        long versao,
+        Instant atualizadoEm,
         String cultura,
         String categoria,
         String turma,
@@ -52,6 +62,13 @@ public record CanteiroResumoDTO(
                 canteiro.getId(),
                 canteiro.getCodigo(),
                 canteiro.getNome(),
+                canteiro.getTipo(),
+                canteiro.getSetor(),
+                PosicaoCanteiroDTO.from(canteiro),
+                canteiro.calcularAreaM2(),
+                canteiro.isAtivo(),
+                canteiro.getVersao(),
+                canteiro.getAtualizadoEm(),
                 cultura,
                 modelo == null ? null : modelo.getCategoria(),
                 ficha == null ? null : ficha.getTurma(),

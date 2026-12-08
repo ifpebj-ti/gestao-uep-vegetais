@@ -8,10 +8,19 @@ import {
   calcularGeometriaQuadra,
   isQuadraEquipamento,
   totalPlantas,
-  IMAGEM_LARGURA_PX,
-  IMAGEM_ALTURA_PX,
-  PX_PARA_METRO,
 } from '../data/pomarData';
+import { TerrenoPomarApi } from '../../../types/fruticultura';
+import {
+  POMAR_HITBOX_MATERIAL,
+  POMAR_SHARED_GEOMETRIES,
+  POMAR_UNIT_BOX,
+  POMAR_UNIT_CYLINDER,
+  POMAR_UNIT_SPHERE,
+  disposeSceneResources,
+  resolverDimensoesTerreno3D,
+} from './pomarSceneResources';
+
+export { POMAR_SHARED_GEOMETRIES, POMAR_HITBOX_MATERIAL, disposeSceneResources };
 
 export interface PomarMapRef {
   setCameraPreset: (preset: 'isometric' | 'topdown' | 'ground' | 'reset') => void;
@@ -23,29 +32,38 @@ export interface PomarMapProps {
   selectedQuadraId: string | null;
   onSelectQuadra: (quadra: QuadraPomar | null) => void;
   quadras: QuadraPomar[];
+  terreno?: TerrenoPomarApi | null;
 }
 
-// Material invisível compartilhado para hitboxes de raycast (mesmo padrão do Terrarium da olericultura)
-const HITBOX_MATERIAL = new THREE.MeshBasicMaterial({ visible: false });
+const HITBOX_MATERIAL = POMAR_HITBOX_MATERIAL;
+const UNIT_SPHERE = POMAR_UNIT_SPHERE;
+const UNIT_CYLINDER = POMAR_UNIT_CYLINDER;
+const UNIT_BOX = POMAR_UNIT_BOX;
 
 // Enquadramento refinado da câmera - alinhado com a perspectiva e proporção da horta (Terrarium)
 const DEFAULT_CAM_POS = new THREE.Vector3(20, 75, 85);
 const DEFAULT_CAM_TARGET = new THREE.Vector3(2, 0, -2);
 
 export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
-  ({ selectedQuadraId, onSelectQuadra, quadras }, ref) => {
+  ({ selectedQuadraId, onSelectQuadra, quadras, terreno = null }, ref) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const onSelectRef = useRef(onSelectQuadra);
     const quadrasRef = useRef<QuadraPomar[]>(quadras);
+    const terrenoRef = useRef<TerrenoPomarApi | null>(terreno);
+    const selectedQuadraIdRef = useRef<string | null>(selectedQuadraId);
 
     const sceneRef = useRef<THREE.Scene | null>(null);
     const cameraRef = useRef<THREE.PerspectiveCamera | null>(null);
     const rendererRef = useRef<THREE.WebGLRenderer | null>(null);
     const controlsRef = useRef<OrbitControls | null>(null);
+    const sunLightRef = useRef<THREE.DirectionalLight | null>(null);
+    const environmentGroupRef = useRef<THREE.Group | null>(null);
     const animationFrameRef = useRef<number | null>(null);
     const interactiveMeshesRef = useRef<Map<string, THREE.Group>>(new Map());
     const hitboxMeshesRef = useRef<THREE.Mesh[]>([]);
+    const hasMountedQuadrasRef = useRef(false);
+    const hasMountedTerrenoRef = useRef(false);
 
     const selectedGroupRef = useRef<THREE.Group | null>(null);
     const hoveredGroupRef = useRef<THREE.Group | null>(null);
@@ -61,6 +79,14 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
     useEffect(() => {
       quadrasRef.current = quadras;
     }, [quadras]);
+
+    useEffect(() => {
+      terrenoRef.current = terreno;
+    }, [terreno]);
+
+    useEffect(() => {
+      selectedQuadraIdRef.current = selectedQuadraId;
+    }, [selectedQuadraId]);
 
     const markShadowDirty = () => {
       if (rendererRef.current) rendererRef.current.shadowMap.needsUpdate = true;
@@ -135,7 +161,7 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
       const height = container.clientHeight || 600;
 
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#f4f1e7');
+      scene.background = new THREE.Color('#f5f8f3');
       sceneRef.current = scene;
 
       const camera = new THREE.PerspectiveCamera(40, width / height, 0.5, 600);
@@ -174,7 +200,7 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
 
       // Iluminação idêntica à olericultura (clara, quente, natural)
       scene.add(new THREE.AmbientLight('#ffffff', 1.15));
-      const hemiLight = new THREE.HemisphereLight('#ffffff', '#f4f1e7', 0.55);
+      const hemiLight = new THREE.HemisphereLight('#ffffff', '#f5f8f3', 0.55);
       hemiLight.position.set(0, 60, 0);
       scene.add(hemiLight);
 
@@ -186,14 +212,16 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
       sunLight.shadow.camera.near = 0.5;
       sunLight.shadow.camera.far = 240;
       sunLight.shadow.bias = -0.0005;
-      const d = 80;
+      const dimInicial = resolverDimensoesTerreno3D(terrenoRef.current);
+      const d = Math.max(80, Math.max(dimInicial.largura, dimInicial.comprimento) * 0.6);
       sunLight.shadow.camera.left = -d;
       sunLight.shadow.camera.right = d;
       sunLight.shadow.camera.top = d;
       sunLight.shadow.camera.bottom = -d;
       scene.add(sunLight);
+      sunLightRef.current = sunLight;
 
-      buildEnvironment(scene);
+      environmentGroupRef.current = buildEnvironment(scene, terrenoRef.current);
 
       interactiveMeshesRef.current.clear();
       hitboxMeshesRef.current = [];
@@ -368,11 +396,86 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
         controls.dispose();
         renderer.dispose();
         scene.clear();
+        environmentGroupRef.current = null;
+        sunLightRef.current = null;
         interactiveMeshesRef.current.clear();
         hitboxMeshesRef.current = [];
+        selectedGroupRef.current = null;
+        hoveredGroupRef.current = null;
+        hoveredIdRef.current = null;
+        hasMountedQuadrasRef.current = false;
+        hasMountedTerrenoRef.current = false;
       };
       // eslint-disable-next-line react-hooks/exhaustive-deps
     }, []);
+
+    // Recompõe as quadras 3D reativamente quando a lista muda sem desmontar a cena WebGL
+    useEffect(() => {
+      if (!sceneRef.current) return;
+      if (!hasMountedQuadrasRef.current) {
+        hasMountedQuadrasRef.current = true;
+        return;
+      }
+      const scene = sceneRef.current;
+
+      interactiveMeshesRef.current.forEach((group) => {
+        gsap.killTweensOf(group.position);
+        scene.remove(group);
+        disposeSceneResources(group);
+      });
+      interactiveMeshesRef.current.clear();
+      hitboxMeshesRef.current = [];
+      selectedGroupRef.current = null;
+      hoveredGroupRef.current = null;
+      hoveredIdRef.current = null;
+      setHovered(null);
+
+      quadrasRef.current = quadras;
+      buildQuadras(scene, interactiveMeshesRef.current, hitboxMeshesRef.current, quadras);
+
+      if (selectedQuadraIdRef.current) {
+        const rebuiltSelected = interactiveMeshesRef.current.get(selectedQuadraIdRef.current) || null;
+        if (rebuiltSelected) {
+          applyVisualState(rebuiltSelected, 'selected', markShadowDirty);
+          selectedGroupRef.current = rebuiltSelected;
+        }
+      }
+
+      if (rendererRef.current) {
+        rendererRef.current.shadowMap.needsUpdate = true;
+      }
+    }, [quadras]);
+
+    // Atualiza solo, caminhos, cerca e árvores perimetrais quando o terreno persistido mudar
+    useEffect(() => {
+      if (!sceneRef.current) return;
+      if (!hasMountedTerrenoRef.current) {
+        hasMountedTerrenoRef.current = true;
+        return;
+      }
+      const scene = sceneRef.current;
+      terrenoRef.current = terreno;
+
+      if (environmentGroupRef.current) {
+        scene.remove(environmentGroupRef.current);
+        disposeSceneResources(environmentGroupRef.current);
+      }
+      environmentGroupRef.current = buildEnvironment(scene, terreno);
+
+      if (sunLightRef.current) {
+        const dim = resolverDimensoesTerreno3D(terreno);
+        const d = Math.max(80, Math.max(dim.largura, dim.comprimento) * 0.6);
+        sunLightRef.current.shadow.camera.left = -d;
+        sunLightRef.current.shadow.camera.right = d;
+        sunLightRef.current.shadow.camera.top = d;
+        sunLightRef.current.shadow.camera.bottom = -d;
+        sunLightRef.current.shadow.camera.updateProjectionMatrix();
+      }
+
+      if (rendererRef.current) {
+        rendererRef.current.shadowMap.needsUpdate = true;
+      }
+    }, [terreno]);
 
     // Sincroniza a quadra selecionada vinda da página
     useEffect(() => {
@@ -392,7 +495,7 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
     }, [selectedQuadraId]);
 
     return (
-      <div className="relative w-full h-full overflow-hidden select-none bg-[#f4f1e7]">
+      <div className="relative w-full h-full overflow-hidden select-none bg-[#f5f8f3]">
         <div ref={containerRef} className="w-full h-full cursor-grab" />
 
         {hovered && (
@@ -427,38 +530,6 @@ export const PomarMap = forwardRef<PomarMapRef, PomarMapProps>(
 );
 
 PomarMap.displayName = 'PomarMap';
-
-// ==========================================
-// LIMPEZA DE RECURSOS DA GPU
-// ==========================================
-
-function disposeMaterial(material: THREE.Material) {
-  if (material === HITBOX_MATERIAL) return;
-  const record = material as unknown as Record<string, unknown>;
-  for (const key of Object.keys(record)) {
-    const value = record[key];
-    if (value instanceof THREE.Texture) value.dispose();
-  }
-  material.dispose();
-}
-
-function disposeSceneResources(root: THREE.Object3D) {
-  const geometries = new Set<THREE.BufferGeometry>();
-  const materials = new Set<THREE.Material>();
-
-  root.traverse((obj) => {
-    if (obj instanceof THREE.Mesh) {
-      if (obj.geometry) geometries.add(obj.geometry);
-      if (Array.isArray(obj.material)) obj.material.forEach((m) => materials.add(m));
-      else if (obj.material) materials.add(obj.material);
-    } else if (obj instanceof THREE.Sprite) {
-      materials.add(obj.material);
-    }
-  });
-
-  geometries.forEach((g) => g.dispose());
-  materials.forEach((m) => disposeMaterial(m));
-}
 
 // ==========================================
 // ESTADO VISUAL (normal / hover / selecionado)
@@ -513,16 +584,16 @@ function applyVisualState(
 // CONSTRUÇÃO DA CENA 3D (MEIO AMBIENTE & CAMINHOS)
 // ==========================================
 
-function buildEnvironment(scene: THREE.Scene) {
+function buildEnvironment(scene: THREE.Scene, terrenoConfig?: TerrenoPomarApi | null) {
   const envGroup = new THREE.Group();
   envGroup.name = 'pomar-environment-group';
 
-  const largura = IMAGEM_LARGURA_PX * PX_PARA_METRO + 20; // ~165m
-  const comprimento = IMAGEM_ALTURA_PX * PX_PARA_METRO + 20; // ~139m
+  const { largura, comprimento } = resolverDimensoesTerreno3D(terrenoConfig);
 
   // 1. Receptor de sombras sem laje cinza sobre o fundo creme
+  const shadowFloorSize = Math.max(500, Math.max(largura, comprimento) * 3);
   const shadowFloor = new THREE.Mesh(
-    new THREE.PlaneGeometry(500, 500),
+    new THREE.PlaneGeometry(shadowFloorSize, shadowFloorSize),
     new THREE.ShadowMaterial({ opacity: 0.12 })
   );
   shadowFloor.rotation.x = -Math.PI / 2;
@@ -660,11 +731,7 @@ function createPerimeterFlora(parent: THREE.Group, hw: number, hd: number) {
   });
 }
 
-// Geometrias reutilizáveis de modelos low-poly
-const UNIT_SPHERE = new THREE.DodecahedronGeometry(1, 1);
-const UNIT_CYLINDER = new THREE.CylinderGeometry(1, 1, 1, 7);
-const UNIT_BOX = new THREE.BoxGeometry(1, 1, 1);
-
+// Interface de materiais reutilizados por tipo de fruteira
 interface MateriaisFruteira {
   copa: THREE.MeshStandardMaterial;
   tronco: THREE.MeshStandardMaterial;

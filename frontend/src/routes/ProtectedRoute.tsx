@@ -40,7 +40,7 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
 
   if (isLoading) {
     return (
-      <div className="flex min-h-screen items-center justify-center bg-[#f4f1e7]">
+      <div className="flex min-h-screen items-center justify-center bg-[#f5f8f3]">
         <div className="flex flex-col items-center gap-4 text-center">
           <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
           <p className="text-sm font-semibold text-[#27633b]">Verificando autenticação...</p>
@@ -74,15 +74,18 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
   }
 
   // Validação de escopo por UEP (Olericultura vs Fruticultura)
+  // Regra inegociável: ADMIN não possui acesso transversal às UEPs pedagógicas.
   if (allowedUep && allowedUep.length > 0) {
-    // ADMIN possui autorização transversal
-    if (userRole !== 'ADMIN') {
-      const hasUepPermission = isValidUep(user.uep) && allowedUep.includes(user.uep);
+    const hasUepPermission =
+      userRole !== 'ADMIN' && isValidUep(user.uep) && allowedUep.includes(user.uep);
 
-      if (!hasUepPermission) {
-        const uepLabel = formatUepLabel(user.uep);
-        return <UnauthorizedAccess userRole={`${userRole} (${uepLabel})`} />;
-      }
+    if (!hasUepPermission) {
+      const uepLabel = formatUepLabel(user.uep);
+      return (
+        <UnauthorizedAccess
+          userRole={userRole === 'ADMIN' ? 'ADMIN' : `${userRole} (${uepLabel})`}
+        />
+      );
     }
   }
 
