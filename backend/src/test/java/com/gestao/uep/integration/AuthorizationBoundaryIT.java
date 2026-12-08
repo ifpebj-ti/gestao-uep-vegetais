@@ -1,6 +1,8 @@
 package com.gestao.uep.integration;
 
 
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
 import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
@@ -29,6 +31,7 @@ import com.gestao.uep.services.TokenService;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -75,6 +78,7 @@ class AuthorizationBoundaryIT {
     @Autowired private ModeloCultivoRepository modeloRepository;
     @Autowired private TurmaRepository turmaRepository;
     @Autowired private JdbcTemplate jdbcTemplate;
+    @Value("${api.security.token.secret}") private String jwtSecret;
 
     private MockMvc mockMvc;
     private String suffix;
@@ -408,6 +412,28 @@ class AuthorizationBoundaryIT {
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/admin/professores").with(bearer(professorFruticultura)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void perfilDeSessaoUsaRoleEUepDoBancoIgnorandoClaimsAdulteradas() throws Exception {
+        String tokenComClaimsAdulteradas = JWT.create()
+                .withIssuer("gestao-uep-api")
+                .withSubject(professorOlericultura.getId().toString())
+                .withClaim("versaoSessao", professorOlericultura.getVersaoSessao())
+                .withClaim("role", UsuarioRole.ADMIN.name())
+                .withClaim("uep", "fruticultura")
+                .withExpiresAt(java.time.Instant.now().plusSeconds(300))
+                .sign(Algorithm.HMAC256(jwtSecret));
+
+        MvcResult resultado = mockMvc.perform(get("/api/auth/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + tokenComClaimsAdulteradas))
+                .andExpect(status().isOk())
+                .andReturn();
+
+        JsonNode perfil = objectMapper.readTree(resultado.getResponse().getContentAsString());
+        assertThat(perfil.path("id").asText()).isEqualTo(professorOlericultura.getId().toString());
+        assertThat(perfil.path("role").asText()).isEqualTo(UsuarioRole.PROFESSOR.name());
+        assertThat(perfil.path("uep").asText()).isEqualTo("olericultura");
     }
 
     private Usuario salvarUsuario(String nome, UsuarioRole role, String uep) {
