@@ -40,7 +40,27 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Acesse sua conta')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
+  });
+
+  it('Issue #177: deve tornar a rota /register inacessível, redirecionando diretamente para /login', async () => {
+    window.history.pushState({}, '', '/register');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
+    expect(window.location.pathname).toBe('/login');
+    expect(screen.queryByText(/crie sua conta/i)).not.toBeInTheDocument();
+    expect(screen.queryByLabelText(/nome completo/i)).not.toBeInTheDocument();
   });
 
   it('deve redirecionar usuário deslogado para /login ao tentar acessar rota protegida /mapa', async () => {
@@ -57,7 +77,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Acesse sua conta')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
   });
 
   it('deve bloquear aluno com tela 403 ao tentar acessar rota exclusiva de professor (/olericultura/professor/mapa)', async () => {
@@ -404,7 +424,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Acesse sua conta')).toBeInTheDocument();
+    expect(await screen.findByText('Bem-vindo ao Terrarium!')).toBeInTheDocument();
     expect(screen.queryByText(/sala de equipamentos & insumos/i)).not.toBeInTheDocument();
   });
 

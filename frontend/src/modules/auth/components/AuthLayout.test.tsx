@@ -13,4 +13,23 @@ describe('AuthLayout', () => {
 
     expect(screen.getByText(`Terrarium v${packageJson.version}`)).toBeInTheDocument();
   });
+
+  it('renderiza o modo mapa centralizado com ondas verdes, marca e identificação institucional', () => {
+    render(
+      <AuthLayout variant="map">
+        <div>Formulário de login</div>
+      </AuthLayout>
+    );
+
+    const main = screen.getByRole('main');
+    expect(main.className).toContain('items-center');
+    expect(main.className).toContain('justify-center');
+    expect(screen.getByTestId('login-map-backdrop')).toBeInTheDocument();
+    expect(screen.getByTestId('login-organic-waves')).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: 'Terrarium' })).toBeInTheDocument();
+    expect(screen.getByText('Gestão de UEPs - Vegetais')).toBeInTheDocument();
+    expect(screen.getByText('IFPE')).toBeInTheDocument();
+    expect(screen.getByText('Belo Jardim')).toBeInTheDocument();
+    expect(screen.queryByText(`Terrarium v${packageJson.version}`)).not.toBeInTheDocument();
+  });
 });

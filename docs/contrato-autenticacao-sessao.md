@@ -105,3 +105,13 @@ O `TokenService.gerarToken(usuario)` inclui a claim `"uep"` quando preenchida na
 ```
 
 > **Aviso de Segurança (AppSec):** A claim `uep` no JWT serve apenas para conveniência e leitura rápida no cliente. O frontend e o backend tratam **sempre** a resposta de `GET /api/auth/me` e a checagem no banco de dados como a única autoridade final.
+
+---
+
+## 4. Fluxos de Entrada e Remoção do Cadastro Manual (Issue #177)
+
+Após a adoção do login institucional com Google, a jornada de autenticação do frontend segue estas regras:
+
+- **Login institucional com Google (`POST /api/auth/login/google`):** apresentado como opção principal (**Continuar com Google**). O backend valida a assinatura do token Google e exige correspondência entre o domínio hospedado (`hd`) e os domínios autorizados (`@discente.ifpe.edu.br` para discentes e `@belojardim.ifpe.edu.br` para docentes); contas fora dos domínios institucionais são rejeitadas com HTTP `422`. Quando `VITE_GOOGLE_CLIENT_ID` está ausente, a interface informa indisponibilidade e mantém o botão desabilitado, sem simulação ou bypass.
+- **Remoção do cadastro manual no frontend:** a página `RegisterPage`, a rota `/register` e o link *"Ainda não tem uma conta? Crie aqui"* foram removidos. Qualquer acesso direto a `/register` é redirecionado para `/login`.
+- **Fluxos preservados:** o acesso por **e-mail e senha** (`POST /api/auth/login`, exibido sob demanda via *Entrar com e-mail e senha*) permanece ativo para compatibilidade com contas já cadastradas, administradores (`ADMIN`) e professores convidados, junto com aceite de convite (`/aceitar-convite`), confirmação de e-mail (`/confirm-email`) e recuperação de senha (`/forgot-password`). Nenhum usuário ou registro persistido é removido.

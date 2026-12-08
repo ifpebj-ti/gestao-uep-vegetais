@@ -15,6 +15,7 @@ import {
   Menu,
 } from 'lucide-react';
 import { Button } from '../../../../components/Button';
+import { BackButton } from '../../../../components/BackButton';
 import { TerrariumMenu } from '../../components/TerrariumMenu';
 import { APP_CONFIG } from '../../../../config/constants';
 import { Turma, turmaService } from '../../../../services/turmaService';
@@ -97,105 +98,110 @@ export const TurmasProfessorPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f1e7] text-slate-800 font-sans">
-      {/* Topo / Header de Navegação */}
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-emerald-950/10 bg-white/90 px-4 backdrop-blur-md sm:px-6 shadow-xs">
+    <div className="min-h-screen bg-[#f5f8f3] text-slate-800 pb-16 font-sans">
+      {/* Top Header & Navigation */}
+      <header className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 sm:px-6">
         <div className="flex items-center gap-3">
           <button
             type="button"
             onClick={() => setIsMenuOpen(true)}
             aria-label="Abrir menu do sistema"
-            className="group flex h-10 items-center gap-2 rounded-2xl bg-[#27633b] px-3.5 text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] hover:scale-105 active:scale-95 transition cursor-pointer"
+            className="group flex h-11 items-center gap-2 rounded-2xl bg-[#27633b] px-4 text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] hover:scale-105 active:scale-95 transition cursor-pointer"
             title="Menu do Sistema Terrarium"
           >
             <Menu className="h-4 w-4 transition group-hover:rotate-6" />
             <span className="text-xs font-bold tracking-wider uppercase">Menu</span>
           </button>
-          <div>
-            <div className="flex items-center gap-2">
-              <h1 className="font-extrabold text-slate-900 text-lg">
-                Minhas Turmas & Códigos de Acesso
-              </h1>
-              <span className="rounded-full bg-[#27633b]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#27633b]">
-                Docente
-              </span>
-            </div>
-            <p className="text-[11px] text-slate-400">
-              {professorNome} &bull; Gestão de discentes e liberação de canteiros
-            </p>
-          </div>
+
+          <BackButton to="/mapa" />
         </div>
 
-        <div className="hidden sm:flex items-center gap-2.5 rounded-2xl border border-emerald-900/10 bg-white/90 px-3.5 py-1.5 shadow-xs">
-          <div className="flex h-7 w-7 items-center justify-center rounded-xl bg-gradient-to-tr from-[#27633b] to-[#4ade80] text-white shadow-xs">
-            <Sprout className="h-3.5 w-3.5" />
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-900/10 bg-white/90 px-4 py-2 shadow-sm backdrop-blur-md">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#27633b] to-[#4ade80] text-white shadow-sm">
+            <Sprout className="h-4 w-4" />
           </div>
           <div className="text-right">
-            <span className="text-xs font-bold text-[#27633b] leading-tight font-brand block">
+            <span className="block text-sm font-bold text-[#27633b] leading-tight">
               {APP_CONFIG.name}
             </span>
-            <span className="text-[9px] font-semibold text-emerald-900/70 tracking-wide uppercase block">
-              UEP Olericultura &bull; IFPE
-            </span>
+            <p className="text-[10px] font-semibold text-emerald-900/70 tracking-wide uppercase">
+              Minhas Turmas &bull; UEP Olericultura
+            </p>
           </div>
         </div>
       </header>
 
       {/* Conteúdo Principal */}
-      <main className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8 space-y-6">
-        {/* Card Informativo com Orientação para a Sala de Aula */}
-        <div className="rounded-3xl border border-emerald-200/80 bg-gradient-to-r from-emerald-50/90 to-white p-6 shadow-xs">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-4">
+      <main className="mx-auto max-w-7xl px-4 pt-6 sm:px-6 space-y-6">
+        {/* Banner Principal & Orientação para a Sala de Aula */}
+        <section className="rounded-3xl border border-emerald-900/10 bg-gradient-to-br from-white via-emerald-50/30 to-emerald-100/30 p-6 sm:p-8 shadow-sm">
+          <div>
+            <span className="inline-flex items-center gap-1.5 rounded-full bg-emerald-100 px-3 py-1 text-xs font-bold text-[#1a4428]">
+              <Users className="h-3.5 w-3.5" />
+              <span>Docente</span>
+            </span>
+            <h1 className="mt-2 text-2xl sm:text-3xl font-extrabold tracking-tight text-slate-900">
+              Minhas Turmas & Códigos de Acesso
+            </h1>
+          </div>
+
+          <div className="mt-5 rounded-2xl border border-emerald-900/10 bg-white/90 p-4 sm:p-5 shadow-xs">
             <div className="flex items-start gap-3.5">
-              <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-[#27633b] text-white shadow-md">
-                <KeyRound className="h-6 w-6" />
+              <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-[#27633b] text-white shadow-sm">
+                <KeyRound className="h-5 w-5" />
               </div>
               <div>
-                <h2 className="text-base font-extrabold text-[#174b32]">
+                <h2 className="text-sm sm:text-base font-extrabold text-[#174b32]">
                   Como funciona o acesso dos alunos aos canteiros?
                 </h2>
-                <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-2xl">
-                  Ao cadastrar uma turma, o Terrarium gera um <strong>Código Curto</strong> (ex: <code className="bg-emerald-100/80 px-1.5 py-0.5 rounded text-emerald-900 font-bold">AGRO-459</code>).
-                  Basta escrever este código no quadro da sala. Quando o discente logar com o e-mail institucional e digitar o código, ele terá acesso automático aos canteiros vinculados para registrar suas atividades de campo.
+                <p className="mt-1 text-xs text-slate-600 leading-relaxed max-w-3xl">
+                  Ao cadastrar uma turma, o Terrarium gera um <strong>Código Curto</strong> (ex:{' '}
+                  <code className="bg-emerald-100/80 px-1.5 py-0.5 rounded text-emerald-900 font-bold">
+                    AGRO-459
+                  </code>
+                  ). Basta escrever este código no quadro da sala. Quando o discente logar com o e-mail
+                  institucional e digitar o código, ele terá acesso automático aos canteiros vinculados
+                  para registrar suas atividades de campo.
                 </p>
               </div>
             </div>
-
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setModalNovaTurma(true)}
-              leftIcon={<Plus className="h-4 w-4" />}
-            >
-              Nova Turma
-            </Button>
           </div>
-        </div>
+        </section>
 
         {/* Listagem de Turmas */}
-        <div className="space-y-4">
-          <div className="flex items-center justify-between">
+        <section className="space-y-4">
+          <div className="flex flex-wrap items-center justify-between gap-3">
             <div className="flex items-center gap-2">
               <Users className="h-5 w-5 text-[#27633b]" />
               <h2 className="text-lg font-bold text-slate-900">
                 Turmas Ativas ({turmas.length})
               </h2>
             </div>
-            <span className="text-xs text-slate-400">
-              Copie o código e envie para os alunos da disciplina
-            </span>
+
+            <div className="flex items-center gap-3">
+              <span className="text-xs text-slate-500">
+                Copie o código e envie para os alunos da disciplina
+              </span>
+              {turmas.length > 0 && (
+                <Button
+                  type="button"
+                  variant="primary"
+                  size="sm"
+                  onClick={() => setModalNovaTurma(true)}
+                  leftIcon={<Plus className="h-4 w-4" />}
+                >
+                  Nova Turma
+                </Button>
+              )}
+            </div>
           </div>
 
           {turmas.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-12 text-center">
+            <div className="rounded-3xl border border-dashed border-emerald-900/20 bg-white p-12 text-center shadow-xs">
               <Users className="mx-auto h-12 w-12 text-slate-300" />
               <h3 className="mt-3 text-base font-bold text-slate-700">
                 Nenhuma turma cadastrada no momento
               </h3>
-              <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">
-                Crie sua primeira turma para gerar códigos de acesso aos alunos e designar canteiros práticos da horta.
-              </p>
               <div className="mt-5">
                 <Button
                   type="button"
@@ -216,7 +222,7 @@ export const TurmasProfessorPage: React.FC = () => {
                 return (
                   <div
                     key={turma.id}
-                    className="flex flex-col justify-between rounded-3xl border border-stone-200/90 bg-white p-6 shadow-xs hover:shadow-md transition"
+                    className="flex flex-col justify-between rounded-3xl border border-emerald-900/10 bg-white p-6 shadow-sm hover:shadow-md transition"
                   >
                     <div>
                       {/* Topo do Card: Nome, Tag de UEP e Botão Excluir */}
@@ -319,7 +325,7 @@ export const TurmasProfessorPage: React.FC = () => {
               })}
             </div>
           )}
-        </div>
+        </section>
       </main>
 
       {/* Modal: Criar Nova Turma */}
