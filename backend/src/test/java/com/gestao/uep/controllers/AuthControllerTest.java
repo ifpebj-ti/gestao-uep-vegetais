@@ -117,18 +117,20 @@ class AuthControllerTest {
     }
 
     @Test
-    void retornaEnvelopeComumQuandoParametroTokenEstaAusente() throws Exception {
+    void getSemTokenLegadoRetorna405ComEnvelopeComum() throws Exception {
         String requestId = "00000000-0000-0000-0000-000000000245";
+        when(verificationTokenService.confirmarLegado(null))
+                .thenThrow(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED));
 
         mockMvc.perform(get("/api/auth/confirmar-email").header(RequestId.HEADER, requestId))
-                .andExpect(status().isBadRequest())
+                .andExpect(status().isMethodNotAllowed())
                 .andExpect(header().string(RequestId.HEADER, requestId))
                 .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
                 .andExpect(content().json("""
-                        {"codigo":"DADOS_INVALIDOS","erro":"Revise os dados enviados","requestId":"%s"}
+                        {"codigo":"METODO_NAO_SUPORTADO","erro":"Método HTTP não suportado","requestId":"%s"}
                         """.formatted(requestId), STRICT));
 
-        verifyNoInteractions(verificationTokenService);
+        verify(verificationTokenService).confirmarLegado(null);
     }
 
     @Test

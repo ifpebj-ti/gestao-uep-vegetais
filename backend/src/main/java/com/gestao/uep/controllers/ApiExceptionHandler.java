@@ -48,7 +48,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class})
-    public ResponseEntity<ApiErrorResponse> argumentoInvalido() {
+    public ResponseEntity<ApiErrorResponse> argumentoInvalido(Exception exception) {
         return erroPadrao(HttpStatus.BAD_REQUEST, EMPTY);
     }
 

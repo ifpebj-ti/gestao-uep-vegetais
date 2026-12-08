@@ -123,6 +123,16 @@ class EmailVerificationTokenServiceTest {
     }
 
     @Test
+    void rejeitaTokenAusenteNoEndpointLegadoComoMetodoNaoSuportado() {
+        assertThatThrownBy(() -> service().confirmarLegado(null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .extracting("statusCode")
+                .isEqualTo(org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED);
+
+        verifyNoInteractions(repository, usuarioRepository, auditoria);
+    }
+
+    @Test
     void deveConfirmarTokenLegadoAindaValido() throws Exception {
         Usuario usuario = usuarioNaoVerificado();
         String tokenBruto = "token-anterior";

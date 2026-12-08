@@ -17,6 +17,7 @@ import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.infra.auditoria.RequestId;
 import com.gestao.uep.infra.auditoria.RequestIdFilter;
+import com.gestao.uep.infra.security.ApiSecurityErrorHandler;
 import com.gestao.uep.infra.security.SecurityConfigurations;
 import com.gestao.uep.infra.security.SecurityFilter;
 import com.gestao.uep.services.FruticulturaConflictException;
@@ -74,6 +75,7 @@ import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppC
 @WebMvcTest(controllers = FruticulturaController.class)
 @Import({
         SecurityConfigurations.class,
+        ApiSecurityErrorHandler.class,
         ApiExceptionHandler.class,
         FruticulturaControllerTest.TestBeans.class
 })

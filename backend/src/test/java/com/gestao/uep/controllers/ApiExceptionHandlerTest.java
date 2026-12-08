@@ -13,6 +13,7 @@ import org.springframework.validation.BindingResult;
 import org.springframework.validation.FieldError;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.web.bind.MethodArgumentNotValidException;
+import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -61,6 +62,8 @@ class ApiExceptionHandlerTest {
         assertResposta(handler.dadosInvalidos(exception), 400, "DADOS_INVALIDOS", "Revise os dados enviados");
         assertResposta(handler.recursoNaoEncontrado(new RecursoNaoEncontradoException("detalhe privado")),
                 404, "RECURSO_NAO_ENCONTRADO", "Recurso não encontrado");
+        assertResposta(handler.argumentoInvalido(new MissingServletRequestParameterException("token", "String")),
+                400, "DADOS_INVALIDOS", "Revise os dados enviados");
     }
 
     @Test

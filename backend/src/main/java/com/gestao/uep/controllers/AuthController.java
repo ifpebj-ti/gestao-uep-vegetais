@@ -188,7 +188,7 @@ public class AuthController {
     }
 
     @GetMapping("/confirmar-email")
-    public ResponseEntity<?> confirmarEmailLegado(@RequestParam String token) {
+    public ResponseEntity<?> confirmarEmailLegado(@RequestParam(required = false) String token) {
         verificationTokenService.confirmarLegado(token);
         return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
     }
