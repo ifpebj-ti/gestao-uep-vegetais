@@ -162,8 +162,8 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura atualizada por Olericultura", "entregue",
-                                false, null, null, "2026-12-01")))
+                        .content(fichaJson("Cultura atualizada por Olericultura", null,
+                                null, null, null, null)))
                 .andExpect(status().isOk());
         assertThat(fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow().getCultura())
                 .isEqualTo("Cultura atualizada por Olericultura");
@@ -294,8 +294,10 @@ class AuthorizationBoundaryIT {
             mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                             .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(fichaJson("Cultura indevida", statusInvalido, false, null, null, "2026-12-01")))
-                    .andExpect(status().isForbidden());
+                            .content(fichaJson("Cultura indevida", statusInvalido, null, null, null, null)))
+                    .andExpect(statusInvalido.trim().equalsIgnoreCase("aprovado")
+                            ? status().isForbidden()
+                            : status().isBadRequest());
         }
 
         FichaCampo aposRejeicoes = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
@@ -307,16 +309,17 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura pendente", " PENDENTE ", false, null, null, "2026-12-01")))
+                        .content(fichaJson("Cultura pendente", null, null, null, null, null)))
                 .andExpect(status().isOk());
         assertThat(fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow().getStatusEntrega())
-                .isEqualTo("pendente");
+                .isEqualTo("entregue");
 
-        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+        mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura avaliada", "aprovado", true,
-                                "2026-12-06", "Parecer docente legitimo", "2026-12-01")))
+                        .content(objectMapper.writeValueAsString(
+                                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
+                                        "Parecer docente legitimo"))))
                 .andExpect(status().isOk());
         FichaCampo avaliadaProfessor = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(avaliadaProfessor.getStatusEntrega()).isEqualTo("aprovado");
@@ -324,10 +327,17 @@ class AuthorizationBoundaryIT {
         assertThat(avaliadaProfessor.getParecer()).isEqualTo("Parecer docente legitimo");
 
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fichaJson("Cultura após aprovação", null, null, null, null, null)))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
                         .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura avaliada", "aprovado", true,
-                                "2026-12-06", "Parecer administrativo legitimo", "2026-12-01")))
+                        .content(objectMapper.writeValueAsString(
+                                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
+                                        "Parecer administrativo legitimo"))))
                 .andExpect(status().isOk());
         FichaCampo avaliadaAdmin = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(avaliadaAdmin.getStatusEntrega()).isEqualTo("aprovado");
@@ -340,7 +350,7 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura do aluno", "entregue", false, null, null, "2026-12-01")))
+                        .content(fichaJson("Cultura do aluno", null, null, null, null, null)))
                 .andExpect(status().isOk());
 
         FichaCampo depoisDoAluno = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
@@ -357,8 +367,8 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura alterada após visto", "aprovado", true,
-                                "2026-12-05", "Aprovado pelo professor", "2026-12-01")))
+                        .content(fichaJson("Cultura alterada após visto", null, null,
+                                null, null, null)))
                 .andExpect(status().isOk());
 
         FichaCampo reaberta = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
@@ -428,7 +438,7 @@ class AuthorizationBoundaryIT {
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null);
     }
 
-    private String fichaJson(String cultura, String status, boolean visto, String dataVisto,
+    private String fichaJson(String cultura, String status, Boolean visto, String dataVisto,
                              String parecer, String dataEntrega) {
         try {
             return objectMapper.writeValueAsString(new AtualizarFichaCampoDTO(
