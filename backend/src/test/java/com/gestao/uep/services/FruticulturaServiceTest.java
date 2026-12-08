@@ -269,6 +269,28 @@ class FruticulturaServiceTest {
     }
 
     @Test
+    void atualizacaoAuditaPassoERotacaoDaQuadraNaEscalaPersistida() {
+        when(quadraRepository.findAtivaComCulturasById(quadra.getId())).thenReturn(Optional.of(quadra));
+        when(quadraRepository.saveAndFlush(quadra)).thenReturn(quadra);
+
+        var abaixoDoLimite = service.atualizarQuadra(quadra.getId(), quadraComPassoERotacao("1.00049", "-0.00049"),
+                professor);
+        assertThat(abaixoDoLimite.passoXPx()).isEqualTo(new BigDecimal("1.00049"));
+        assertThat(abaixoDoLimite.rotacaoGraus()).isEqualTo(new BigDecimal("-0.00049"));
+        verifyNoInteractions(auditoria);
+
+        var noLimite = service.atualizarQuadra(quadra.getId(), quadraComPassoERotacao("1.0005", "-0.0005"), professor);
+        assertThat(noLimite.passoXPx()).isEqualTo(new BigDecimal("1.0005"));
+        assertThat(noLimite.rotacaoGraus()).isEqualTo(new BigDecimal("-0.0005"));
+        Map<String, Object> antes = estadoQuadra(input(0L), true);
+        Map<String, Object> depois = new LinkedHashMap<>(antes);
+        depois.put("passoXPx", new BigDecimal("1.001"));
+        depois.put("rotacaoGraus", new BigDecimal("-0.001"));
+        verify(auditoria).registrar(professor, "quadra_pomar.atualizada", "quadra_pomar", quadra.getId(),
+                antes, depois, "SUCESSO");
+    }
+
+    @Test
     void removerQuadraInativaQuadraRemovePlantasELimpaResponsaveis() {
         PlantaPomar planta = new PlantaPomar(quadra, "P-01", "Banana", 0, 0, EstadoPlantaPomar.ATIVA);
         UUID plantaId = UUID.randomUUID();
@@ -539,11 +561,11 @@ class FruticulturaServiceTest {
                 "origemXPx", dados.origemXPx(), "origemYPx", dados.origemYPx(),
                 "colunas", dados.colunas(), "linhas", dados.linhas()
         ));
-        estado.put("passoXPx", dados.passoXPx().stripTrailingZeros());
-        estado.put("passoYPx", dados.passoYPx().stripTrailingZeros());
-        estado.put("larguraPx", dados.larguraPx().stripTrailingZeros());
-        estado.put("alturaPx", dados.alturaPx().stripTrailingZeros());
-        estado.put("rotacaoGraus", dados.rotacaoGraus().stripTrailingZeros());
+        estado.put("passoXPx", dados.passoXPx().setScale(3));
+        estado.put("passoYPx", dados.passoYPx().setScale(3));
+        estado.put("larguraPx", dados.larguraPx().setScale(3));
+        estado.put("alturaPx", dados.alturaPx().setScale(3));
+        estado.put("rotacaoGraus", dados.rotacaoGraus().setScale(3));
         estado.put("ativo", ativo);
         return estado;
     }
@@ -559,6 +581,14 @@ class FruticulturaServiceTest {
                 "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
                 List.of("Banana"), 1, 1, 4, 2,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, versao
+        );
+    }
+
+    private QuadraPomarInputDTO quadraComPassoERotacao(String passoXPx, String rotacaoGraus) {
+        return new QuadraPomarInputDTO(
+                "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
+                List.of("Banana"), 1, 1, 4, 2, new BigDecimal(passoXPx),
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, new BigDecimal(rotacaoGraus), 0L
         );
     }
 

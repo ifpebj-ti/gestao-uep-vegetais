@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
@@ -19,6 +20,8 @@ import java.util.UUID;
 
 @Service
 public class ModeloCultivoService {
+
+    private static final int ESCALA_DECIMAL_MODELO = 4;
 
     private final ModeloCultivoRepository repository;
     private final CanteiroAuthorizationService authorizationService;
@@ -124,7 +127,7 @@ public class ModeloCultivoService {
     }
 
     private BigDecimal decimalParaAuditoria(BigDecimal valor) {
-        return valor == null ? null : valor.stripTrailingZeros();
+        return valor == null ? null : valor.setScale(ESCALA_DECIMAL_MODELO, RoundingMode.HALF_UP);
     }
 
     private boolean mesmosDadosDeCriacao(ModeloCultivo existente, AtualizarModeloCultivoDTO dados, String uep) {
