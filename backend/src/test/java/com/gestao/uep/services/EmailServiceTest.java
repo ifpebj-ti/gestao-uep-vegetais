@@ -33,7 +33,10 @@ class EmailServiceTest {
         SimpleMailMessage mensagem = captor.getValue();
         assertThat(mensagem.getFrom()).isEqualTo("no-reply@belojardim.ifpe.edu.br");
         assertThat(mensagem.getTo()).containsExactly("maria@discente.ifpe.edu.br");
-        assertThat(mensagem.getText()).contains("http://localhost:5173/confirm-email?token=token-secreto");
+        assertThat(mensagem.getText())
+                .contains("http://localhost:5173/api/auth/confirmacao#token=token-secreto")
+                .contains("expira em 1 hora")
+                .doesNotContain("?token=");
         assertThat(mensagem.getText()).doesNotContain("senha");
     }
 }

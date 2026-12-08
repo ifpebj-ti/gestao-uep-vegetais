@@ -93,7 +93,8 @@ public class SecurityConfigurations {
                         .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                         // Rotas publicas de autenticacao
                         .requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email",
+                                "/api/auth/confirmacao", "/api/auth/confirmacao-script").permitAll()
                         // Actuator health check (usado pelo Docker)
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(rotasAdministrativas).hasRole("ADMIN")

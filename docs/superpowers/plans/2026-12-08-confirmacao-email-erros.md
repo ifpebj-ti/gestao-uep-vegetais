@@ -148,7 +148,7 @@ Commit: `fix(auth): confirm new email tokens with POST`
 - New confirmation emails link to `${frontendUrl}/api/auth/confirmacao#token=${encodedVersionedToken}`.
 - The page script reads `#token=`, calls `history.replaceState` to remove query and fragment, fills the token field, and waits for submit. Submit obtains CSRF JSON from `/api/auth/csrf`, then POSTs `{"token":"..."}` to `/api/auth/confirmar-email` with `X-XSRF-TOKEN` and same-origin credentials. Manual entry accepts valid older tokens through POST.
 
-- [ ] **Step 1: Add failing page, link, security, and no-auto-submit tests**
+- [x] **Step 1: Add failing page, link, security, and no-auto-submit tests**
 
 Test that the backend route returns HTML and a route-specific restrictive CSP, the script route returns JavaScript content, new email text contains a fragment link and one-hour expiry text, the public page routes work through Spring Security, and the existing CSRF policy still rejects POST without its token. Test script behavior with a small DOM harness or focused unit assertions: URL replacement occurs before POST, and POST only occurs after explicit form submission.
 
@@ -156,11 +156,11 @@ Run: `mvn --batch-mode -Dtest=ConfirmacaoEmailPageControllerTest,EmailServiceTes
 
 Expected: page and script endpoints are absent, links still use query parameters, and the email copy still states 24 hours.
 
-- [ ] **Step 2: Add backend-owned page and safe email links**
+- [x] **Step 2: Add backend-owned page and safe email links**
 
 Serve the two classpath resources from the controller with `text/html` and `application/javascript`. Set a route-specific CSP allowing only same-origin script and API calls, plus `Referrer-Policy: no-referrer`; keep all other security headers. Permit public GET for the two confirmation resources. Update only email construction in the backend: confirmation links use the backend page path and fragment; professor invitation links remain unchanged and continue to say 24 hours.
 
-- [ ] **Step 3: Re-run focused tests and commit**
+- [x] **Step 3: Re-run focused tests and commit**
 
 Run: `mvn --batch-mode -Dtest=ConfirmacaoEmailPageControllerTest,EmailServiceTest,SecurityConfigurationsWebTest test`
 

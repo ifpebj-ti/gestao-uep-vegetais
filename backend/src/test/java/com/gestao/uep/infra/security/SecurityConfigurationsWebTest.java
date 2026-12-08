@@ -38,6 +38,7 @@ import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = SecurityConfigurationsWebTest.SecurityProbeController.class)
 @Import({SecurityConfigurations.class, ApiSecurityErrorHandler.class,
+        com.gestao.uep.controllers.ConfirmacaoEmailPageController.class,
         SecurityConfigurationsWebTest.SecurityProbeController.class,
         SecurityConfigurationsWebTest.SecurityTestBeans.class})
 @TestPropertySource(properties = "app.cors.allowed-origins=http://localhost:5173")
@@ -125,6 +126,25 @@ class SecurityConfigurationsWebTest {
         mockMvc.perform(post("/api/auth/logout").with(csrf()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+    }
+
+    @Test
+    void permitePaginaEJavascriptPublicosDeConfirmacao() throws Exception {
+        mockMvc.perform(get("/api/auth/confirmacao"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+
+        mockMvc.perform(get("/api/auth/confirmacao-script"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/javascript"));
+    }
+
+    @Test
+    void exigeCsrfParaPostDeConfirmacaoDeEmail() throws Exception {
+        mockMvc.perform(post("/api/auth/confirmar-email").content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
     }
 
     @Test
