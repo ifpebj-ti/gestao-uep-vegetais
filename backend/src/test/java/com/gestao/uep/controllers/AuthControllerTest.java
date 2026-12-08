@@ -24,6 +24,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.MDC;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -389,8 +390,8 @@ class AuthControllerTest {
         var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(response.getBody()).isEqualTo(Map.of(
-                "erro", "Nao foi possivel autenticar com esta conta institucional."));
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "CREDENCIAIS_INVALIDAS", "Nao foi possivel autenticar com esta conta institucional.", null));
         verify(usuarioRepository).findByGoogleSubject("google-sub-docente");
         verify(usuarioRepository).findByEmailForUpdate(email);
         org.mockito.Mockito.verifyNoMoreInteractions(usuarioRepository);
@@ -449,12 +450,54 @@ class AuthControllerTest {
     @Test
     void deveRetornarNaoAutorizadoQuandoTokenGoogleForInvalido() {
         when(googleIdentityService.validar("credencial-invalida"))
-                .thenThrow(new GoogleAuthenticationException("ID token Google invalido"));
+                .thenThrow(new GoogleAuthenticationException("detalhe privado do token"));
 
         var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-invalida"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "CREDENCIAIS_INVALIDAS", "Não foi possível autenticar com credenciais Google", null));
         verifyNoInteractions(usuarioRepository, passwordEncoder, tokenService, auditoria);
+    }
+
+    @Test
+    void loginGoogleRetornaErroDeTokenComRequestIdSemDetalhePrivado() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(googleIdentityService.validar("credencial-invalida"))
+                .thenThrow(new GoogleAuthenticationException("segredo de credencial"));
+
+        mockMvc.perform(post("/api/auth/login/google")
+                        .header(RequestId.HEADER, requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"credential":"credencial-invalida"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"CREDENCIAIS_INVALIDAS","erro":"Não foi possível autenticar com credenciais Google","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+    }
+
+    @Test
+    void loginGoogleRetornaEnvelopeComRequestIdParaDominioNaoInstitucional() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(googleIdentityService.validar("credencial-pessoal"))
+                .thenReturn(new GoogleIdentity("google-sub-pessoal", "ana@gmail.com", "Ana", "gmail.com"));
+        when(emailInstitucionalService.normalizar("ana@gmail.com")).thenReturn("ana@gmail.com");
+        when(emailInstitucionalService.identificarPapel("ana@gmail.com")).thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/auth/login/google")
+                        .header(RequestId.HEADER, requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"credential":"credencial-pessoal"}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"REGRA_NEGOCIO","erro":"Use uma conta Google institucional de aluno ou professor","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
     }
 
     @Test
@@ -617,10 +660,14 @@ class AuthControllerTest {
 
     @Test
     void deveRetornar401EmMeQuandoUsuarioNaoAutenticado() {
+        MDC.put(RequestId.MDC_KEY, "req-245");
         var response = controller.me(null);
+        MDC.remove(RequestId.MDC_KEY);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "AUTENTICACAO_NECESSARIA", "Autenticação necessária", "req-245"));
     }
 
     @Test
@@ -632,7 +679,7 @@ class AuthControllerTest {
         var response = controller.logout(usuario);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsEntry("message", "Sessao encerrada com sucesso");
+        assertThat(response.getBody()).isEqualTo(Map.of("message", "Sessao encerrada com sucesso"));
         assertThat(usuario.getVersaoSessao()).isEqualTo(versaoInicial + 1);
         verify(auditoria).registrar(usuario, "conta.sessao.revogada", "conta", usuario.getId().toString(),
                 Map.of("versaoSessao", versaoInicial), Map.of("versaoSessao", versaoInicial + 1), "SUCESSO");
@@ -640,10 +687,14 @@ class AuthControllerTest {
 
     @Test
     void deveRetornar401EmLogoutQuandoUsuarioNaoAutenticado() {
+        MDC.put(RequestId.MDC_KEY, "req-245");
         var response = controller.logout(null);
+        MDC.remove(RequestId.MDC_KEY);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "AUTENTICACAO_NECESSARIA", "Autenticação necessária", "req-245"));
         verifyNoInteractions(auditoria);
     }
 

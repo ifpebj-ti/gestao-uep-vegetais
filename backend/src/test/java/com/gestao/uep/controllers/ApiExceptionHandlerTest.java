@@ -1,6 +1,7 @@
 package com.gestao.uep.controllers;
 
 import com.gestao.uep.infra.auditoria.RequestId;
+import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.RecursoNaoEncontradoException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
@@ -99,6 +100,23 @@ class ApiExceptionHandlerTest {
     }
 
     @Test
+    void converteExcecoesNaoPrevistasEmErroInternoSeguroERastreavel() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        var mvc = MockMvcBuilders.standaloneSetup(new ControllerDeTeste())
+                .setControllerAdvice(handler)
+                .addFilters(new RequestIdFilter())
+                .build();
+
+        mvc.perform(get("/erro-interno").header(RequestId.HEADER, requestId))
+                .andExpect(status().isInternalServerError())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().contentTypeCompatibleWith(APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"codigo":"ERRO_INTERNO","erro":"Não foi possível concluir a operação","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+    }
+
+    @Test
     void classificaIntegridadeNaoUnicaEUnicidadeDesconhecidaComoConflitoGenerico() {
         for (String sqlState : List.of("23503", "23505")) {
             var exception = new DataIntegrityViolationException("detalhe privado",
@@ -138,6 +156,11 @@ class ApiExceptionHandlerTest {
         void regra() {
             throw new ResponseStatusException(HttpStatus.UNPROCESSABLE_CONTENT, "detalhe privado",
                     new IllegalStateException("causa privada"));
+        }
+
+        @GetMapping("/erro-interno")
+        void erroInterno() {
+            throw new IllegalStateException("detalhe privado");
         }
     }
 }

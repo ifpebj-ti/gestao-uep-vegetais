@@ -34,6 +34,7 @@
 - Modify: `backend/src/test/java/com/gestao/uep/controllers/AuthExceptionHandlerTest.java`
 - Modify: `backend/src/test/java/com/gestao/uep/controllers/FruticulturaControllerTest.java`
 - Modify: `backend/src/test/java/com/gestao/uep/controllers/ProfessorAdminControllerTest.java`
+- Modify: `backend/src/test/java/com/gestao/uep/controllers/AuthControllerTest.java`
 
 **Interfaces:**
 - `ApiErrorResponse(String codigo, String erro, String requestId)` serializes the common error envelope; its factory reads the current MDC request ID.
@@ -43,15 +44,15 @@
 
 - [x] **Step 1: Add failing contract tests**
 
-In `ApiExceptionHandlerTest`, set `MDC.put(RequestId.MDC_KEY, "req-245")`, call the handler methods for validation, missing required parameter, missing resource, unsupported method/media, `ResponseStatusException`, and non-unique `DataIntegrityViolationException`, and assert the exact HTTP status, `codigo`, `requestId`, and a static `erro` that excludes exception details. Assert a 409 `ResponseStatusException` maps to `CONFLITO_ESTADO`, while non-unique `DataIntegrityViolationException` maps to `CONFLITO_INTEGRIDADE`. Clear MDC in `@AfterEach`. In `AuthExceptionHandlerTest`, assert disabled accounts and bad credentials produce identical 401 responses with the common envelope. In the existing Fruticultura controller test, cover unique violation and non-unique violation separately and assert both return 409 JSON without leaking SQL text. In Professor admin tests, assert its endpoint now uses the common envelope and a service state conflict returns `CONFLITO_ESTADO`.
+In `ApiExceptionHandlerTest`, set `MDC.put(RequestId.MDC_KEY, "req-245")`, call the handler methods for validation, missing required parameter, missing resource, unsupported method/media, `ResponseStatusException`, and non-unique `DataIntegrityViolationException`, and assert the exact HTTP status, `codigo`, `requestId`, and a static `erro` that excludes exception details. Add an MVC test proving an unexpected exception returns HTTP 500 with `ERRO_INTERNO`, a safe static message, and matching `X-Request-Id` body/header. Assert a 409 `ResponseStatusException` maps to `CONFLITO_ESTADO`, while non-unique `DataIntegrityViolationException` maps to `CONFLITO_INTEGRIDADE`. Clear MDC in `@AfterEach`. In `AuthExceptionHandlerTest`, assert disabled accounts and bad credentials produce identical 401 responses with the common envelope. In `AuthControllerTest`, verify invalid Google credentials and non-institutional domains use stable error envelopes and do not expose exception details. In the existing Fruticultura controller test, cover unique violation and non-unique violation separately and assert both return 409 JSON without leaking SQL text. In Professor admin tests, assert its endpoint now uses the common envelope and a service state conflict returns `CONFLITO_ESTADO`.
 
-Run: `mvn --batch-mode -Dtest=ApiExceptionHandlerTest,AuthExceptionHandlerTest,FruticulturaControllerTest,ProfessorAdminControllerTest test`
+Run: `mvn --batch-mode -Dtest=ApiExceptionHandlerTest,AuthExceptionHandlerTest,AuthControllerTest,FruticulturaControllerTest,ProfessorAdminControllerTest test`
 
 Expected: new cases fail because handlers for 405/415 are missing, integrity is still returned as 400 when non-unique, and local professor/auth handlers omit stable codes/request IDs.
 
 - [x] **Step 2: Implement the common safe envelope**
 
-Add one private response builder in `ApiExceptionHandler` that takes status/code/static message and adds `MDC.get(RequestId.MDC_KEY)`. Map `MissingServletRequestParameterException` to 400 `DADOS_INVALIDOS`; map `HttpRequestMethodNotSupportedException` to 405, `HttpMediaTypeNotSupportedException` to 415, `NoResourceFoundException` to 404, and `ResponseStatusException` by status, using `CONFLITO_ESTADO` for a 409 state conflict. Map database integrity failures to 409 `CONFLITO_INTEGRIDADE` without returning the SQL cause. Preserve specific known uniqueness codes using SQLSTATE and existing allowlisted constraint-name checks. Remove local exception methods from `ProfessorAdminController` so global mappings apply to it.
+Add one private response builder in `ApiExceptionHandler` that takes status/code/static message and adds `MDC.get(RequestId.MDC_KEY)`. Map `MissingServletRequestParameterException` to 400 `DADOS_INVALIDOS`; map `HttpRequestMethodNotSupportedException` to 405, `HttpMediaTypeNotSupportedException` to 415, `NoResourceFoundException` to 404, and `ResponseStatusException` by status, using `CONFLITO_ESTADO` for a 409 state conflict. Map unexpected exceptions to a generic 500 `ERRO_INTERNO` response without exception details. Map database integrity failures to 409 `CONFLITO_INTEGRIDADE` without returning the SQL cause. Preserve specific known uniqueness codes using SQLSTATE and existing allowlisted constraint-name checks. Return Google-login MVC errors using the same envelope and allowlisted static messages. Remove local exception methods from `ProfessorAdminController` so global mappings apply to it.
 
 - [x] **Step 3: Re-run focused tests and commit**
 

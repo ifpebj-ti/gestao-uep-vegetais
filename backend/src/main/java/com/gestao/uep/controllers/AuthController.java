@@ -121,10 +121,8 @@ public class AuthController {
             identidade = googleIdentityService.validar(dados.credential());
         } catch (GoogleAuthenticationException exception) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                    .body(Map.of(
-                            "codigo", "GOOGLE_TOKEN_INVALIDO",
-                            "erro", exception.getMessage()
-                    ));
+                    .body(ApiErrorResponse.of("CREDENCIAIS_INVALIDAS",
+                            "Não foi possível autenticar com credenciais Google"));
         }
 
         String email = emailInstitucionalService.normalizar(identidade.email());
@@ -135,7 +133,8 @@ public class AuthController {
                         identidade.dominioHospedado()
                 )) {
             return ResponseEntity.unprocessableEntity()
-                    .body(Map.of("erro", "Use uma conta Google institucional de aluno ou professor"));
+                    .body(ApiErrorResponse.of("REGRA_NEGOCIO",
+                            "Use uma conta Google institucional de aluno ou professor"));
         }
 
         Usuario usuario = usuarioRepository.findByGoogleSubject(identidade.subject());
@@ -232,19 +231,19 @@ public class AuthController {
         if (usuario == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
-                    .body(Map.of("erro", "Usuario nao autenticado"));
+                    .body(ApiErrorResponse.of("AUTENTICACAO_NECESSARIA", "Autenticação necessária"));
         }
         return ResponseEntity.ok(UsuarioPerfilDTO.from(usuario));
     }
 
     @PostMapping("/logout")
     @Transactional
-    public ResponseEntity<Map<String, String>> logout(@AuthenticationPrincipal Usuario usuario) {
+    public ResponseEntity<?> logout(@AuthenticationPrincipal Usuario usuario) {
         Usuario usuarioPersistido = usuario == null ? null : usuarioRepository.findByIdForUpdate(usuario.getId());
         if (usuarioPersistido == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
-                    .body(Map.of("erro", "Usuario nao autenticado"));
+                    .body(ApiErrorResponse.of("AUTENTICACAO_NECESSARIA", "Autenticação necessária"));
         }
         long versaoAnterior = usuarioPersistido.getVersaoSessao();
         usuarioPersistido.revogarSessao();
@@ -259,9 +258,9 @@ public class AuthController {
         auditoria.registrar(ator, acao, "conta", recurso.getId().toString(), antes, depois, "SUCESSO");
     }
 
-    private ResponseEntity<Map<String, String>> respostaLoginGoogleNegada() {
+    private ResponseEntity<ApiErrorResponse> respostaLoginGoogleNegada() {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
-                .body(Map.of("erro", RESPOSTA_LOGIN_GOOGLE));
+                .body(ApiErrorResponse.of("CREDENCIAIS_INVALIDAS", RESPOSTA_LOGIN_GOOGLE));
     }
 
     private static Map<String, Object> estadoDaConta(Usuario usuario) {

@@ -37,6 +37,7 @@ Atender à issue #245 removendo tokens novos das URLs de rede, evitando consumo 
 | 422 | `REGRA_NEGOCIO` | Regra de negócio já exposta como 422 |
 | 401 | `AUTENTICACAO_NECESSARIA` ou `CREDENCIAIS_INVALIDAS` | Bearer ausente/inválido ou login inválido |
 | 403 | `ACESSO_NEGADO` | CSRF inválido ou usuário autenticado sem permissão |
+| 5xx | `ERRO_INTERNO` | Exceção inesperada tratada pelo advice MVC |
 
 Cada corpo terá `codigo`, `erro` genérico e seguro e `requestId`. Respostas de 401/403 mantêm o status e os headers necessários (incluindo `WWW-Authenticate` para Bearer) com o envelope JSON comum.
 

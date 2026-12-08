@@ -99,6 +99,11 @@ public class ApiExceptionHandler {
         return conflitoIntegridade();
     }
 
+    @ExceptionHandler(Exception.class)
+    public ResponseEntity<ApiErrorResponse> erroInterno(Exception exception) {
+        return erroPadrao(HttpStatus.INTERNAL_SERVER_ERROR, EMPTY);
+    }
+
     private ResponseEntity<ApiErrorResponse> conflitoIntegridade() {
         return resposta(HttpStatus.CONFLICT, "CONFLITO_INTEGRIDADE",
                 "Os dados informados violam uma restrição de integridade", EMPTY);
