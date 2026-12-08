@@ -97,6 +97,17 @@ class AuditoriaServiceTest {
     }
 
     @Test
+    void aceitaChavesLegitimasComIpComoParteDeOutraPalavra() throws SQLException {
+        when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
+        Map<String, Object> snapshot = Map.of(
+                "membership", true, "membershipV4", true, "relationshipAddress", "interno");
+
+        emTransacao(status -> service().registrar(null, "acao", "tipo", "id", snapshot, null, "SUCESSO"));
+
+        assertThat(eventoGravado().getAntes()).isEqualTo(snapshot);
+    }
+
+    @Test
     void representaAtorAnonimoEGeraUuidQuandoNaoHaRequestId() throws SQLException {
         when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
 
@@ -125,7 +136,7 @@ class AuditoriaServiceTest {
     @ValueSource(strings = {
             "SeNhA", "PASSWORD", "senhaHash", "access_token", "JWT", "ClientSecret", "segredo",
             "AUTHORIZATION", "body", "E-Mail", "name", "nomeCompleto", "IP", "CLIENTIPADDRESS",
-            "requestIp", "requestip", "REQUESTIP"
+            "requestIp", "requestip", "REQUESTIP", "clientIpV4", "clientipv4", "CLIENTIPV4", "origem_ipv6_capturada"
     })
     void rejeitaChavesSensiveisAninhadasAntesDeGravar(String chaveSensivel) {
         Map<String, Object> depois = Map.of("estado", List.of(Map.of(chaveSensivel, "privado")));
