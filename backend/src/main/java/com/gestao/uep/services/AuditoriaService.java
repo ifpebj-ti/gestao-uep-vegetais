@@ -39,9 +39,12 @@ public class AuditoriaService {
             "authorization", "autorizacao", "body", "corpo", "email", "name", "nome",
             "credential", "credencial", "cookie", "query", "header", "cabecalho"
     );
+    private static final Pattern LIMITE_CAMEL_CASE = Pattern.compile(
+            "(?<=[a-z0-9])(?=[A-Z])|(?<=[A-Z])(?=[A-Z][a-z])");
     private static final Pattern PALAVRA_IP = Pattern.compile("(?:^|[^a-z0-9])ip(?:v[46])?(?:$|[^a-z0-9])");
     private static final Pattern CHAVE_IP_COMPOSTA = Pattern.compile(
-            "(?:request|client|remote|source|destination|proxy|endereco|origem|destino)?"
+            "(?:request|client|user|public|private|internal|external|remote|local|source|destination|proxy"
+                    + "|usuario|publico|privado|interno|externo|endereco|origem|destino)?"
                     + "ip(?:v[46])?(?:address|endereco|origem|destino)?");
 
     private final EventoAuditoriaRepository repository;
@@ -98,12 +101,12 @@ public class AuditoriaService {
     }
 
     private boolean chaveSensivel(String chave) {
-        String normalizada = Normalizer.normalize(chave, Normalizer.Form.NFKD)
-                .replaceAll("\\p{M}", "").toLowerCase(Locale.ROOT);
-        String compacta = normalizada.replaceAll("[^a-z0-9]", "");
+        String normalizada = Normalizer.normalize(chave, Normalizer.Form.NFKD).replaceAll("\\p{M}", "");
+        String palavras = LIMITE_CAMEL_CASE.matcher(normalizada).replaceAll(" ").toLowerCase(Locale.ROOT);
+        String compacta = palavras.replaceAll("[^a-z0-9]", "");
         return TERMOS_SENSIVEIS.stream().anyMatch(compacta::contains)
                 || CHAVE_IP_COMPOSTA.matcher(compacta).matches()
-                || PALAVRA_IP.matcher(normalizada).find();
+                || PALAVRA_IP.matcher(palavras).find();
     }
 
     private Object copiarValor(Object valor, Map<Object, Boolean> visitados) {
