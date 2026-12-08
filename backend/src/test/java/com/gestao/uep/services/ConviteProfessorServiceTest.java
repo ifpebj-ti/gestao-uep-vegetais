@@ -92,6 +92,11 @@ class ConviteProfessorServiceTest {
         ArgumentCaptor<ConviteProfessor> conviteCaptor = ArgumentCaptor.forClass(ConviteProfessor.class);
         verify(convites).save(conviteCaptor.capture());
         assertThat(conviteCaptor.getValue().estaAtivo(Instant.now())).isTrue();
+        Instant criadoEm = (Instant) org.springframework.test.util.ReflectionTestUtils.getField(
+                conviteCaptor.getValue(), "criadoEm");
+        Instant expiraEm = (Instant) org.springframework.test.util.ReflectionTestUtils.getField(
+                conviteCaptor.getValue(), "expiraEm");
+        assertThat(expiraEm).isEqualTo(criadoEm.plusSeconds(24 * 60 * 60));
         assertThat(envio.foiEnviado()).isFalse();
         verify(auditoria, never()).registrarResultadoEnvio(any(), any(), org.mockito.ArgumentMatchers.anyBoolean());
 

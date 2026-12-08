@@ -6,6 +6,7 @@ import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
+import com.gestao.uep.domain.usuario.dto.ConfirmacaoEmailDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
 import com.gestao.uep.infra.auditoria.RequestId;
@@ -40,6 +41,7 @@ import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.Optional;
@@ -127,6 +129,83 @@ class AuthControllerTest {
                         """.formatted(requestId), STRICT));
 
         verifyNoInteractions(verificationTokenService);
+    }
+
+    @Test
+    void confirmaTokenPorPostJson() throws Exception {
+        String token = "ce2_token-novo";
+        when(verificationTokenService.confirmar(token)).thenReturn(usuarioComum());
+
+        mockMvc.perform(post("/api/auth/confirmar-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"%s"}
+                                """.formatted(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("E-mail confirmado com sucesso"));
+
+        verify(verificationTokenService).confirmar(token);
+    }
+
+    @Test
+    void postAceitaTokenLegadoDuranteValidadeArmazenada() throws Exception {
+        when(verificationTokenService.confirmar("token-legado")).thenReturn(usuarioComum());
+
+        mockMvc.perform(post("/api/auth/confirmar-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"token-legado"}
+                                """))
+                .andExpect(status().isOk());
+
+        verify(verificationTokenService).confirmar("token-legado");
+    }
+
+    @Test
+    void getComTokenNovoRetorna405SemConsumirToken() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(verificationTokenService.confirmarLegado("ce2_token-novo"))
+                .thenThrow(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED));
+
+        mockMvc.perform(get("/api/auth/confirmar-email")
+                        .queryParam("token", "ce2_token-novo")
+                        .header(RequestId.HEADER, requestId))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"METODO_NAO_SUPORTADO","erro":"Método HTTP não suportado","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+
+        verify(verificationTokenService).confirmarLegado("ce2_token-novo");
+    }
+
+    @Test
+    void getComTokenLegadoAindaPodeConfirmarConta() throws Exception {
+        when(verificationTokenService.confirmarLegado("token-legado")).thenReturn(usuarioComum());
+
+        mockMvc.perform(get("/api/auth/confirmar-email").queryParam("token", "token-legado"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("E-mail confirmado com sucesso"));
+
+        verify(verificationTokenService).confirmarLegado("token-legado");
+    }
+
+    @Test
+    void postComTokenInvalidoNaoExpoeDetalhesDoServico() throws Exception {
+        when(verificationTokenService.confirmar("ce2_invalido"))
+                .thenThrow(new IllegalArgumentException("token secreto inválido"));
+        String requestId = "00000000-0000-0000-0000-000000000245";
+
+        mockMvc.perform(post("/api/auth/confirmar-email")
+                        .header(RequestId.HEADER, requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"ce2_invalido"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().json("""
+                        {"codigo":"DADOS_INVALIDOS","erro":"Revise os dados enviados","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
     }
 
     @Test
@@ -413,7 +492,7 @@ class AuthControllerTest {
     void deveConfirmarEmailComTokenValido() {
         when(verificationTokenService.confirmar("token-valido")).thenReturn(usuarioComum());
 
-        var response = controller.confirmarEmail("token-valido");
+        var response = controller.confirmarEmail(new ConfirmacaoEmailDTO("token-valido"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(verificationTokenService).confirmar("token-valido");

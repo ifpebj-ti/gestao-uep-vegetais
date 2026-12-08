@@ -3,6 +3,7 @@ package com.gestao.uep.controllers;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.domain.usuario.dto.ConfirmacaoEmailDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginResponseDTO;
@@ -34,6 +35,7 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.server.ResponseStatusException;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.nio.charset.StandardCharsets;
@@ -186,14 +188,15 @@ public class AuthController {
     }
 
     @GetMapping("/confirmar-email")
-    public ResponseEntity<?> confirmarEmail(@RequestParam String token) {
-        try {
-            verificationTokenService.confirmar(token);
-            return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
-        } catch (IllegalArgumentException exception) {
-            return ResponseEntity.badRequest()
-                    .body(Map.of("erro", exception.getMessage()));
-        }
+    public ResponseEntity<?> confirmarEmailLegado(@RequestParam String token) {
+        verificationTokenService.confirmarLegado(token);
+        return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
+    }
+
+    @PostMapping("/confirmar-email")
+    public ResponseEntity<?> confirmarEmail(@RequestBody @Valid ConfirmacaoEmailDTO dados) {
+        verificationTokenService.confirmar(dados.token());
+        return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
     }
 
     @PostMapping("/reenviar-confirmacao")

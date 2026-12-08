@@ -110,7 +110,7 @@ Commit: `fix(security): include request ids in auth errors`
 - `TokenEmail.gerarConfirmacao()` returns `ce2_` followed by the existing URL-safe random token; `TokenEmail.ehLegadoConfirmacao(String)` identifies unprefixed prior tokens.
 - `TokenEmail.VALIDADE_CONFIRMAR_EMAIL` is one hour; `TokenEmail.VALIDADE_CONVITE` remains 24 hours.
 
-- [ ] **Step 1: Add failing token and endpoint tests**
+- [x] **Step 1: Add failing token and endpoint tests**
 
 Assert new verification tokens carry the version prefix, their stored expiration is one hour after creation, invitation expiration stays 24 hours, POST with a JSON body confirms once for both new and old unprefixed tokens, and repeat/invalid/expired confirmation returns the same stable 400 code. Assert GET with a versioned token returns 405 without invoking confirmation, while GET with an old unprefixed token consumes it only if its persisted expiry is still active; expired legacy tokens fail uniformly.
 
@@ -118,11 +118,11 @@ Run: `mvn --batch-mode -Dtest=EmailVerificationTokenServiceTest,ConviteProfessor
 
 Expected: new assertions fail because all tokens currently share one 24-hour format and confirmation is GET-only.
 
-- [ ] **Step 2: Add versioned token issuance and POST contract**
+- [x] **Step 2: Add versioned token issuance and POST contract**
 
 Use `gerarConfirmacao()` only in `EmailVerificationTokenService`; set its expiration to one hour. Keep `TokenEmail.gerar()` and the 24-hour lifetime for professor invitation tokens. Add `ConfirmacaoEmailDTO` and POST handler; its service consumes either token format by hash. Retain GET consumption only for unprefixed tokens already issued by older versions; GET without a legacy token or with a `ce2_` token throws `ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED, ...)`, mapped to the stable 405 error envelope. The old-format branch can only consume database rows whose persisted expiry remains active, so no newly emitted token can use it.
 
-- [ ] **Step 3: Re-run focused tests and commit**
+- [x] **Step 3: Re-run focused tests and commit**
 
 Run: `mvn --batch-mode -Dtest=EmailVerificationTokenServiceTest,ConviteProfessorServiceTest,AuthControllerTest test`
 
