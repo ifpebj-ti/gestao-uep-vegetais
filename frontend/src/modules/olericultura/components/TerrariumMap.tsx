@@ -24,6 +24,10 @@ export interface TerrariumMapProps {
   isTeacherView?: boolean;
   canteiros?: CanteiroData[];
   terreno?: DimensoesTerreno | null;
+  /** Modo ambiente não interativo usado como plano de fundo vivo (ex.: tela de login) */
+  ambientMode?: boolean;
+  /** Callback opcional acionado assim que o primeiro frame WebGL é renderizado */
+  onReady?: () => void;
 }
 
 // Shared invisible material for fast raycast hitboxes (mesh.visible = true, material.visible = false)
@@ -39,10 +43,27 @@ export function isSetorInfraestrutura(id?: string, tipo?: string): boolean {
 }
 
 export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
-  ({ selectedCanteiroId, onSelectCanteiro, filterStatus, searchQuery, canteiros, terreno }, ref) => {
+  (
+    {
+      selectedCanteiroId,
+      onSelectCanteiro,
+      filterStatus,
+      searchQuery,
+      canteiros,
+      terreno,
+      ambientMode = false,
+      onReady,
+    },
+    ref
+  ) => {
     const containerRef = useRef<HTMLDivElement>(null);
     const tooltipRef = useRef<HTMLDivElement>(null);
     const onSelectCanteiroRef = useRef(onSelectCanteiro);
+    const onReadyRef = useRef(onReady);
+
+    useEffect(() => {
+      onReadyRef.current = onReady;
+    }, [onReady]);
 
     const listaCanteirosAtual = canteiros ?? [];
     const terrenoAtual = terreno ?? DIMENSOES_TERRENO_PADRAO;
@@ -219,24 +240,59 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       const width = container.clientWidth || 800;
       const height = container.clientHeight || 600;
 
+      // 0. WEBGL GUARD (Antes de criar cena/refs para evitar cena órfã sem cleanup)
+      if (typeof WebGLRenderingContext === 'undefined') {
+        return;
+      }
+      let renderer: THREE.WebGLRenderer;
+      try {
+        renderer = new THREE.WebGLRenderer({
+          antialias: true,
+          alpha: false,
+          powerPreference: 'high-performance',
+        });
+      } catch {
+        return;
+      }
+
       // 1. SCENE (Clean warm cream background, no grayish fog)
       const scene = new THREE.Scene();
       scene.background = new THREE.Color('#f5f8f3');
       sceneRef.current = scene;
 
       // 2. CAMERA
-      const camera = new THREE.PerspectiveCamera(42, width / height, 0.5, 350);
+      const camera = new THREE.PerspectiveCamera(ambientMode ? 40 : 42, width / height, 0.5, 350);
       camera.position.copy(DEFAULT_CAM_POS);
       cameraRef.current = camera;
 
+      // Calcula enquadramento simétrico no modo ambiente para o card centralizado,
+      // mantendo canteiros, árvores, caminhos e estruturas visíveis em torno do formulário
+      const getAmbientFraming = (viewportW: number) => {
+        const isDesktop = viewportW >= 1280;
+        const isTablet = viewportW >= 768;
+
+        const distanceScale = isDesktop ? 0.92 : isTablet ? 0.98 : 1.08;
+
+        const baseTarget = new THREE.Vector3(
+          DEFAULT_CAM_TARGET.x,
+          0.2,
+          DEFAULT_CAM_TARGET.z - 1.2
+        );
+        const offset = new THREE.Vector3(11.5, 24.0, 22.5).multiplyScalar(distanceScale);
+        const basePosition = baseTarget.clone().add(offset);
+
+        return { baseTarget, basePosition };
+      };
+
+      let ambientFraming = ambientMode ? getAmbientFraming(width) : null;
+      if (ambientFraming) {
+        camera.position.copy(ambientFraming.basePosition);
+        camera.lookAt(ambientFraming.baseTarget);
+      }
+
       // 3. RENDERER (NoToneMapping prevents ACES grayish desaturation)
-      const renderer = new THREE.WebGLRenderer({
-        antialias: true,
-        alpha: false,
-        powerPreference: 'high-performance',
-      });
       renderer.setSize(width, height);
-      renderer.setPixelRatio(Math.min(window.devicePixelRatio, 1.75));
+      renderer.setPixelRatio(Math.min(window.devicePixelRatio || 1, ambientMode ? 1.5 : 1.75));
       renderer.shadowMap.enabled = true;
       renderer.shadowMap.type = THREE.PCFShadowMap;
       renderer.shadowMap.autoUpdate = false;
@@ -244,11 +300,12 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       renderer.toneMapping = THREE.NoToneMapping;
       container.innerHTML = '';
       container.appendChild(renderer.domElement);
-      renderer.domElement.style.cursor = 'grab';
+      renderer.domElement.style.cursor = ambientMode ? 'default' : 'grab';
       rendererRef.current = renderer;
 
       // 4. CONTROLS
       const controls = new OrbitControls(camera, renderer.domElement);
+      controls.enabled = !ambientMode;
       controls.enableDamping = true;
       controls.dampingFactor = 0.07;
       controls.rotateSpeed = 0.85;
@@ -257,7 +314,7 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       controls.maxPolarAngle = Math.PI / 2.08;
       controls.minDistance = 6;
       controls.maxDistance = 75;
-      controls.target.copy(DEFAULT_CAM_TARGET);
+      controls.target.copy(ambientFraming ? ambientFraming.baseTarget : DEFAULT_CAM_TARGET);
       controls.update();
       controlsRef.current = controls;
 
@@ -469,40 +526,97 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
         }
       };
 
-      container.addEventListener('mousemove', handlePointerMove, { passive: true });
-      container.addEventListener('mousedown', handlePointerDown, { passive: true });
-      window.addEventListener('mouseup', handlePointerUp, { passive: true });
-      container.addEventListener('click', handleClick);
+      if (!ambientMode) {
+        container.addEventListener('mousemove', handlePointerMove, { passive: true });
+        container.addEventListener('mousedown', handlePointerDown, { passive: true });
+        window.addEventListener('mouseup', handlePointerUp, { passive: true });
+        container.addEventListener('click', handleClick);
+      }
 
       // 9. SMOOTH ANIMATION LOOP (Single controls.update() per frame for fluid rotation)
-      const animate = () => {
-        animationFrameRef.current = requestAnimationFrame(animate);
-        if (document.hidden) return;
+      const prefersReducedMotion =
+        ambientMode &&
+        typeof window !== 'undefined' &&
+        typeof window.matchMedia === 'function' &&
+        window.matchMedia('(prefers-reduced-motion: reduce)').matches;
 
-        controls.update();
-        renderer.render(scene, camera);
+      const startTime = performance.now();
+      let readyNotified = false;
+      const notifyReadyOnce = () => {
+        if (!readyNotified) {
+          readyNotified = true;
+          onReadyRef.current?.();
+        }
       };
-      animate();
 
-      // 10. RESIZE LISTENER
+      const renderAmbientFrame = (now: number) => {
+        if (!ambientFraming) return;
+        const elapsedSec = (now - startTime) * 0.001;
+        const swayX = prefersReducedMotion ? 0 : Math.sin(elapsedSec * 0.22) * 1.15;
+        const swayZ = prefersReducedMotion ? 0 : Math.cos(elapsedSec * 0.16) * 0.75;
+        camera.position.set(
+          ambientFraming.basePosition.x + swayX,
+          ambientFraming.basePosition.y,
+          ambientFraming.basePosition.z + swayZ
+        );
+        camera.lookAt(ambientFraming.baseTarget);
+        renderer.render(scene, camera);
+        notifyReadyOnce();
+      };
+
+      if (ambientMode && prefersReducedMotion) {
+        renderAmbientFrame(startTime);
+      } else {
+        const animate = (now = performance.now()) => {
+          animationFrameRef.current = requestAnimationFrame(animate);
+          if (document.hidden) return;
+
+          if (ambientMode) {
+            renderAmbientFrame(now);
+          } else {
+            controls.update();
+            renderer.render(scene, camera);
+            notifyReadyOnce();
+          }
+        };
+        animate(startTime);
+      }
+
+      // 10. RESIZE LISTENER (Supports both window resize and container breakpoint changes)
+      let lastWidth = width;
+      let lastHeight = height;
       const handleResize = () => {
         if (!container || !renderer || !camera) return;
         const newW = container.clientWidth;
         const newH = container.clientHeight;
-        if (newW === 0 || newH === 0) return;
+        if (newW === 0 || newH === 0 || (newW === lastWidth && newH === lastHeight)) return;
+        lastWidth = newW;
+        lastHeight = newH;
         camera.aspect = newW / newH;
         camera.updateProjectionMatrix();
         renderer.setSize(newW, newH);
+        if (ambientMode) {
+          ambientFraming = getAmbientFraming(newW);
+          renderAmbientFrame(performance.now());
+        }
       };
       window.addEventListener('resize', handleResize);
+      let resizeObserver: ResizeObserver | null = null;
+      if (typeof ResizeObserver !== 'undefined') {
+        resizeObserver = new ResizeObserver(handleResize);
+        resizeObserver.observe(container);
+      }
 
       // 11. FULL GPU / VRAM CLEANUP ON UNMOUNT
       return () => {
         window.removeEventListener('resize', handleResize);
-        window.removeEventListener('mouseup', handlePointerUp);
-        container.removeEventListener('mousemove', handlePointerMove);
-        container.removeEventListener('mousedown', handlePointerDown);
-        container.removeEventListener('click', handleClick);
+        resizeObserver?.disconnect();
+        if (!ambientMode) {
+          window.removeEventListener('mouseup', handlePointerUp);
+          container.removeEventListener('mousemove', handlePointerMove);
+          container.removeEventListener('mousedown', handlePointerDown);
+          container.removeEventListener('click', handleClick);
+        }
 
         if (animationFrameRef.current !== null) {
           cancelAnimationFrame(animationFrameRef.current);
@@ -521,7 +635,7 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
         interactiveMeshesRef.current.clear();
         hitboxMeshesRef.current = [];
       };
-    }, []);
+    }, [ambientMode]);
 
     // Synchronize selected canteiro from prop
     useEffect(() => {
@@ -674,10 +788,13 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
     return (
       <div className="relative w-full h-full overflow-hidden select-none bg-[#f5f8f3]">
         {/* Three.js canvas container */}
-        <div ref={containerRef} className="w-full h-full cursor-grab" />
+        <div
+          ref={containerRef}
+          className={`w-full h-full ${ambientMode ? 'pointer-events-none cursor-default' : 'cursor-grab'}`}
+        />
 
         {/* Dynamic 3D Follow Tooltip */}
-        {hoveredCanteiro && (
+        {!ambientMode && hoveredCanteiro && (
           <div
             ref={tooltipRef}
             style={{

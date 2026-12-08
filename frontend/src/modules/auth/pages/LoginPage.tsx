@@ -1,6 +1,6 @@
 import React, { useState, useRef, useEffect } from 'react';
 import { Link, useNavigate, useLocation } from 'react-router-dom';
-import { AlertCircle, CheckCircle2, Eye, EyeOff } from 'lucide-react';
+import { AlertCircle, ArrowLeft, CheckCircle2, Eye, EyeOff, Mail } from 'lucide-react';
 import { Button } from '../../../components/Button';
 import { GoogleLoginButton } from '../components/GoogleLoginButton';
 import { Input } from '../../../components/Input';
@@ -97,6 +97,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const navigate = useNavigate();
     const location = useLocation();
 
+    const [authStep, setAuthStep] = useState<'welcome' | 'email'>('welcome');
     const [email, setEmail] = useState('');
     const [senha, setSenha] = useState('');
     const [showPassword, setShowPassword] = useState(false);
@@ -104,12 +105,36 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const [errorMessage, setErrorMessage] = useState<string | null>(null);
     const [successMessage, setSuccessMessage] = useState<string | null>(null);
     const timeoutRef = useRef<ReturnType<typeof setTimeout> | null>(null);
+    const emailStepTriggerRef = useRef<HTMLButtonElement | null>(null);
+    const didNavigateStepsRef = useRef(false);
 
     useEffect(() => {
         return () => {
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
         };
     }, []);
+
+    useEffect(() => {
+        if (!didNavigateStepsRef.current) return;
+        if (authStep === 'email') {
+            document.getElementById('email')?.focus();
+        } else {
+            emailStepTriggerRef.current?.focus();
+        }
+    }, [authStep]);
+
+    const handleOpenEmailStep = () => {
+        didNavigateStepsRef.current = true;
+        setErrorMessage(null);
+        setAuthStep('email');
+    };
+
+    const handleBackToWelcome = () => {
+        didNavigateStepsRef.current = true;
+        setErrorMessage(null);
+        setShowPassword(false);
+        setAuthStep('welcome');
+    };
 
     const redirectAfterLogin = (user: UserSession) => {
         const role = identifyRoleByEmail(user.email, user.role);
@@ -160,6 +185,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             const user = await login({ email: email.trim(), senha });
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
+            if (timeoutRef.current) clearTimeout(timeoutRef.current);
             timeoutRef.current = setTimeout(() => {
                 redirectAfterLogin(user);
             }, 300);
@@ -182,6 +208,7 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             const user = await loginWithGoogle(credential);
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
+            if (timeoutRef.current) clearTimeout(timeoutRef.current);
             timeoutRef.current = setTimeout(() => {
                 redirectAfterLogin(user);
             }, 300);
@@ -196,94 +223,150 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         }
     };
 
-    return (
-        <AuthLayout>
-            <div className="mb-8">
-                <p className="text-sm font-semibold text-[#658342]">Bem-vindo!</p>
-                <h2 className="mt-2 text-3xl font-bold tracking-tight text-[#26352a]">
-                    Acesse sua conta
-                </h2>
-                <p className="mt-2 text-sm text-slate-500">Entre com seus dados institucionais para continuar.</p>
-            </div>
-
+    const feedbackAlerts = (
+        <>
             {errorMessage && (
-                <div role="alert" className="mb-5 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-4 text-sm text-red-800">
+                <div role="alert" className="mb-4 flex items-start gap-3 rounded-xl border border-red-200 bg-red-50 p-3.5 text-sm text-red-800">
                     <AlertCircle className="mt-0.5 h-5 w-5 shrink-0 text-red-500" />
                     <p>{errorMessage}</p>
                 </div>
             )}
             {successMessage && (
-                <div role="status" className="mb-5 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-4 text-sm text-emerald-800">
+                <div role="status" className="mb-4 flex items-start gap-3 rounded-xl border border-emerald-200 bg-emerald-50 p-3.5 text-sm text-emerald-800">
                     <CheckCircle2 className="mt-0.5 h-5 w-5 shrink-0 text-emerald-600" />
                     <p>{successMessage}</p>
                 </div>
             )}
+        </>
+    );
 
-            <form onSubmit={handleSubmit} className="space-y-5">
-                <Input
-                    id="email"
-                    name="email"
-                    type="email"
-                    label="E-mail"
-                    placeholder="voce@exemplo.com"
-                    autoComplete="email"
-                    value={email}
-                    onChange={(event) => setEmail(event.target.value)}
-                    disabled={isLoading}
-                />
-                <Input
-                    id="senha"
-                    name="senha"
-                    type={showPassword ? 'text' : 'password'}
-                    label="Senha"
-                    placeholder="Digite sua senha"
-                    autoComplete="current-password"
-                    value={senha}
-                    onChange={(event) => setSenha(event.target.value)}
-                    disabled={isLoading}
-                    rightIcon={
+    return (
+        <AuthLayout variant="map">
+            {authStep === 'welcome' ? (
+                <div className="animate-in fade-in duration-200">
+                    {/* Estado 1 — Boas-vindas */}
+                    <div className="mb-6 text-center">
+                        <h2 className="text-2xl font-bold tracking-tight text-[#26352a]">
+                            Bem-vindo ao Terrarium!
+                        </h2>
+                        <p className="mt-2 text-sm leading-relaxed text-slate-500">
+                            Acesse com sua conta institucional do IFPE
+                        </p>
+                    </div>
+
+                    {feedbackAlerts}
+
+                    {/* Primeira opção: Continuar com Google */}
+                    <div className="max-w-full overflow-hidden">
+                        <GoogleLoginButton
+                            onSuccess={handleGoogleLogin}
+                            onError={() => setErrorMessage('Não foi possível iniciar o login com Google.')}
+                            disabled={isLoading}
+                        />
+                    </div>
+
+                    {/* Divisor OU */}
+                    <div className="my-5 flex items-center gap-4">
+                        <div className="h-px flex-1 bg-[#27633b]/15" />
+                        <span className="text-xs font-semibold uppercase tracking-wider text-slate-400">
+                            OU
+                        </span>
+                        <div className="h-px flex-1 bg-[#27633b]/15" />
+                    </div>
+
+                    {/* Segunda opção: Entrar com e-mail e senha sob demanda */}
+                    <button
+                        ref={emailStepTriggerRef}
+                        type="button"
+                        onClick={handleOpenEmailStep}
+                        disabled={isLoading}
+                        className="relative flex h-12 w-full items-center justify-center rounded-xl border border-[#27633b]/25 bg-white px-4 text-sm font-semibold text-[#26352a] shadow-xs transition hover:border-[#27633b]/45 hover:bg-[#f4f7f1] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#27633b]/30 disabled:cursor-not-allowed disabled:opacity-60"
+                    >
+                        <Mail
+                            className="absolute left-4 h-4 w-4 text-[#27633b]"
+                            aria-hidden="true"
+                        />
+                        <span>Entrar com e-mail e senha</span>
+                    </button>
+                </div>
+            ) : (
+                <div className="animate-in fade-in duration-200">
+                    {/* Estado 2 — Login com e-mail e senha */}
+                    <div className="mb-4 flex items-center justify-between">
                         <button
                             type="button"
-                            onClick={() => setShowPassword((visible) => !visible)}
-                            className="px-2 text-slate-400 hover:text-[#27633b]"
-                            aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                            onClick={handleBackToWelcome}
+                            disabled={isLoading}
+                            className="inline-flex items-center gap-1.5 rounded-lg px-2 py-1 text-xs font-semibold text-[#27633b] transition hover:bg-[#27633b]/10 hover:text-[#174b32] focus-visible:outline-none focus-visible:ring-2 focus-visible:ring-[#27633b]/30 disabled:opacity-60"
                         >
-                            {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                            <ArrowLeft className="h-3.5 w-3.5" aria-hidden="true" />
+                            <span>Voltar</span>
                         </button>
-                    }
-                />
+                    </div>
 
-                <div className="flex justify-end text-sm">
-                    <Link to="/forgot-password" className="font-semibold text-[#27633b] hover:text-[#174b32]">
-                        Esqueceu a senha?
-                    </Link>
+                    <div className="mb-5 text-center">
+                        <h2 className="text-xl font-bold tracking-tight text-[#26352a]">
+                            Entrar com e-mail e senha
+                        </h2>
+                        <p className="mt-1 text-sm text-slate-500">
+                            Utilize sua conta institucional do IFPE para continuar.
+                        </p>
+                    </div>
+
+                    {feedbackAlerts}
+
+                    <form onSubmit={handleSubmit} className="space-y-4">
+                        <Input
+                            id="email"
+                            name="email"
+                            type="email"
+                            label="E-mail"
+                            placeholder="voce@exemplo.com"
+                            autoComplete="email"
+                            value={email}
+                            onChange={(event) => setEmail(event.target.value)}
+                            disabled={isLoading}
+                        />
+                        <Input
+                            id="senha"
+                            name="senha"
+                            type={showPassword ? 'text' : 'password'}
+                            label="Senha"
+                            placeholder="Digite sua senha"
+                            autoComplete="current-password"
+                            value={senha}
+                            onChange={(event) => setSenha(event.target.value)}
+                            disabled={isLoading}
+                            rightIcon={
+                                <button
+                                    type="button"
+                                    onClick={() => setShowPassword((visible) => !visible)}
+                                    className="px-2 text-slate-400 hover:text-[#27633b]"
+                                    aria-label={showPassword ? 'Ocultar senha' : 'Mostrar senha'}
+                                >
+                                    {showPassword ? <EyeOff className="h-5 w-5" /> : <Eye className="h-5 w-5" />}
+                                </button>
+                            }
+                        />
+
+                        <div className="flex justify-end text-sm">
+                            <Link to="/forgot-password" className="font-semibold text-[#27633b] hover:text-[#174b32]">
+                                Esqueceu a senha?
+                            </Link>
+                        </div>
+
+                        <Button
+                            type="submit"
+                            variant="primary"
+                            size="lg"
+                            fullWidth
+                            isLoading={isLoading}
+                        >
+                            Entrar
+                        </Button>
+                    </form>
                 </div>
-
-                <Button
-                    type="submit"
-                    variant="primary"
-                    size="lg"
-                    fullWidth
-                    isLoading={isLoading}
-                >
-                    Entrar
-                </Button>
-
-                <div className="flex items-center gap-4 py-1">
-                    <div className="h-px flex-1 bg-slate-200" />
-                    <span className="text-xs font-medium uppercase tracking-wider text-slate-400">ou</span>
-                    <div className="h-px flex-1 bg-slate-200" />
-                </div>
-                
-                <GoogleLoginButton
-                    onSuccess={handleGoogleLogin}
-                    onError={() => setErrorMessage('Não foi possível iniciar o login com Google.')}
-                />
-                
-                <p className="pt-2 text-center text-sm text-slate-500">
-                    Ainda não tem uma conta? <Link to="/register" className="font-semibold text-[#27633b]">Crie aqui</Link>
-                </p>
-            </form>
+            )}
         </AuthLayout>
     );
 };

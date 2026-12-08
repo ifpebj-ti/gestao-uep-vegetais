@@ -157,7 +157,7 @@ gestao-uep-vegetais/
 │   │   ├── modules/                   # Módulos de domínio desacoplados e escaláveis
 │   │   │   ├── auth/                  # Autenticação e jornada de entrada
 │   │   │   │   ├── components/        # Layouts e botões de login (AuthLayout, GoogleLoginButton)
-│   │   │   │   ├── pages/             # Telas de pré-login (SelectUepPage), Login, Cadastro, Confirmação e Recuperação
+│   │   │   │   ├── pages/             # Telas de Login, Confirmação de E-mail, Aceite de Convite e Recuperação de Senha
 │   │   │   │   └── utils/             # Identificação automática de perfil por e-mail institucional
 │   │   │   ├── olericultura/          # Módulo UEP 1: Olericultura (hortaliças e canteiros)
 │   │   │   │   ├── components/        # Mapa 3D interativo (TerrariumMap), Menu lateral, Ficha de Campo e Cronograma Semanal
@@ -260,13 +260,25 @@ No PowerShell do Windows, use `Copy-Item .env.example .env`. Antes de iniciar:
   pelo Vite em `http://localhost:5173`, use essa origem no `FRONTEND_URL` e
   permita-a em `CORS_ALLOWED_ORIGINS`.
 
-Para habilitar o botão **Entrar com Google**, crie um cliente OAuth do tipo
-aplicativo Web no Google Cloud e configure as origens JavaScript autorizadas
-(`http://localhost:5173` durante o desenvolvimento e a URL do frontend em
-produção). Use o mesmo Client ID nas variáveis `GOOGLE_CLIENT_ID` e
-`VITE_GOOGLE_CLIENT_ID`. O backend valida o token e aceita somente contas dos
-domínios `@discente.ifpe.edu.br` e `@belojardim.ifpe.edu.br`; contas pessoais
-`@gmail.com` são recusadas.
+Para habilitar o botão **Continuar com Google** (opção principal da tela inicial
+de login), crie um cliente OAuth do tipo aplicativo Web no Google Cloud e
+configure as origens JavaScript autorizadas (`http://localhost:5173` durante o
+desenvolvimento e a URL do frontend em produção). Use o mesmo Client ID nas
+variáveis `GOOGLE_CLIENT_ID` e `VITE_GOOGLE_CLIENT_ID`. Quando
+`VITE_GOOGLE_CLIENT_ID` não estiver configurado, o botão permanece desabilitado
+com aviso de indisponibilidade, sem qualquer simulação de login. O backend valida
+o token Google (incluindo o domínio hospedado `hd`) e aceita somente contas
+institucionais dos domínios `@discente.ifpe.edu.br` e `@belojardim.ifpe.edu.br`;
+contas pessoais `@gmail.com` são recusadas com HTTP `422`.
+
+O **cadastro manual foi removido do frontend** (Issue #177): o link de criação
+de conta foi retirado da tela de login e a rota `/register` não existe mais,
+redirecionando automaticamente para `/login`. Continuam suportados os fluxos
+oficiais de **login institucional com Google** (primeira opção), **login sob
+demanda com e-mail e senha** (para contas já cadastradas, administradores e
+professores convidados), **aceite de convite docente** (`/aceitar-convite`),
+**confirmação de e-mail** (`/confirm-email`) e **recuperação de senha**
+(`/forgot-password`).
 
 ### 3. Subir Toda a Aplicação com Docker Compose
 ```bash
