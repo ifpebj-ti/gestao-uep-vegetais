@@ -41,7 +41,7 @@
 - Keep existing fruticulture conflict codes such as `CODIGO_DUPLICADO`, `POSICAO_OCUPADA`, and `CONFLITO_VERSAO`.
 - Use `DADOS_INVALIDOS` for 400, `RECURSO_NAO_ENCONTRADO` for 404, `METODO_NAO_SUPORTADO` for 405, `TIPO_MIDIA_NAO_SUPORTADO` for 415, `CONFLITO_INTEGRIDADE` for generic database-integrity 409 errors, `CONFLITO_ESTADO` for 409 `ResponseStatusException` state conflicts, `REGRA_NEGOCIO` for 422, `AUTENTICACAO_NECESSARIA` for bearer 401, `ACESSO_NEGADO` for authorization/CSRF 403, and `CREDENCIAIS_INVALIDAS` for password login failure.
 
-- [ ] **Step 1: Add failing contract tests**
+- [x] **Step 1: Add failing contract tests**
 
 In `ApiExceptionHandlerTest`, set `MDC.put(RequestId.MDC_KEY, "req-245")`, call the handler methods for validation, missing resource, unsupported method/media, `ResponseStatusException`, and non-unique `DataIntegrityViolationException`, and assert the exact HTTP status, `codigo`, `requestId`, and a static `erro` that excludes exception details. Assert a 409 `ResponseStatusException` maps to `CONFLITO_ESTADO`, while non-unique `DataIntegrityViolationException` maps to `CONFLITO_INTEGRIDADE`. Clear MDC in `@AfterEach`. In `AuthExceptionHandlerTest`, assert disabled accounts and bad credentials produce identical 401 responses with the common envelope. In the existing Fruticultura controller test, cover unique violation and non-unique violation separately and assert both return 409 JSON without leaking SQL text. In Professor admin tests, assert its endpoint now uses the common envelope and a service state conflict returns `CONFLITO_ESTADO`. Exercise a real MVC request to `GET /api/auth/confirmar-email` without `token`; it must return the complete `DADOS_INVALIDOS` JSON envelope and the same request ID in its body/header.
 
@@ -49,11 +49,11 @@ Run: `mvn --batch-mode -Dtest=ApiExceptionHandlerTest,AuthExceptionHandlerTest,F
 
 Expected: new cases fail because handlers for 405/415 are missing, integrity is still returned as 400 when non-unique, and local professor/auth handlers omit stable codes/request IDs.
 
-- [ ] **Step 2: Implement the common safe envelope**
+- [x] **Step 2: Implement the common safe envelope**
 
 Add one private response builder in `ApiExceptionHandler` that takes status/code/static message and adds `MDC.get(RequestId.MDC_KEY)`. Map `MissingServletRequestParameterException` to 400 `DADOS_INVALIDOS`; map `HttpRequestMethodNotSupportedException` to 405, `HttpMediaTypeNotSupportedException` to 415, `NoResourceFoundException` to 404, and `ResponseStatusException` by status, using `CONFLITO_ESTADO` for a 409 state conflict. Map database integrity failures to 409 `CONFLITO_INTEGRIDADE` without returning the SQL cause. Preserve specific known uniqueness codes using SQLSTATE and existing allowlisted constraint-name checks. Remove local exception methods from `ProfessorAdminController` so global mappings apply to it.
 
-- [ ] **Step 3: Re-run focused tests and commit**
+- [x] **Step 3: Re-run focused tests and commit**
 
 Run: `mvn --batch-mode -Dtest=ApiExceptionHandlerTest,AuthExceptionHandlerTest,FruticulturaControllerTest,ProfessorAdminControllerTest test`
 
@@ -72,7 +72,7 @@ Commit: `fix(api): standardize safe error responses`
 - `ApiSecurityErrorHandler` implements `AuthenticationEntryPoint` and `AccessDeniedHandler`, writes `ApiErrorResponse` JSON, and preserves `WWW-Authenticate: Bearer` for protected API entrypoints.
 - 401 and 403 retain their current statuses and include stable codes and the same request ID as the response header.
 
-- [ ] **Step 1: Add failing security envelope tests**
+- [x] **Step 1: Add failing security envelope tests**
 
 Extend `SecurityConfigurationsWebTest` to send a valid `X-Request-ID` to an unauthenticated admin route, a role-forbidden route, and a POST missing CSRF. Assert each returns the existing 401/403 status, JSON content type, the correct stable code, and a body `requestId` equal to the response header. Keep the Bearer challenge assertion.
 
@@ -80,11 +80,11 @@ Run: `mvn --batch-mode -Dtest=SecurityConfigurationsWebTest test`
 
 Expected: status behavior exists, but error responses are empty and have no JSON request ID.
 
-- [ ] **Step 2: Write security errors through the shared envelope**
+- [x] **Step 2: Write security errors through the shared envelope**
 
 Inject the existing Jackson `ObjectMapper` into `ApiSecurityErrorHandler`. Serialize `ApiErrorResponse` to the servlet response with `application/json;charset=UTF-8`; set 401 or 403 and use only static safe messages. Wire the component into the current route-specific entrypoints and shared access-denied handler. Do not alter the request ID filter or CSRF policy.
 
-- [ ] **Step 3: Re-run focused tests and commit**
+- [x] **Step 3: Re-run focused tests and commit**
 
 Run: `mvn --batch-mode -Dtest=SecurityConfigurationsWebTest test`
 
