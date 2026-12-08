@@ -78,6 +78,7 @@ class AuthorizationBoundaryIT {
     private String suffix;
     private Usuario admin;
     private Usuario professorOlericultura;
+    private Usuario outroProfessorOlericultura;
     private Usuario professorFruticultura;
     private Usuario alunoOlericultura;
     private Usuario alunoFruticultura;
@@ -94,6 +95,7 @@ class AuthorizationBoundaryIT {
 
         admin = salvarUsuario("admin", UsuarioRole.ADMIN, null);
         professorOlericultura = salvarUsuario("prof-olericultura", UsuarioRole.PROFESSOR, "olericultura");
+        outroProfessorOlericultura = salvarUsuario("outro-prof-olericultura", UsuarioRole.PROFESSOR, "olericultura");
         professorFruticultura = salvarUsuario("prof-fruticultura", UsuarioRole.PROFESSOR, "fruticultura");
         alunoOlericultura = salvarUsuario("aluno-olericultura", UsuarioRole.ALUNO, null);
         alunoFruticultura = salvarUsuario("aluno-fruticultura", UsuarioRole.ALUNO, null);
@@ -148,6 +150,16 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(get("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(professorFruticultura)))
                 .andExpect(status().isForbidden());
+        // Segundo professor ativo da mesma UEP tambem possui acesso de leitura e gestao da Olericultura
+        mockMvc.perform(get("/api/canteiros")
+                        .with(bearer(outroProfessorOlericultura)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(outroProfessorOlericultura)))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/olericultura/terreno")
+                        .with(bearer(outroProfessorOlericultura)))
+                .andExpect(status().isOk());
 
         mockMvc.perform(get("/api/fruticultura/quadras/{id}", quadraFruticultura.getId())
                         .with(bearer(professorOlericultura)))
@@ -205,7 +217,7 @@ class AuthorizationBoundaryIT {
     }
 
     @Test
-    void professorFruticulturaNaoEditaFichaDeOlericulturaEAdminMantemAcessoTransversal() throws Exception {
+    void professorFruticulturaEAdminNaoAcessamRecursosDeOlericultura() throws Exception {
         String original = fichaOlericultura.getObs();
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(professorFruticultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
@@ -215,10 +227,62 @@ class AuthorizationBoundaryIT {
         assertThat(fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow().getObs())
                 .isEqualTo(original);
 
-        mockMvc.perform(get("/api/canteiros/{id}/ficha", canteiroFruticultura.getId()).with(bearer(admin)))
-                .andExpect(status().isOk());
+        // Regra inegociavel: ADMIN nao possui acesso as UEPs (nem Olericultura nem Fruticultura)
+        mockMvc.perform(get("/api/canteiros").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/canteiros/{id}", canteiroOlericultura.getId()).with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/canteiros/{id}/ficha", canteiroOlericultura.getId()).with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/olericultura/terreno").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/modelos-cultivo").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/usuarios/alunos").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+
+        // ADMIN tambem e bloqueado em TODAS as rotas pedagogicas da UEP Fruticultura
+        String payloadQuadra = objectMapper.writeValueAsString(entradaQuadra("AD" + suffix));
+        mockMvc.perform(get("/api/fruticultura/quadras").with(bearer(admin)))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/fruticultura/quadras/{id}", quadraFruticultura.getId()).with(bearer(admin)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/fruticultura/quadras").with(bearer(admin))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(payloadQuadra))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/fruticultura/quadras/{id}", quadraFruticultura.getId()).with(bearer(admin))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON).content(payloadQuadra))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(delete("/api/fruticultura/quadras/{id}", quadraFruticultura.getId()).with(bearer(admin))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/fruticultura/quadras/{id}/responsaveis", quadraFruticultura.getId()).with(bearer(admin))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(new ResponsaveisDTO(List.of(alunoFruticultura.getId())))))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/fruticultura/quadras/{id}/plantas", quadraFruticultura.getId()).with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/fruticultura/quadras/{id}/manejos", quadraFruticultura.getId()).with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/fruticultura/equipamentos").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/fruticultura/terreno").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/fruticultura/terreno").with(bearer(admin))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nomeArea\":\"Admin Tentativa\",\"largura\":165.0,\"comprimento\":140.0,\"espacamentoGrade\":1.0,\"tipoFormato\":\"RETANGULAR\",\"versao\":0}"))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/fruticultura/equipamentos").with(bearer(admin))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"nome\":\"Tesoura\",\"categoria\":\"ferramenta\",\"quantidadeTotal\":1,\"quantidadeDisponivel\":1,\"unidade\":\"un\",\"estado\":\"bom\",\"localizacao\":\"Armario 1\"}"))
+                .andExpect(status().isForbidden());
+
+        // ADMIN mantem responsabilidade exclusiva de gestao de professores
         mockMvc.perform(get("/api/admin/professores").with(bearer(admin)))
                 .andExpect(status().isOk());
     }
@@ -327,12 +391,10 @@ class AuthorizationBoundaryIT {
                         .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(fichaJson("Cultura avaliada", "aprovado", true,
-                                "2026-12-06", "Parecer administrativo legitimo", "2026-12-01")))
-                .andExpect(status().isOk());
-        FichaCampo avaliadaAdmin = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
-        assertThat(avaliadaAdmin.getStatusEntrega()).isEqualTo("aprovado");
-        assertThat(avaliadaAdmin.isVistoAssinado()).isTrue();
-        assertThat(avaliadaAdmin.getParecer()).isEqualTo("Parecer administrativo legitimo");
+                                "2026-12-06", "Parecer administrativo indevido", "2026-12-01")))
+                .andExpect(status().isForbidden());
+        FichaCampo mantidaAposTentativaAdmin = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
+        assertThat(mantidaAposTentativaAdmin.getParecer()).isEqualTo("Parecer docente legitimo");
     }
 
     @Test
@@ -399,11 +461,71 @@ class AuthorizationBoundaryIT {
     @Test
     void requisicaoSemAutenticacaoEProfessorEmRotaAdministrativaSaoNegados() throws Exception {
         mockMvc.perform(get("/api/canteiros"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/olericultura/terreno"))
+                .andExpect(status().isUnauthorized());
+        mockMvc.perform(get("/api/fruticultura/terreno"))
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/admin/professores").with(bearer(professorOlericultura)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/admin/professores").with(bearer(professorFruticultura)))
                 .andExpect(status().isForbidden());
+    }
+
+    @Test
+    void terrenoFruticulturaAplicaAutorizacaoPorUepCsrfEConcorrenciaComJwtReal() throws Exception {
+        MvcResult getProf = mockMvc.perform(get("/api/fruticultura/terreno")
+                        .with(bearer(professorFruticultura)))
+                .andExpect(status().isOk())
+                .andReturn();
+        long versaoAtual = objectMapper.readTree(getProf.getResponse().getContentAsString()).get("versao").asLong();
+
+        // Aluno vinculado a quadra de Fruticultura pode consultar o terreno (somente leitura)
+        mockMvc.perform(get("/api/fruticultura/terreno").with(bearer(alunoFruticultura)))
+                .andExpect(status().isOk());
+
+        String payloadValido = """
+                {"nomeArea":"Pomar Atualizado IT","largura":170.00,"comprimento":140.00,
+                "espacamentoGrade":1.00,"tipoFormato":"RETANGULAR","versao":%d}
+                """.formatted(versaoAtual);
+
+        // Sem token CSRF -> 403 mesmo para professor de Fruticultura
+        mockMvc.perform(put("/api/fruticultura/terreno")
+                        .with(bearer(professorFruticultura))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payloadValido))
+                .andExpect(status().isForbidden());
+
+        // Professor de Olericultura, Aluno de Olericultura, Aluno de Fruticultura e ADMIN nao podem editar terreno
+        for (Usuario semPermissaoEdicao : List.of(professorOlericultura, alunoOlericultura, alunoFruticultura, admin)) {
+            mockMvc.perform(put("/api/fruticultura/terreno")
+                            .with(bearer(semPermissaoEdicao))
+                            .with(SecurityMockMvcRequestPostProcessors.csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(payloadValido))
+                    .andExpect(status().isForbidden());
+        }
+        // Professor de Olericultura e Aluno de Olericultura nao podem nem ler o terreno da Fruticultura
+        mockMvc.perform(get("/api/fruticultura/terreno").with(bearer(professorOlericultura)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/fruticultura/terreno").with(bearer(alunoOlericultura)))
+                .andExpect(status().isForbidden());
+
+        // Professor de Fruticultura com CSRF atualiza com sucesso e incrementa versao
+        mockMvc.perform(put("/api/fruticultura/terreno")
+                        .with(bearer(professorFruticultura))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payloadValido))
+                .andExpect(status().isOk());
+
+        // Versao obsoleta -> 409 CONFLITO_VERSAO
+        mockMvc.perform(put("/api/fruticultura/terreno")
+                        .with(bearer(professorFruticultura))
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payloadValido))
+                .andExpect(status().isConflict());
     }
 
     private Usuario salvarUsuario(String nome, UsuarioRole role, String uep) {

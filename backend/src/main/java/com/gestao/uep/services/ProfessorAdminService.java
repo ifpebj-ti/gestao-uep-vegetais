@@ -161,7 +161,8 @@ public class ProfessorAdminService {
     private static ProfessorAdminDTO paraDto(Usuario usuario, boolean convitePendente) {
         return new ProfessorAdminDTO(
                 usuario.getId(), usuario.getNome(), usuario.getEmail(), usuario.getUep(),
-                usuario.getCriadoEm(), usuario.isAtivo(), usuario.isEmailVerificado(), convitePendente
+                usuario.getCriadoEm(), usuario.isAtivo(), usuario.isEmailVerificado(),
+                convitePendente
         );
     }
 

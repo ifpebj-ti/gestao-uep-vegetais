@@ -1,6 +1,11 @@
 package com.gestao.uep.services;
 
+import com.gestao.uep.domain.canteiro.TerrenoUep;
+import com.gestao.uep.domain.canteiro.TerrenoUepRepository;
+import com.gestao.uep.domain.canteiro.TipoFormatoTerreno;
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.AtualizarTerrenoUepDTO;
+import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomarRepository;
 import com.gestao.uep.domain.fruticultura.EstadoPlantaPomar;
@@ -23,9 +28,11 @@ import com.gestao.uep.domain.fruticultura.dto.PlantaPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarResponsaveisDTO;
+import com.gestao.uep.domain.usuario.Uep;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +50,12 @@ import java.util.stream.Collectors;
 public class FruticulturaService {
 
     private static final BigDecimal MAX_DECIMAL_10_3 = new BigDecimal("9999999.999");
+    private static final BigDecimal TERRENO_PADRAO_LARGURA_M = new BigDecimal("160.00");
+    private static final BigDecimal TERRENO_PADRAO_COMPRIMENTO_M = new BigDecimal("135.00");
+    private static final BigDecimal TERRENO_PADRAO_GRADE_M = new BigDecimal("1.00");
+    private static final String TERRENO_PADRAO_NOME = "UEP Fruticultura - Pomar Experimental";
+    private static final double PX_PARA_METRO = 0.16;
+    private static final double EPSILON_PX = 0.5;
 
     private final QuadraPomarRepository quadraRepository;
     private final PlantaPomarRepository plantaRepository;
@@ -51,6 +64,28 @@ public class FruticulturaService {
     private final QuadraPomarResponsavelRepository responsavelRepository;
     private final UsuarioRepository usuarioRepository;
     private final FruticulturaAuthorizationService authorization;
+    private final TerrenoUepRepository terrenoRepository;
+
+    @Autowired
+    public FruticulturaService(
+            QuadraPomarRepository quadraRepository,
+            PlantaPomarRepository plantaRepository,
+            ManejoPomarRepository manejoRepository,
+            EquipamentoPomarRepository equipamentoRepository,
+            QuadraPomarResponsavelRepository responsavelRepository,
+            UsuarioRepository usuarioRepository,
+            FruticulturaAuthorizationService authorization,
+            TerrenoUepRepository terrenoRepository
+    ) {
+        this.quadraRepository = quadraRepository;
+        this.plantaRepository = plantaRepository;
+        this.manejoRepository = manejoRepository;
+        this.equipamentoRepository = equipamentoRepository;
+        this.responsavelRepository = responsavelRepository;
+        this.usuarioRepository = usuarioRepository;
+        this.authorization = authorization;
+        this.terrenoRepository = terrenoRepository;
+    }
 
     public FruticulturaService(
             QuadraPomarRepository quadraRepository,
@@ -61,18 +96,21 @@ public class FruticulturaService {
             UsuarioRepository usuarioRepository,
             FruticulturaAuthorizationService authorization
     ) {
-        this.quadraRepository = quadraRepository;
-        this.plantaRepository = plantaRepository;
-        this.manejoRepository = manejoRepository;
-        this.equipamentoRepository = equipamentoRepository;
-        this.responsavelRepository = responsavelRepository;
-        this.usuarioRepository = usuarioRepository;
-        this.authorization = authorization;
+        this(
+                quadraRepository,
+                plantaRepository,
+                manejoRepository,
+                equipamentoRepository,
+                responsavelRepository,
+                usuarioRepository,
+                authorization,
+                null
+        );
     }
 
     @Transactional(readOnly = true)
     public List<QuadraPomarDTO> listarQuadras(Usuario usuario) {
-        boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
+        boolean gestor = authorization.eProfessorFruticultura(usuario);
         List<QuadraPomar> quadras;
         if (gestor) {
             quadras = quadraRepository.findAllAtivasComCulturas();
@@ -403,12 +441,111 @@ public class FruticulturaService {
         List<PlantaPomarDTO> plantas = plantaRepository
                 .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(quadra.getId(), EstadoPlantaPomar.REMOVIDA)
                 .stream().map(PlantaPomarDTO::from).toList();
-        boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
+        boolean gestor = authorization.eProfessorFruticultura(usuario);
         List<AlunoResumoDTO> responsaveis = gestor
                 ? responsavelRepository.findAllByQuadraIdWithUsuarioOrderByUsuarioNome(quadra.getId())
                         .stream().map(QuadraPomarResponsavel::getUsuario).map(AlunoResumoDTO::from).toList()
                 : List.of(AlunoResumoDTO.from(usuario));
         return QuadraPomarDTO.from(quadra, plantas, responsaveis, authorization.podeEditar(quadra, usuario));
+    }
+
+    @Transactional
+    public TerrenoUepDTO buscarTerreno(Usuario usuario) {
+        authorization.exigirAcessoLeituraPomar(usuario);
+        return TerrenoUepDTO.from(buscarTerrenoFruticulturaPersistido());
+    }
+
+    @Transactional
+    public TerrenoUepDTO atualizarTerreno(AtualizarTerrenoUepDTO dados, Usuario usuario) {
+        authorization.exigirEdicaoFruticultura(usuario);
+        if (dados == null || dados.versao() == null) {
+            throw new IllegalArgumentException("Dados e versao do terreno sao obrigatorios");
+        }
+        String nomeArea = limpar(dados.nomeArea());
+        if (nomeArea.isBlank()) {
+            throw new IllegalArgumentException("O nome da area do terreno e obrigatorio");
+        }
+        TerrenoUep terreno = buscarTerrenoFruticulturaPersistido();
+        if (terreno.getVersao() != dados.versao()) {
+            throw FruticulturaConflictException.versao(
+                    "O terreno foi alterado por outra sessao; recarregue os dados");
+        }
+        validarQuadrasAtivasDentroDoTerreno(dados.largura(), dados.comprimento());
+        terreno.atualizar(
+                nomeArea,
+                dados.largura(),
+                dados.comprimento(),
+                dados.espacamentoGrade(),
+                dados.tipoFormato(),
+                usuario
+        );
+        return TerrenoUepDTO.from(terrenoRepository.saveAndFlush(terreno));
+    }
+
+    private void validarQuadrasAtivasDentroDoTerreno(BigDecimal novaLarguraM, BigDecimal novoComprimentoM) {
+        double limiteXPx = novaLarguraM.doubleValue() / PX_PARA_METRO;
+        double limiteYPx = novoComprimentoM.doubleValue() / PX_PARA_METRO;
+
+        List<QuadraPomar> quadrasAtivas = quadraRepository.findAllAtivasComCulturas();
+        for (QuadraPomar quadra : quadrasAtivas) {
+            validarQuadraDentroDoTerreno(quadra, limiteXPx, limiteYPx);
+        }
+    }
+
+    private void validarQuadraDentroDoTerreno(QuadraPomar quadra, double limiteXPx, double limiteYPx) {
+        double w = Math.max(
+                quadra.getLarguraPx().doubleValue(),
+                (quadra.getColunas() - 1) * quadra.getPassoXPx().doubleValue() + quadra.getLarguraPx().doubleValue()
+        );
+        double h = Math.max(
+                quadra.getAlturaPx().doubleValue(),
+                (quadra.getLinhas() - 1) * quadra.getPassoYPx().doubleValue() + quadra.getAlturaPx().doubleValue()
+        );
+        double origemX = quadra.getOrigemXPx();
+        double origemY = quadra.getOrigemYPx();
+        double rad = Math.toRadians(quadra.getRotacaoGraus().doubleValue());
+        double cos = Math.cos(rad);
+        double sin = Math.sin(rad);
+
+        double[][] cantosLocais = {
+                {0.0, 0.0},
+                {w, 0.0},
+                {w, h},
+                {0.0, h}
+        };
+
+        double maxX = Double.NEGATIVE_INFINITY;
+        double maxY = Double.NEGATIVE_INFINITY;
+        for (double[] canto : cantosLocais) {
+            double rx = origemX + canto[0] * cos - canto[1] * sin;
+            double ry = origemY + canto[0] * sin + canto[1] * cos;
+            if (rx > maxX) maxX = rx;
+            if (ry > maxY) maxY = ry;
+        }
+
+        if (maxX > limiteXPx + EPSILON_PX || maxY > limiteYPx + EPSILON_PX) {
+            throw new IllegalArgumentException(
+                    "A quadra " + quadra.getCodigo()
+                            + " excede os novos limites fisicos do terreno da UEP Fruticultura"
+            );
+        }
+    }
+
+    private TerrenoUep buscarTerrenoFruticulturaPersistido() {
+        if (terrenoRepository == null) {
+            throw new IllegalStateException("Repositorio de terreno nao configurado");
+        }
+        return terrenoRepository.findById(Uep.FRUTICULTURA)
+                .orElseGet(() -> terrenoRepository.saveAndFlush(new TerrenoUep(
+                        Uep.FRUTICULTURA,
+                        TERRENO_PADRAO_NOME,
+                        TERRENO_PADRAO_LARGURA_M,
+                        TERRENO_PADRAO_COMPRIMENTO_M,
+                        BigDecimal.ZERO,
+                        BigDecimal.ZERO,
+                        TERRENO_PADRAO_GRADE_M,
+                        TipoFormatoTerreno.RETANGULAR
+                )));
     }
 
     private QuadraPomar buscarQuadraAtiva(String id) {

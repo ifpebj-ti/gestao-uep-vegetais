@@ -50,7 +50,7 @@ const ConfiguracoesLayoutPage = React.lazy(() =>
 );
 
 const PageLoader: React.FC = () => (
-  <div className="flex min-h-screen items-center justify-center bg-[#f4f1e7]">
+  <div className="flex min-h-screen items-center justify-center bg-[#f5f8f3]">
     <div className="flex flex-col items-center gap-4 text-center">
       <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
       <p className="text-sm font-semibold text-[#27633b]">Carregando Terrarium...</p>

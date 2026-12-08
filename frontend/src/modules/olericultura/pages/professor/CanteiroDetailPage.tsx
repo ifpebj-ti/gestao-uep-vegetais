@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
-import { CANTEIROS_DATA, CanteiroData, obterSetorPorCultura } from '../../data/horticulturaData';
+import { CanteiroData, obterSetorPorCultura } from '../../data/horticulturaData';
 import {
   Calendar,
   Sprout,
@@ -26,6 +26,7 @@ import {
   ModeloCultivoApi,
   canteiroService,
 } from '../../../../services/canteiroService';
+import { canteiroLayoutService } from '../../../../services/canteiroLayoutService';
 
 export const parseDataPlantio = (valor?: string): Date | null => {
   if (!valor) return null;
@@ -55,10 +56,11 @@ export const CanteiroDetailPage: React.FC = () => {
   const [isMenuOpen, setIsMenuOpen] = useState(false);
 
   const profile: 'professor' | 'aluno' =
-    user?.role?.toUpperCase() === 'PROFESSOR' || user?.role?.toUpperCase() === 'ADMIN'
-      ? 'professor'
-      : 'aluno';
+    user?.role?.toUpperCase() === 'PROFESSOR' ? 'professor' : 'aluno';
   const backPath = profile === 'aluno' ? '/olericultura/aluno/mapa' : '/mapa';
+  const [canteiro, setCanteiro] = useState<CanteiroData | null>(null);
+  const [carregandoCanteiro, setCarregandoCanteiro] = useState(true);
+  const [erroCanteiro, setErroCanteiro] = useState<string | null>(null);
   const [fichaInicial, setFichaInicial] = useState<FichaCampoData | null>(null);
   const [podeEditar, setPodeEditar] = useState(false);
   const [carregandoFicha, setCarregandoFicha] = useState(false);
@@ -101,8 +103,6 @@ export const CanteiroDetailPage: React.FC = () => {
     }
   };
 
-  const canteiro: CanteiroData | undefined = CANTEIROS_DATA.find((c) => c.id === id);
-
   const converterFicha = (dados: FichaCampoApi): FichaCampoData => ({
     grupo: dados.grupo || '',
     turma: dados.turma || '',
@@ -134,57 +134,118 @@ export const CanteiroDetailPage: React.FC = () => {
   });
 
   useEffect(() => {
-    if (!id || !user) return;
+    if (!id) {
+      setCarregandoCanteiro(false);
+      setCanteiro(null);
+      return;
+    }
 
     let ativo = true;
+    setCarregandoCanteiro(true);
+    setErroCanteiro(null);
+    setCanteiro(null);
     setCarregandoFicha(true);
     setErroFicha('');
     setCarregandoHistoricoFicha(true);
     setErroHistoricoFicha(null);
-    canteiroService.getFicha(id)
-      .then((dados) => {
+
+    canteiroLayoutService
+      .buscarCanteiroPorId(id)
+      .then((detalhe) => {
         if (!ativo) return;
-        setFichaInicial(converterFicha(dados));
-        setPodeEditar(true);
+        setCanteiro(detalhe.canteiro);
+        setPodeEditar(detalhe.podeEditar);
+        setResponsaveis(detalhe.responsaveis);
+        setIdsResponsaveis(detalhe.responsaveis.map((aluno) => aluno.id));
+        if (detalhe.ficha) {
+          setFichaInicial(converterFicha(detalhe.ficha));
+        }
+        setCarregandoCanteiro(false);
+
+        if (!user) {
+          setCarregandoFicha(false);
+          setCarregandoHistoricoFicha(false);
+          return;
+        }
+
+        canteiroService
+          .getFicha(id)
+          .then((dados) => {
+            if (!ativo) return;
+            setFichaInicial(converterFicha(dados));
+            setPodeEditar(true);
+          })
+          .catch((erro: unknown) => {
+            if (!ativo) return;
+            const mensagem =
+              erro instanceof ApiError && erro.status === 403
+                ? 'Você não tem permissão para acessar a ficha deste canteiro.'
+                : erro instanceof Error
+                  ? erro.message
+                  : 'Não foi possível carregar a ficha do servidor.';
+            setErroFicha(mensagem);
+          })
+          .finally(() => {
+            if (ativo) setCarregandoFicha(false);
+          });
+
+        canteiroService
+          .getHistorico(id)
+          .then((eventos) => {
+            if (ativo) setEventosFicha(eventos);
+          })
+          .catch(() => {
+            if (ativo) setErroHistoricoFicha('Não foi possível carregar as alterações da ficha.');
+          })
+          .finally(() => {
+            if (ativo) setCarregandoHistoricoFicha(false);
+          });
+
+        canteiroService
+          .getResponsaveis(id)
+          .then((atuais) => {
+            if (!ativo) return;
+            setResponsaveis(atuais);
+            setIdsResponsaveis(atuais.map((aluno) => aluno.id));
+          })
+          .catch(() => {
+            if (ativo && detalhe.responsaveis.length === 0) setResponsaveis([]);
+          });
+
+        if (profile === 'professor') {
+          canteiroService
+            .getAlunos()
+            .then((disponiveis) => {
+              if (!ativo) return;
+              setAlunos(disponiveis);
+            })
+            .catch(() => {
+              if (ativo) setMensagemEquipe('Não foi possível carregar a equipe responsável.');
+            });
+        }
       })
       .catch((erro: unknown) => {
         if (!ativo) return;
-        const mensagem = erro instanceof ApiError && erro.status === 403
-          ? 'Você não tem permissão para acessar a ficha deste canteiro.'
-          : erro instanceof Error ? erro.message : 'Não foi possível carregar a ficha do servidor.';
-        setErroFicha(mensagem);
-      })
-      .finally(() => {
-        if (ativo) setCarregandoFicha(false);
+        setCarregandoCanteiro(false);
+        setCarregandoFicha(false);
+        setCarregandoHistoricoFicha(false);
+        if (erro instanceof ApiError && erro.status === 403) {
+          setErroCanteiro(
+            erro.message || 'Você não tem permissão para acessar este canteiro.',
+          );
+        } else if (erro instanceof ApiError && erro.status === 404) {
+          setErroCanteiro(null);
+          setCanteiro(null);
+        } else {
+          setErroCanteiro(
+            erro instanceof Error ? erro.message : 'Não foi possível carregar o canteiro.',
+          );
+        }
       });
-    canteiroService.getHistorico(id)
-      .then((eventos) => { if (ativo) setEventosFicha(eventos); })
-      .catch(() => {
-        if (ativo) setErroHistoricoFicha('Não foi possível carregar as alterações da ficha.');
-      })
-      .finally(() => { if (ativo) setCarregandoHistoricoFicha(false); });
 
-      canteiroService.getResponsaveis(id)
-        .then((atuais) => {
-          if (!ativo) return;
-          setResponsaveis(atuais);
-          setIdsResponsaveis(atuais.map((aluno) => aluno.id));
-        })
-        .catch(() => {
-          if (ativo) setResponsaveis([]);
-        });
-    if (profile === 'professor') {
-      canteiroService.getAlunos()
-        .then((disponiveis) => {
-          if (!ativo) return;
-          setAlunos(disponiveis);
-        })
-        .catch(() => {
-          if (ativo) setMensagemEquipe('Não foi possível carregar a equipe responsável.');
-        });
-    }
-
-    return () => { ativo = false; };
+    return () => {
+      ativo = false;
+    };
   }, [id, user, profile]);
 
   useEffect(() => {
@@ -249,9 +310,36 @@ export const CanteiroDetailPage: React.FC = () => {
     }
   };
 
+  if (carregandoCanteiro) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f5f8f3] p-6 text-center font-sans">
+        <div role="status" className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
+          <p className="text-sm font-semibold text-[#27633b]">Carregando canteiro...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (erroCanteiro) {
+    return (
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f5f8f3] p-6 text-center font-sans">
+        <div role="alert" className="rounded-2xl border border-amber-200 bg-white p-8 shadow-xl max-w-md">
+          <h2 className="text-xl font-bold text-slate-800">Acesso indisponível</h2>
+          <p className="mt-2 text-sm text-slate-600">{erroCanteiro}</p>
+          <BackButton
+            to={backPath}
+            variant="solid"
+            className="mt-6 w-full justify-center py-3 text-sm rounded-xl"
+          />
+        </div>
+      </div>
+    );
+  }
+
   if (!canteiro) {
     return (
-      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f7f9f6] p-6 text-center font-sans">
+      <div className="flex min-h-screen flex-col items-center justify-center bg-[#f5f8f3] p-6 text-center font-sans">
         <div className="rounded-2xl border border-emerald-100 bg-white p-8 shadow-xl max-w-md">
           <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-emerald-50 text-[#27633b]">
             <Sprout className="h-8 w-8" />

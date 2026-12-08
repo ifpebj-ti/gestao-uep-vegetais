@@ -2,6 +2,10 @@ package com.gestao.uep.integration;
 
 import com.gestao.uep.domain.canteiro.Canteiro;
 import com.gestao.uep.domain.canteiro.CanteiroRepository;
+import com.gestao.uep.domain.canteiro.TerrenoUep;
+import com.gestao.uep.domain.canteiro.TerrenoUepRepository;
+import com.gestao.uep.domain.canteiro.TipoFormatoTerreno;
+import com.gestao.uep.domain.canteiro.dto.AtualizarTerrenoUepDTO;
 import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
 import com.gestao.uep.domain.fruticultura.CategoriaEquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomar;
@@ -59,13 +63,22 @@ class FruticulturaPersistenceIT {
     @Autowired private QuadraPomarRepository quadraRepository;
     @Autowired private PlantaPomarRepository plantaRepository;
     @Autowired private EquipamentoPomarRepository equipamentoRepository;
+    @Autowired private TerrenoUepRepository terrenoRepository;
 
     @Test
     void aplicaMigrationsV16eV17EImportaBootstrapComConstraintsEIndices() {
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('15','16','17') AND success = TRUE",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('15','16','17','22') AND success = TRUE",
                 Integer.class
-        )).isEqualTo(3);
+        )).isEqualTo(4);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT largura_m FROM terrenos_uep WHERE uep = 'fruticultura'",
+                BigDecimal.class
+        )).isEqualByComparingTo("160.00");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT comprimento_m FROM terrenos_uep WHERE uep = 'fruticultura'",
+                BigDecimal.class
+        )).isEqualByComparingTo("135.00");
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM quadras_pomar WHERE ativo = TRUE",
                 Integer.class
@@ -124,6 +137,12 @@ class FruticulturaPersistenceIT {
             assertThat(jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM " + schema + ".equipamentos_pomar WHERE ativo = TRUE", Integer.class
             )).isEqualTo(10);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT largura_m FROM " + schema + ".terrenos_uep WHERE uep = 'fruticultura'", BigDecimal.class
+            )).isEqualByComparingTo("160.00");
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT comprimento_m FROM " + schema + ".terrenos_uep WHERE uep = 'fruticultura'", BigDecimal.class
+            )).isEqualByComparingTo("135.00");
         } finally {
             jdbcTemplate.execute("DROP SCHEMA IF EXISTS " + schema + " CASCADE");
         }
@@ -277,6 +296,68 @@ class FruticulturaPersistenceIT {
                         + "colunas, linhas, passo_x_px, passo_y_px, largura_px, altura_px, rotacao_graus) "
                         + "VALUES ('it-ck-fail', 'CKF', 'Fail', 'olericultura', 'FRUTEIRA', 'GOIABA', 0, 0, 2, 2, 1, 1, 1, 1, 0)"
         )).isInstanceOf(DataIntegrityViolationException.class);
+    }
+
+    @Test
+    void terrenoFruticulturaPersisteValidaQuadrasAtivasComRotacaoEControlaConcorrenciaNoPostgres() {
+        Usuario profFrut = salvarUsuario("Prof IT Terreno Frut", "prof.it.terreno.frut@belojardim.ifpe.edu.br",
+                UsuarioRole.PROFESSOR, "fruticultura");
+        TerrenoUep original = terrenoRepository.findById("fruticultura").orElseThrow();
+        String nomeOriginal = original.getNomeArea();
+        BigDecimal larguraOriginal = original.getLarguraM();
+        BigDecimal comprimentoOriginal = original.getComprimentoM();
+
+        try {
+            var atual = fruticulturaService.buscarTerreno(profFrut);
+            assertThat(atual.largura()).isEqualByComparingTo("160.00");
+            assertThat(atual.comprimento()).isEqualByComparingTo("135.00");
+
+            // Reducao que deixaria quadras ativas (ex: Coco em ~148.2m / Pitaya 4 em ~118.2m) fora do terreno -> erro sem persistir
+            AtualizarTerrenoUepDTO reducaoInvalida = new AtualizarTerrenoUepDTO(
+                    "Area Pequena Invalida",
+                    new BigDecimal("100.00"),
+                    new BigDecimal("90.00"),
+                    new BigDecimal("1.00"),
+                    TipoFormatoTerreno.RETANGULAR,
+                    atual.versao()
+            );
+            assertThatThrownBy(() -> fruticulturaService.atualizarTerreno(reducaoInvalida, profFrut))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessageContaining("excede os novos limites fisicos do terreno");
+
+            TerrenoUep aposErro = terrenoRepository.findById("fruticultura").orElseThrow();
+            assertThat(aposErro.getNomeArea()).isEqualTo(nomeOriginal);
+            assertThat(aposErro.getLarguraM()).isEqualByComparingTo(larguraOriginal);
+            assertThat(aposErro.getVersao()).isEqualTo(atual.versao());
+
+            // Expansao valida persiste no PostgreSQL e sobrevive a nova leitura
+            AtualizarTerrenoUepDTO expansaoValida = new AtualizarTerrenoUepDTO(
+                    "Pomar Expandido Postgres",
+                    new BigDecimal("180.00"),
+                    new BigDecimal("150.00"),
+                    new BigDecimal("1.00"),
+                    TipoFormatoTerreno.RETANGULAR,
+                    atual.versao()
+            );
+            var atualizado = fruticulturaService.atualizarTerreno(expansaoValida, profFrut);
+            assertThat(atualizado.versao()).isEqualTo(atual.versao() + 1);
+
+            var recarregado = fruticulturaService.buscarTerreno(profFrut);
+            assertThat(recarregado.nomeArea()).isEqualTo("Pomar Expandido Postgres");
+            assertThat(recarregado.largura()).isEqualByComparingTo("180.00");
+            assertThat(recarregado.comprimento()).isEqualByComparingTo("150.00");
+
+            // Versao obsoleta -> 409 CONFLITO_VERSAO
+            assertThatThrownBy(() -> fruticulturaService.atualizarTerreno(expansaoValida, profFrut))
+                    .isInstanceOf(FruticulturaConflictException.class)
+                    .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                    .isEqualTo(FruticulturaConflictException.CODIGO_CONFLITO_VERSAO);
+        } finally {
+            jdbcTemplate.update(
+                    "UPDATE terrenos_uep SET nome_area = ?, largura_m = ?, comprimento_m = ?, atualizado_por = NULL WHERE uep = 'fruticultura'",
+                    nomeOriginal, larguraOriginal, comprimentoOriginal
+            );
+        }
     }
 
     private Usuario salvarUsuario(String nome, String email, UsuarioRole role, String uep) {

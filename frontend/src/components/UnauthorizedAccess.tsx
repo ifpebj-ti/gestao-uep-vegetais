@@ -23,7 +23,7 @@ export const UnauthorizedAccess: React.FC<UnauthorizedAccessProps> = ({
   };
 
   return (
-    <main className="flex min-h-screen items-center justify-center bg-[#f4f1e7] px-4 py-12">
+    <main className="flex min-h-screen items-center justify-center bg-[#f5f8f3] px-4 py-12">
       <div className="w-full max-w-md rounded-3xl border border-red-100 bg-white p-8 text-center shadow-xl shadow-red-950/5">
         <div className="mx-auto flex h-16 w-16 items-center justify-center rounded-2xl bg-red-50 text-red-600 ring-1 ring-red-100">
           <ShieldAlert className="h-8 w-8" />

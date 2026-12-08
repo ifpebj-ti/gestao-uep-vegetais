@@ -12,11 +12,16 @@ import {
   X,
   AlertCircle,
 } from 'lucide-react';
-import { CANTEIROS_DATA } from '../../data/horticulturaData';
+import { CanteiroData } from '../../data/horticulturaData';
 import { FichaCampoOlericultura, FichaCampoData } from '../../components/FichaCampoOlericultura';
 import { Button } from '../../../../components/Button';
 import { BackButton } from '../../../../components/BackButton';
 import { useAuth } from '../../../../contexts/AuthContext';
+import { ApiError } from '../../../../services/apiClient';
+import {
+  canteiroLayoutService,
+  CanteiroDetalheCarregado,
+} from '../../../../services/canteiroLayoutService';
 import {
   turmaService,
   TarefaAluno,
@@ -32,21 +37,87 @@ import {
 
 export const AlunoCanteiroDetailPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
-  const canteiro = CANTEIROS_DATA.find((c) => c.id === id);
+  const [detalhe, setDetalhe] = useState<CanteiroDetalheCarregado | null>(null);
+  const [carregando, setCarregando] = useState<boolean>(true);
+  const [erroAcesso, setErroAcesso] = useState<string | null>(null);
 
-  if (!canteiro) {
+  useEffect(() => {
+    if (!id) {
+      setCarregando(false);
+      setDetalhe(null);
+      return;
+    }
+
+    let ativo = true;
+    setCarregando(true);
+    setErroAcesso(null);
+    setDetalhe(null);
+
+    canteiroLayoutService
+      .buscarCanteiroPorId(id)
+      .then((carregado) => {
+        if (!ativo) return;
+        setDetalhe(carregado);
+      })
+      .catch((err: unknown) => {
+        if (!ativo) return;
+        if (err instanceof ApiError && err.status === 403) {
+          setErroAcesso(err.message || 'Você não tem permissão para acessar este canteiro.');
+        } else if (err instanceof ApiError && err.status === 404) {
+          setDetalhe(null);
+        } else {
+          setErroAcesso(
+            err instanceof Error ? err.message : 'Não foi possível carregar o canteiro.',
+          );
+        }
+      })
+      .finally(() => {
+        if (ativo) setCarregando(false);
+      });
+
+    return () => {
+      ativo = false;
+    };
+  }, [id]);
+
+  if (carregando) {
     return (
-      <div className="min-h-screen bg-[#f4f1e7] p-6 text-slate-800">
+      <div className="min-h-screen bg-[#f5f8f3] p-6 text-slate-800 flex flex-col items-center justify-center">
+        <div role="status" className="flex flex-col items-center gap-3">
+          <div className="h-9 w-9 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
+          <p className="text-sm font-semibold text-[#27633b]">Carregando canteiro...</p>
+        </div>
+      </div>
+    );
+  }
+
+  if (erroAcesso) {
+    return (
+      <div className="min-h-screen bg-[#f5f8f3] p-6 text-slate-800">
+        <BackButton to="/olericultura/aluno/mapa" />
+        <p role="alert" className="mt-6 text-sm font-semibold text-red-800">
+          {erroAcesso}
+        </p>
+      </div>
+    );
+  }
+
+  if (!detalhe) {
+    return (
+      <div className="min-h-screen bg-[#f5f8f3] p-6 text-slate-800">
         <BackButton to="/olericultura/aluno/mapa" />
         <p role="alert" className="mt-6 text-sm font-semibold">Canteiro não encontrado</p>
       </div>
     );
   }
 
-  return <AlunoCanteiroDetail canteiro={canteiro} />;
+  return <AlunoCanteiroDetail canteiro={detalhe.canteiro} podeEditar={detalhe.podeEditar} />;
 };
 
-const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] }> = ({ canteiro }) => {
+const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolean }> = ({
+  canteiro,
+  podeEditar,
+}) => {
   const { user } = useAuth();
 
   const alunoEmail = user?.email || '';
@@ -120,6 +191,17 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
   });
 
   useEffect(() => {
+    if (!podeEditar) {
+      setCarregandoFicha(false);
+      setCarregandoHistoricoFicha(false);
+      setFichaInicial(null);
+      setEventosFicha([]);
+      setErroFicha(
+        'Modo somente leitura: este canteiro está vinculado a outro grupo. Apenas alunos vinculados podem consultar ou editar a ficha de campo.',
+      );
+      return;
+    }
+
     let ativo = true;
     setCarregandoFicha(true);
     setErroFicha(null);
@@ -147,7 +229,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
       .finally(() => { if (ativo) setCarregandoHistoricoFicha(false); });
 
     return () => { ativo = false; };
-  }, [canteiro.id]);
+  }, [canteiro.id, podeEditar]);
 
   const handleSalvarFicha = async (ficha: FichaCampoData): Promise<FichaCampoData> => {
     const salva = await canteiroService.saveFicha(canteiro.id, {
@@ -260,7 +342,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f1e7] text-slate-800 font-sans">
+    <div className="min-h-screen bg-[#f5f8f3] text-slate-800 font-sans">
       {/* Topo / Navegação */}
       <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-emerald-950/10 bg-white/90 px-4 backdrop-blur-md sm:px-6 shadow-xs">
         <div className="flex items-center gap-3">

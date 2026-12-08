@@ -3,6 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AlunoMapaPage } from './AlunoMapaPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
+import {
+  canteiroLayoutService,
+  DIMENSOES_TERRENO_PADRAO,
+} from '../../../../services/canteiroLayoutService';
 
 vi.mock('../../components/TerrariumMap', () => ({
   TerrariumMap: () => <div data-testid="terrarium-map-mock">Mapa 3D Mock</div>,
@@ -13,6 +17,40 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.restoreAllMocks();
+
+    vi.spyOn(canteiroLayoutService, 'listarCanteiros').mockResolvedValue([
+      {
+        id: 'c-01',
+        codigo: 'C01',
+        nome: 'Canteiro 01',
+        setor: 'Hortaliças Folhosas',
+        tipo: 'hortalica',
+        cultura: 'Alface Crespa',
+        status: 'em_crescimento',
+        statusLabel: 'Em Crescimento',
+        statusColor: '#0284c7',
+        dataPlantio: '2026-11-01',
+        diasPlantio: 10,
+        diasPrevistosColheita: 40,
+        umidadeSolo: 0,
+        temperaturaSolo: '—',
+        phSolo: 0,
+        areaM2: 8.32,
+        irrigacao: '',
+        adubacao: '',
+        turmaResponsavel: 'Agronomia',
+        professorResponsavel: '',
+        estudanteLider: 'Estudante IFPE',
+        observacoes: '',
+        tarefasPendentes: [],
+        versao: 0,
+        responsaveis: [
+          { id: 'aluno-1', nome: 'Estudante IFPE', email: 'aluno@discente.ifpe.edu.br' },
+        ],
+        posicao: { x: 5, z: -16.5, largura: 5.2, comprimento: 1.6, rotacao: 0 },
+      },
+    ]);
+    vi.spyOn(canteiroLayoutService, 'obterDimensoesTerreno').mockResolvedValue(DIMENSOES_TERRENO_PADRAO);
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
@@ -36,13 +74,16 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
       </MemoryRouter>
     );
 
-  it('deve renderizar o cabeçalho do aluno, a turma ativa e os canteiros designados', () => {
+  it('deve renderizar o cabeçalho do aluno, a turma ativa e os canteiros designados vindos da API', async () => {
     renderComponent();
 
     expect(screen.getByText('Área do Aluno')).toBeInTheDocument();
     expect(screen.getByText(/painel do estudante/i)).toBeInTheDocument();
     expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
     expect(screen.getByText(/minhas atividades/i)).toBeInTheDocument();
+    expect(await screen.findByText('Alface Crespa')).toBeInTheDocument();
+    expect(canteiroLayoutService.listarCanteiros).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /adicionar canteiro/i })).not.toBeInTheDocument();
   });
 
   it('deve permitir alternar para a visualização do Mapa 3D da UEP', () => {

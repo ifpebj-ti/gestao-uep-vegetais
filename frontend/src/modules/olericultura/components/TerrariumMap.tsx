@@ -4,7 +4,8 @@ import { OrbitControls } from 'three/examples/jsm/controls/OrbitControls.js';
 import gsap from 'gsap';
 import { CanteiroData } from '../data/horticulturaData';
 import {
-  canteiroLayoutService,
+  DIMENSOES_TERRENO_PADRAO,
+  DimensoesTerreno,
   calcularVerticesTerreno,
   Ponto2D,
 } from '../../../services/canteiroLayoutService';
@@ -22,6 +23,7 @@ export interface TerrariumMapProps {
   searchQuery?: string;
   isTeacherView?: boolean;
   canteiros?: CanteiroData[];
+  terreno?: DimensoesTerreno | null;
   /** Modo ambiente não interativo usado como plano de fundo vivo (ex.: tela de login) */
   ambientMode?: boolean;
   /** Callback opcional acionado assim que o primeiro frame WebGL é renderizado */
@@ -48,6 +50,7 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       filterStatus,
       searchQuery,
       canteiros,
+      terreno,
       ambientMode = false,
       onReady,
     },
@@ -62,12 +65,25 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       onReadyRef.current = onReady;
     }, [onReady]);
 
-    const listaCanteirosAtual = canteiros && canteiros.length > 0 ? canteiros : canteiroLayoutService.listarCanteiros();
+    const listaCanteirosAtual = canteiros ?? [];
+    const terrenoAtual = terreno ?? DIMENSOES_TERRENO_PADRAO;
     const canteirosRef = useRef<CanteiroData[]>(listaCanteirosAtual);
+    const terrenoRef = useRef<DimensoesTerreno>(terrenoAtual);
+    const selectedCanteiroIdRef = useRef<string | null>(selectedCanteiroId);
+    const hasMountedCanteirosRef = useRef(false);
+    const hasMountedTerrenoRef = useRef(false);
 
     useEffect(() => {
-      canteirosRef.current = canteiros && canteiros.length > 0 ? canteiros : canteiroLayoutService.listarCanteiros();
+      canteirosRef.current = canteiros ?? [];
     }, [canteiros]);
+
+    useEffect(() => {
+      terrenoRef.current = terreno ?? DIMENSOES_TERRENO_PADRAO;
+    }, [terreno]);
+
+    useEffect(() => {
+      selectedCanteiroIdRef.current = selectedCanteiroId;
+    }, [selectedCanteiroId]);
 
     useEffect(() => {
       onSelectCanteiroRef.current = onSelectCanteiro;
@@ -241,7 +257,7 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
 
       // 1. SCENE (Clean warm cream background, no grayish fog)
       const scene = new THREE.Scene();
-      scene.background = new THREE.Color('#f4f1e7');
+      scene.background = new THREE.Color('#f5f8f3');
       sceneRef.current = scene;
 
       // 2. CAMERA
@@ -306,7 +322,7 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       const ambientLight = new THREE.AmbientLight('#ffffff', 1.15);
       scene.add(ambientLight);
 
-      const hemiLight = new THREE.HemisphereLight('#ffffff', '#f4f1e7', 0.55);
+      const hemiLight = new THREE.HemisphereLight('#ffffff', '#f5f8f3', 0.55);
       hemiLight.position.set(0, 50, 0);
       scene.add(hemiLight);
 
@@ -326,7 +342,7 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       scene.add(sunLight);
 
       // 6. ENVIRONMENT & GROUND
-      environmentGroupRef.current = buildEnvironment(scene);
+      environmentGroupRef.current = buildEnvironment(scene, terrenoRef.current);
 
       // 7. BUILD ALL HORTICULTURE SECTORS & CANTEIROS
       interactiveMeshesRef.current.clear();
@@ -698,56 +714,79 @@ export const TerrariumMap = forwardRef<TerrariumMapRef, TerrariumMapProps>(
       });
     }, [filterStatus, searchQuery]);
 
-    // Recompõe os canteiros procedurais quando a lista dinâmica sofrer alterações
+    // Recompõe os canteiros procedurais quando a lista dinâmica da API sofrer alterações,
+    // descartando recursos GPU antigos e ressincronizando hitboxes e seleção.
     useEffect(() => {
       if (!sceneRef.current) return;
+      if (!hasMountedCanteirosRef.current) {
+        hasMountedCanteirosRef.current = true;
+        return;
+      }
       const scene = sceneRef.current;
 
-      // Remove os grupos antigos da cena
       interactiveMeshesRef.current.forEach((group) => {
+        gsap.killTweensOf(group.position);
+        gsap.killTweensOf(group.scale);
         scene.remove(group);
+        disposeSceneResources(group);
       });
       interactiveMeshesRef.current.clear();
       hitboxMeshesRef.current = [];
+      waterMeshRef.current = null;
+      selectedGroupRef.current = null;
+      hoveredGroupRef.current = null;
+      hoveredCanteiroIdRef.current = null;
+      setHoveredCanteiro(null);
+
+      const proximosCanteiros = canteiros ?? [];
+      canteirosRef.current = proximosCanteiros;
 
       buildHorticultureSectors(
         scene,
         interactiveMeshesRef.current,
         hitboxMeshesRef.current,
-        canteirosRef.current,
+        proximosCanteiros,
         (waterMesh) => {
           waterMeshRef.current = waterMesh;
         }
       );
+
+      if (selectedCanteiroIdRef.current) {
+        const rebuiltSelected = interactiveMeshesRef.current.get(selectedCanteiroIdRef.current) || null;
+        if (rebuiltSelected) {
+          applyVisualState(rebuiltSelected, 'selected', markShadowDirty);
+          selectedGroupRef.current = rebuiltSelected;
+        }
+      }
 
       if (rendererRef.current) {
         rendererRef.current.shadowMap.needsUpdate = true;
       }
     }, [canteiros]);
 
-    // Atualiza a cerca e as árvores perimetrais se as dimensões reais do terreno mudarem
+    // Atualiza a cerca, solo e árvores perimetrais quando as dimensões do terreno vindas da API mudarem
     useEffect(() => {
-      const handleTerrenoAlterado = () => {
-        if (!sceneRef.current) return;
-        const scene = sceneRef.current;
-        if (environmentGroupRef.current) {
-          scene.remove(environmentGroupRef.current);
-          disposeSceneResources(environmentGroupRef.current);
-        }
-        environmentGroupRef.current = buildEnvironment(scene);
-        if (rendererRef.current) {
-          rendererRef.current.shadowMap.needsUpdate = true;
-        }
-      };
+      if (!sceneRef.current) return;
+      if (!hasMountedTerrenoRef.current) {
+        hasMountedTerrenoRef.current = true;
+        return;
+      }
+      const scene = sceneRef.current;
+      const proximoTerreno = terreno ?? DIMENSOES_TERRENO_PADRAO;
+      terrenoRef.current = proximoTerreno;
 
-      window.addEventListener('terrarium:terreno-alterado', handleTerrenoAlterado);
-      return () => {
-        window.removeEventListener('terrarium:terreno-alterado', handleTerrenoAlterado);
-      };
-    }, []);
+      if (environmentGroupRef.current) {
+        scene.remove(environmentGroupRef.current);
+        disposeSceneResources(environmentGroupRef.current);
+      }
+      environmentGroupRef.current = buildEnvironment(scene, proximoTerreno);
+      if (rendererRef.current) {
+        rendererRef.current.shadowMap.needsUpdate = true;
+      }
+    }, [terreno]);
 
     return (
-      <div className="relative w-full h-full overflow-hidden select-none bg-[#f4f1e7]">
+      <div className="relative w-full h-full overflow-hidden select-none bg-[#f5f8f3]">
         {/* Three.js canvas container */}
         <div
           ref={containerRef}
@@ -907,15 +946,14 @@ function applyVisualState(
 // 3D SCENE CONSTRUCTION HELPERS
 // ==========================================
 
-function buildEnvironment(scene: THREE.Scene): THREE.Group {
+function buildEnvironment(scene: THREE.Scene, dimensoes: DimensoesTerreno): THREE.Group {
   const envGroup = new THREE.Group();
   envGroup.name = 'terrarium-environment-group';
 
-  const dimensoes = canteiroLayoutService.obterDimensoesTerreno();
   const vertices = calcularVerticesTerreno(dimensoes);
-  const TERRENO_Z_MIN = -21.0;
+  const TERRENO_Z_MIN = (dimensoes.origemZ ?? -19.0) - 2.0;
 
-  // Seamless ground shadow receiver on top of warm #f4f1e7 background (no grayish slab!)
+  // Seamless ground shadow receiver on top of warm #f5f8f3 background (no grayish slab!)
   const floorDim = Math.max(300, Math.max(dimensoes.largura, dimensoes.comprimento) * 3);
   const shadowFloorGeo = new THREE.PlaneGeometry(floorDim, floorDim);
   const shadowFloorMat = new THREE.ShadowMaterial({ opacity: 0.12 });

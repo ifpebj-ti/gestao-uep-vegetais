@@ -1,6 +1,8 @@
 package com.gestao.uep.controllers;
 
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.AtualizarTerrenoUepDTO;
+import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
 import com.gestao.uep.domain.fruticultura.dto.EquipamentoPomarDTO;
 import com.gestao.uep.domain.fruticultura.dto.EquipamentoPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.ManejoPomarDTO;
@@ -36,6 +38,19 @@ public class FruticulturaController {
 
     public FruticulturaController(FruticulturaService service) {
         this.service = service;
+    }
+
+    @GetMapping("/terreno")
+    public TerrenoUepDTO buscarTerreno(@AuthenticationPrincipal Usuario usuario) {
+        return service.buscarTerreno(usuario);
+    }
+
+    @PutMapping("/terreno")
+    public TerrenoUepDTO atualizarTerreno(
+            @RequestBody @Valid AtualizarTerrenoUepDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.atualizarTerreno(dados, usuario);
     }
 
     @GetMapping("/quadras")

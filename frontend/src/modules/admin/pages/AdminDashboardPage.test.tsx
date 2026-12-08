@@ -141,4 +141,14 @@ describe('AdminDashboardPage', () => {
     expect(screen.getByText('Prof. George Henrique')).toBeInTheDocument();
     expect(alterarStatus).toHaveBeenCalledWith('prof-george', false);
   });
+
+  it('não exibe controles nem alertas de designação de responsável único por UEP', async () => {
+    renderPage();
+    await screen.findByText('Prof. George Henrique');
+
+    expect(screen.queryByText(/responsável pela uep/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /designar.*responsável/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /revogar.*responsabilidade/i })).not.toBeInTheDocument();
+    expect(screen.queryByText(/uep temporariamente sem professor responsável/i)).not.toBeInTheDocument();
+  });
 });

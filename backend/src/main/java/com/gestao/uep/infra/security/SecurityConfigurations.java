@@ -57,6 +57,10 @@ public class SecurityConfigurations {
         csrfTokens.setCookieCustomizer(cookie -> cookie.path("/api").sameSite("Lax"));
         var rotasAdministrativas = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
         var rotasFruticultura = PathPatternRequestMatcher.withDefaults().matcher("/api/fruticultura/**");
+        var rotasCanteiros = PathPatternRequestMatcher.withDefaults().matcher("/api/canteiros/**");
+        var rotasOlericultura = PathPatternRequestMatcher.withDefaults().matcher("/api/olericultura/**");
+        var rotasModelosCultivo = PathPatternRequestMatcher.withDefaults().matcher("/api/modelos-cultivo/**");
+        var rotaUsuariosAlunos = PathPatternRequestMatcher.withDefaults().matcher("/api/usuarios/alunos");
         var rotaAuthMe = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/me");
         var rotaAuthLogout = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/logout");
 
@@ -87,6 +91,10 @@ public class SecurityConfigurations {
                 .exceptionHandling(exceptions -> exceptions
                         .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasAdministrativas)
                         .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasFruticultura)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasCanteiros)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasOlericultura)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasModelosCultivo)
+                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaUsuariosAlunos)
                         .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaAuthMe)
                         .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaAuthLogout)
                         .defaultAuthenticationEntryPointFor(new Http403ForbiddenEntryPoint(), AnyRequestMatcher.INSTANCE))

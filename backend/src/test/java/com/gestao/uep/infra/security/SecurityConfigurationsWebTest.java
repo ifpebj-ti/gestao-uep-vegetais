@@ -93,6 +93,17 @@ class SecurityConfigurationsWebTest {
     }
 
     @Test
+    void responde401ComBearerParaRotasDeCanteirosETerrenoSemAutenticacao() throws Exception {
+        mockMvc.perform(get("/api/canteiros/probe"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+
+        mockMvc.perform(get("/api/olericultura/terreno"))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+    }
+
+    @Test
     void responde401ComBearerParaEndpointMeSemAutenticacao() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
                 .andExpect(status().isUnauthorized())
@@ -195,6 +206,16 @@ class SecurityConfigurationsWebTest {
         @PostMapping("/api/auth/logout")
         String logoutRoute() {
             return "logout";
+        }
+
+        @GetMapping("/api/canteiros/probe")
+        String canteirosRoute() {
+            return "canteiros";
+        }
+
+        @GetMapping("/api/olericultura/terreno")
+        String terrenoRoute() {
+            return "terreno";
         }
     }
 

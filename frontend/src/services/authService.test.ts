@@ -300,6 +300,36 @@ describe('authService', () => {
       expect(session).toBeNull();
     });
 
+    it('deve validar role e uep exclusivamente a partir de GET /api/auth/me sem expor responsavelUep', async () => {
+      const profJwt = buildMockJwt('george@belojardim.ifpe.edu.br', 'PROFESSOR');
+      const sessionInicial: UserSession = {
+        token: profJwt,
+        nome: 'Prof. George',
+        email: 'george@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+      };
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: '11111111-1111-1111-1111-111111111111',
+            nome: 'Prof. George',
+            email: 'george@belojardim.ifpe.edu.br',
+            role: 'PROFESSOR',
+            uep: 'olericultura',
+          }),
+        }),
+      );
+
+      const validada = await authService.validarSessaoAtiva(sessionInicial);
+      expect(validada?.role).toBe('PROFESSOR');
+      expect(validada?.uep).toBe('olericultura');
+      expect('responsavelUep' in (validada ?? {})).toBe(false);
+    });
+
   });
 });
 

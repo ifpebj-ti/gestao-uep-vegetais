@@ -46,13 +46,12 @@ class ModeloCultivoServiceTest {
     }
 
     @Test
-    void adminListaModelosDasDuasUeps() {
+    void adminRecebeAcessoNegadoAoListarModelos() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.eAdmin(admin)).thenReturn(true);
-        when(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()).thenReturn(List.of(modelo()));
 
-        assertThat(service().listarAtivos(admin)).hasSize(1);
-        verify(repository).findAllByAtivoTrueOrderByCulturaAscVariedadeAsc();
+        assertThatThrownBy(() -> service().listarAtivos(admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(repository, never()).findAllByAtivoTrueOrderByCulturaAscVariedadeAsc();
     }
 
     @Test
@@ -70,14 +69,14 @@ class ModeloCultivoServiceTest {
     }
 
     @Test
-    void adminCriaModeloComUepExplicitamenteInformada() {
+    void adminNaoPodeCriarModeloEmNenhumaUep() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.uepParaCriacao(admin, "fruticultura")).thenReturn("fruticultura");
-        when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(authorizationService.uepParaCriacao(admin, "fruticultura"))
+                .thenThrow(new org.springframework.security.access.AccessDeniedException("negado"));
 
-        var resultado = service().criar(dados("Manga", "Fruta", 120, "fruticultura"), admin);
-
-        assertThat(resultado.uep()).isEqualTo("fruticultura");
+        assertThatThrownBy(() -> service().criar(dados("Manga", "Fruta", 120, "fruticultura"), admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(repository, never()).save(any());
     }
 
     @Test
@@ -98,21 +97,16 @@ class ModeloCultivoServiceTest {
     }
 
     @Test
-    void adminAtualizaModeloDeQualquerUepSemUepPropria() {
+    void adminNaoPodeAtualizarModeloDeNenhumaUep() {
         UUID id = UUID.randomUUID();
-        ModeloCultivo modelo = modelo();
-        modelo.setUep("fruticultura");
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.eAdmin(admin)).thenReturn(true);
-        when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).exigirProfessor(admin);
 
-        var resultado = service().atualizar(id, dados("Manga", "Fruta", 120), admin);
-
-        assertThat(resultado.cultura()).isEqualTo("Manga");
-        assertThat(resultado.uep()).isEqualTo("fruticultura");
-        verify(authorizationService).exigirProfessor(admin);
-        verify(authorizationService).exigirModelo(modelo, admin);
+        assertThatThrownBy(() -> service().atualizar(id, dados("Manga", "Fruta", 120), admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(repository, never()).findById(any());
+        verify(repository, never()).save(any());
     }
 
     @Test

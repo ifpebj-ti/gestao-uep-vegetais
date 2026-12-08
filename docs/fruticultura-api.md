@@ -1,6 +1,6 @@
 # API de Fruticultura — Issue #230
 
-Esta documentação pública resume o contrato autoritativo criado para o Pomar e a Sala de Equipamentos. A implementação depende da V15 da Issue #229 e utiliza as migrations aditivas V16 e V17. As especificações completas permanecem em `specs/004-fruticultura-persistencia/`, pasta local ignorada pelo Git.
+Esta documentação pública resume o contrato autoritativo criado para o Pomar, o terreno da UEP Fruticultura e a Sala de Equipamentos. A implementação depende da V15 da Issue #229 e utiliza as migrations aditivas V16, V17 e V22 (com a tabela `terrenos_uep` criada na V19). As especificações completas permanecem em `specs/004-fruticultura-persistencia/`, pasta local ignorada pelo Git.
 
 ## Fonte de verdade
 
@@ -12,6 +12,8 @@ O frontend deve usar `frontend/src/services/fruticulturaService.ts` sobre o `api
 
 Todos exigem Bearer token e usam o principal autenticado para descobrir usuário, papel e UEP. Requisições sem autenticação válida ou com JWT expirado/revogado retornam `401 Unauthorized` com `WWW-Authenticate: Bearer`.
 
+- `GET /api/fruticultura/terreno` — consulta as dimensões reais e configuração do terreno da UEP Fruticultura (`TerrenoUepDTO`).
+- `PUT /api/fruticultura/terreno` — atualiza `nomeArea`, `largura` (`10.00` a `200.00 m`), `comprimento` (`10.00` a `300.00 m`), `espacamentoGrade` (`0.10` a `5.00 m`) e `tipoFormato` (`AtualizarTerrenoUepDTO`), exigindo `versao` atual (`@Version`) e validando que todas as quadras ativas (incluindo posição, dimensões e rotação) permaneçam dentro dos novos limites físicos do terreno.
 - `GET /api/fruticultura/quadras`
 - `GET /api/fruticultura/quadras/{id}`
 - `POST /api/fruticultura/quadras`
@@ -27,10 +29,10 @@ Todos exigem Bearer token e usam o principal autenticado para descobrir usuário
 
 ### Autorização e privacidade
 
-- **ADMIN**: acesso transversal de leitura e escrita.
-- **PROFESSOR de Fruticultura**: leitura e gestão completa do Pomar e da Sala de Equipamentos.
+- **ADMIN**: bloqueado com `403 Forbidden` em todas as rotas pedagógicas da Fruticultura (sem acesso transversal às UEPs), permanecendo restrito ao módulo administrativo (`/api/admin/professores`).
+- **PROFESSOR de Fruticultura**: leitura e gestão completa do terreno (`/terreno`), do Pomar (`/quadras`, `/plantas`, `/manejos`) e da Sala de Equipamentos (`/equipamentos`) para qualquer professor ativo vinculado à UEP Fruticultura.
 - **PROFESSOR de Olericultura ou sem UEP**: bloqueado com `403 Forbidden` antes de qualquer consulta de domínio (sem enumeração de IDs).
-- **ALUNO**: acesso de leitura derivado exclusivamente de vínculos persistidos em `quadra_pomar_responsaveis` (não exige `usuarios.uep = 'fruticultura'`). Alunos sem vínculo ativo recebem `403 Forbidden`. Alunos não têm acesso à Sala de Equipamentos (`/equipamentos`) nem a operações de escrita. Vínculos cross-UEP entre Olericultura e Fruticultura são bloqueados com lock pessimista transacional. Na resposta de quadras para `ALUNO`, apenas o próprio vínculo é exibido (sem expor e-mails/UUIDs de outros alunos).
+- **ALUNO**: acesso de leitura ao terreno (`GET /api/fruticultura/terreno`) e às quadras derivado exclusivamente de vínculos persistidos em `quadra_pomar_responsaveis` (não exige `usuarios.uep = 'fruticultura'`). Alunos sem vínculo ativo recebem `403 Forbidden`. Alunos não têm acesso à Sala de Equipamentos (`/equipamentos`) nem a operações de escrita (incluindo `PUT /api/fruticultura/terreno`). Vínculos cross-UEP entre Olericultura e Fruticultura são bloqueados com lock pessimista transacional. Na resposta de quadras para `ALUNO`, apenas o próprio vínculo é exibido (sem expor e-mails/UUIDs de outros alunos).
 
 ## Estados para o frontend
 
@@ -41,7 +43,7 @@ Todos exigem Bearer token e usam o principal autenticado para descobrir usuário
   - `codigo=CONFLITO_VERSAO`: outra sessão alterou o recurso; recarregar antes de tentar novamente.
   - `codigo=CODIGO_DUPLICADO`: já existe registro ativo com o código informado.
   - `codigo=POSICAO_OCUPADA`: já existe planta ativa/inativa na mesma posição `(coluna, linha)` da quadra.
-- `400`: payload inválido, coordenadas fora da quadra ou enum desconhecido.
+- `400` (`DADOS_INVALIDOS`): payload inválido, coordenadas fora da quadra, enum desconhecido ou tentativa de reduzir o terreno deixando quadras ativas (considerando posição, dimensões e rotação) fora dos novos limites físicos.
 
 Em carregamento, vazio, erro e conflito, a tela deve mostrar o estado correspondente e nunca voltar silenciosamente ao seed/localStorage.
 
@@ -49,6 +51,7 @@ Em carregamento, vazio, erro e conflito, a tela deve mostrar o estado correspond
 
 - `V16__persistencia_fruticultura.sql`: cria tabelas, FKs, checks, índices e bootstrap inicial determinístico.
 - `V17__ajustes_integridade_fruticultura.sql`: adiciona versionamento otimista em `plantas_pomar`, índices únicos parciais para reutilização de código após exclusão lógica e unicidade de posição `(quadra_id, coluna, linha)`, suporte a `passo = 0` quando `colunas = 1` ou `linhas = 1` (compatibilidade com PR #227), auditoria/UEP em `equipamentos_pomar` e índice de manejos por planta.
+- `V22__terreno_fruticultura.sql`: insere o registro inicial da UEP Fruticultura na tabela `terrenos_uep` (`160.00 m × 135.00 m`, `21600.00 m²`, idempotente com `ON CONFLICT (uep) DO NOTHING`), sem alterar migrations anteriores.
 
 Não editar migrations aplicadas. Em caso de falha, interromper a promoção e corrigir com nova migration forward; não remover manualmente o histórico Flyway.
 
