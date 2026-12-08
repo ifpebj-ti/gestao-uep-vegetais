@@ -22,10 +22,14 @@ import org.springframework.aop.framework.ProxyFactory;
 import org.springframework.jdbc.datasource.DataSourceTransactionManager;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.TransactionStatus;
 import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
 import org.springframework.transaction.interceptor.TransactionInterceptor;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import javax.sql.DataSource;
+import java.sql.Connection;
+import java.sql.SQLException;
 import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneOffset;
@@ -34,6 +38,7 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.function.Consumer;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -58,7 +63,7 @@ class AuditoriaServiceTest {
     }
 
     @Test
-    void gravaMetadadosDoAtorESomenteOsSnapshotsFornecidos() {
+    void gravaMetadadosDoAtorESomenteOsSnapshotsFornecidos() throws SQLException {
         when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
         UUID atorId = UUID.randomUUID();
         Usuario ator = new Usuario(atorId, "Nome privado", "contato@example.com", "credencial",
@@ -69,8 +74,8 @@ class AuditoriaServiceTest {
         List<Object> estado = new ArrayList<>(List.of(detalhe, new int[]{1, 2}));
         MDC.put(RequestId.MDC_KEY, REQUEST_ID);
 
-        service().registrar(ator, "professor.uep.alterada", "professor", atorId.toString(),
-                Map.of("uep", "UEP-01"), Map.of("uep", "UEP-02", "estado", estado, "ator", atorId), "SUCESSO");
+        emTransacao(status -> service().registrar(ator, "professor.uep.alterada", "professor", atorId.toString(),
+                Map.of("uep", "UEP-01"), Map.of("uep", "UEP-02", "estado", estado, "ator", atorId), "SUCESSO"));
         detalhe.put("senha", "indevido");
         estado.clear();
 
@@ -92,10 +97,10 @@ class AuditoriaServiceTest {
     }
 
     @Test
-    void representaAtorAnonimoEGeraUuidQuandoNaoHaRequestId() {
+    void representaAtorAnonimoEGeraUuidQuandoNaoHaRequestId() throws SQLException {
         when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
 
-        service().registrar(null, "conta.registrada", "conta", "uuid", null, null, "SUCESSO");
+        emTransacao(status -> service().registrar(null, "conta.registrada", "conta", "uuid", null, null, "SUCESSO"));
 
         EventoAuditoria evento = eventoGravado();
         assertThat(evento.getAtorId()).isNull();
@@ -107,11 +112,11 @@ class AuditoriaServiceTest {
     }
 
     @Test
-    void geraUuidQuandoIdNoMdcEInvalido() {
+    void geraUuidQuandoIdNoMdcEInvalido() throws SQLException {
         when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
         MDC.put(RequestId.MDC_KEY, "1-2-3-4-5");
 
-        service().registrar(null, "conta.registrada", "conta", "uuid", null, null, "SUCESSO");
+        emTransacao(status -> service().registrar(null, "conta.registrada", "conta", "uuid", null, null, "SUCESSO"));
 
         assertThat(UUID.fromString(eventoGravado().getRequestId()).toString()).isNotEqualTo("1-2-3-4-5");
     }
@@ -119,7 +124,8 @@ class AuditoriaServiceTest {
     @ParameterizedTest
     @ValueSource(strings = {
             "SeNhA", "PASSWORD", "senhaHash", "access_token", "JWT", "ClientSecret", "segredo",
-            "AUTHORIZATION", "body", "E-Mail", "name", "nomeCompleto", "IP", "CLIENTIPADDRESS"
+            "AUTHORIZATION", "body", "E-Mail", "name", "nomeCompleto", "IP", "CLIENTIPADDRESS",
+            "requestIp", "requestip", "REQUESTIP"
     })
     void rejeitaChavesSensiveisAninhadasAntesDeGravar(String chaveSensivel) {
         Map<String, Object> depois = Map.of("estado", List.of(Map.of(chaveSensivel, "privado")));
@@ -168,7 +174,7 @@ class AuditoriaServiceTest {
     }
 
     @Test
-    void registraIdentificadoresEmLogEstruturadoSemSnapshots() {
+    void registraIdentificadoresEmLogEstruturadoSomenteAposCommit() throws SQLException {
         UUID eventoId = UUID.randomUUID();
         when(repository.save(any())).thenAnswer(invocacao -> {
             EventoAuditoria evento = invocacao.getArgument(0);
@@ -181,8 +187,12 @@ class AuditoriaServiceTest {
         appender.start();
         logger.addAppender(appender);
         try {
-            service().registrar(null, "acao", "tipo", "id",
-                    Map.of("uep", "UEP-01"), Map.of("uep", "UEP-02"), "SUCESSO");
+            emTransacao(status -> {
+                service().registrar(null, "acao", "tipo", "id",
+                        Map.of("uep", "UEP-01"), Map.of("uep", "UEP-02"), "SUCESSO");
+                assertThat(appender.list).isEmpty();
+                MDC.remove(RequestId.MDC_KEY);
+            });
         } finally {
             logger.detachAppender(appender);
             appender.stop();
@@ -194,6 +204,34 @@ class AuditoriaServiceTest {
             assertThat(evento.getKeyValuePairs()).extracting(campo -> campo.value)
                     .containsExactly(eventoId, REQUEST_ID, "acao", "tipo", "id");
         });
+    }
+
+    @Test
+    void naoRegistraLogDeSucessoQuandoTransacaoReverte() throws SQLException {
+        when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
+        Logger logger = (Logger) LoggerFactory.getLogger(AuditoriaService.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            emTransacao(status -> {
+                service().registrar(null, "acao", "tipo", "id", null, null, "SUCESSO");
+                status.setRollbackOnly();
+            });
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        verify(repository).save(any());
+        assertThat(appender.list).isEmpty();
+    }
+
+    private void emTransacao(Consumer<TransactionStatus> acao) throws SQLException {
+        DataSource fonte = mock(DataSource.class);
+        when(fonte.getConnection()).thenReturn(mock(Connection.class));
+        var transacao = new TransactionTemplate(new DataSourceTransactionManager(fonte));
+        transacao.executeWithoutResult(acao);
     }
 
     private AuditoriaService service() {
