@@ -15,6 +15,7 @@ import org.springframework.transaction.support.TransactionSynchronizationManager
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
+import java.util.Map;
 import java.util.UUID;
 
 @Service
@@ -25,19 +26,22 @@ public class ConviteProfessorService {
     private final PasswordEncoder passwordEncoder;
     private final EmailVerificationTokenService verificationTokenService;
     private final EmailService emailService;
+    private final AuditoriaService auditoria;
 
     public ConviteProfessorService(
             ConviteProfessorRepository convites,
             UsuarioRepository usuarios,
             PasswordEncoder passwordEncoder,
             EmailVerificationTokenService verificationTokenService,
-            EmailService emailService
+            EmailService emailService,
+            AuditoriaService auditoria
     ) {
         this.convites = convites;
         this.usuarios = usuarios;
         this.passwordEncoder = passwordEncoder;
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
+        this.auditoria = auditoria;
     }
 
     public boolean convitePendente(Usuario usuario) {
@@ -75,7 +79,7 @@ public class ConviteProfessorService {
         }
 
         usuario.exigirConfirmacaoDoNovoEmail();
-        String token = verificationTokenService.emitir(usuario, false);
+        String token = verificationTokenService.emitir(usuario);
         String email = usuario.getEmail();
         return enviarAposCommit(() -> emailService.enviarConfirmacao(email, token));
     }
@@ -103,10 +107,21 @@ public class ConviteProfessorService {
             throw conviteInvalido();
         }
 
+        Map<String, Object> antes = estadoDoAceite(usuario, true);
         usuario.alterarSenha(passwordEncoder.encode(senha));
         usuario.confirmarEmail();
         usuario.ativar();
         convite.marcarComoUsado(agora);
+        auditoria.registrar(usuario, "professor.convite.aceito", "professor", usuario.getId().toString(),
+                antes, estadoDoAceite(usuario, false), "SUCESSO");
+    }
+
+    private static Map<String, Object> estadoDoAceite(Usuario usuario, boolean convitePendente) {
+        return Map.of(
+                "ativo", usuario.isAtivo(),
+                "verificado", usuario.isEmailVerificado(),
+                "convitePendente", convitePendente
+        );
     }
 
     private static boolean podeAceitarConvite(Usuario usuario) {

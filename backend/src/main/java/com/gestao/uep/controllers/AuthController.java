@@ -9,6 +9,7 @@ import com.gestao.uep.domain.usuario.dto.LoginResponseDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.UsuarioPerfilDTO;
+import com.gestao.uep.services.AuditoriaService;
 import com.gestao.uep.services.EmailInstitucionalService;
 import com.gestao.uep.services.EmailService;
 import com.gestao.uep.services.EmailVerificationTokenService;
@@ -28,6 +29,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -35,9 +37,10 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.nio.charset.StandardCharsets;
+import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
-import java.nio.charset.StandardCharsets;
 
 /**
  * Controller REST para autenticacao e verificacao de usuarios.
@@ -57,6 +60,8 @@ public class AuthController {
     private final EmailVerificationTokenService verificationTokenService;
     private final EmailService emailService;
     private final GoogleIdentityService googleIdentityService;
+    private final AuditoriaService auditoria;
+    private final TransactionOperations transacoes;
 
     public AuthController(
             AuthenticationManager authenticationManager,
@@ -66,7 +71,9 @@ public class AuthController {
             EmailInstitucionalService emailInstitucionalService,
             EmailVerificationTokenService verificationTokenService,
             EmailService emailService,
-            GoogleIdentityService googleIdentityService
+            GoogleIdentityService googleIdentityService,
+            AuditoriaService auditoria,
+            TransactionOperations transacoes
     ) {
         this.authenticationManager = authenticationManager;
         this.usuarioRepository = usuarioRepository;
@@ -76,6 +83,8 @@ public class AuthController {
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
         this.googleIdentityService = googleIdentityService;
+        this.auditoria = auditoria;
+        this.transacoes = transacoes;
     }
 
     @GetMapping("/csrf")
@@ -142,6 +151,9 @@ public class AuthController {
             );
             usuario.vincularContaGoogle(identidade.subject());
             usuarioRepository.save(usuario);
+            Map<String, Object> depois = estadoDaConta(usuario);
+            depois.put("vinculoGoogle", true);
+            auditarConta(usuario, usuario, "conta.google.criada", null, depois);
         } else {
             if (!usuario.isAtivo() || usuario.isConfirmacaoNovoEmailPendente()) {
                 return ResponseEntity.status(HttpStatus.FORBIDDEN)
@@ -154,11 +166,14 @@ public class AuthController {
             }
             if (usuario.getGoogleSubject() == null) {
                 usuario.vincularContaGoogle(identidade.subject());
+                auditarConta(usuario, usuario, "conta.google.vinculada",
+                        Map.of("vinculoGoogle", false), Map.of("vinculoGoogle", true));
             }
-            if (!usuario.isEnabled()) {
+            if (!usuario.isEmailVerificado()) {
                 usuario.confirmarEmail();
+                auditarConta(usuario, usuario, "conta.google.confirmada",
+                        Map.of("verificado", false), Map.of("verificado", true));
             }
-            usuarioRepository.save(usuario);
         }
 
         return respostaLogin(usuario, tokenService.gerarToken(usuario));
@@ -189,10 +204,13 @@ public class AuthController {
                 papel.get(),
                 false
         );
-        usuarioRepository.save(novoUsuario);
+        transacoes.executeWithoutResult(status -> {
+            usuarioRepository.save(novoUsuario);
+            auditarConta(null, novoUsuario, "conta.registrada", null, estadoDaConta(novoUsuario));
+        });
 
         try {
-            String token = verificationTokenService.emitir(novoUsuario, false);
+            String token = verificationTokenService.emitir(novoUsuario);
             emailService.enviarConfirmacao(email, token);
         } catch (IllegalStateException | MailException exception) {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
@@ -215,7 +233,7 @@ public class AuthController {
 
     @PostMapping("/reenviar-confirmacao")
     public ResponseEntity<?> reenviarConfirmacao(
-            @RequestBody @Valid ReenvioConfirmacaoDTO dados
+            @RequestBody @Valid ReenvioConfirmacaoDTO dados, @AuthenticationPrincipal Usuario ator
     ) {
         String email = emailInstitucionalService.normalizar(dados.email());
         boolean dominioDeCadastroPublico = emailInstitucionalService.identificarPapel(email).isPresent();
@@ -232,7 +250,7 @@ public class AuthController {
         }
 
         try {
-            String token = verificationTokenService.emitir(usuario, true);
+            String token = verificationTokenService.reenviar(usuario, ator);
             emailService.enviarConfirmacao(email, token);
         } catch (IllegalStateException exception) {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
@@ -257,15 +275,35 @@ public class AuthController {
     @PostMapping("/logout")
     @Transactional
     public ResponseEntity<Map<String, String>> logout(@AuthenticationPrincipal Usuario usuario) {
-        if (usuario == null) {
+        Usuario usuarioPersistido = usuario == null ? null : usuarioRepository.findByIdForUpdate(usuario.getId());
+        if (usuarioPersistido == null) {
             return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                     .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
                     .body(Map.of("erro", "Usuario nao autenticado"));
         }
-        Usuario usuarioPersistido = usuarioRepository.findById(usuario.getId()).orElse(usuario);
+        long versaoAnterior = usuarioPersistido.getVersaoSessao();
         usuarioPersistido.revogarSessao();
-        usuarioRepository.save(usuarioPersistido);
+        auditarConta(usuario, usuarioPersistido, "conta.sessao.revogada",
+                Map.of("versaoSessao", versaoAnterior),
+                Map.of("versaoSessao", usuarioPersistido.getVersaoSessao()));
         return ResponseEntity.ok(Map.of("message", "Sessao encerrada com sucesso"));
+    }
+
+    private void auditarConta(Usuario ator, Usuario recurso, String acao,
+                             Map<String, Object> antes, Map<String, Object> depois) {
+        auditoria.registrar(ator, acao, "conta", recurso.getId().toString(), antes, depois, "SUCESSO");
+    }
+
+    private static Map<String, Object> estadoDaConta(Usuario usuario) {
+        Map<String, Object> estado = new LinkedHashMap<>();
+        estado.put("papel", usuario.getRole().name());
+        if (usuario.getUep() != null) {
+            estado.put("uep", usuario.getUep());
+        }
+        estado.put("ativo", usuario.isAtivo());
+        estado.put("verificado", usuario.isEmailVerificado());
+        estado.put("confirmacaoPendente", !usuario.isEmailVerificado());
+        return estado;
     }
 
     private ResponseEntity<LoginResponseDTO> respostaLogin(Usuario usuario, String token) {
