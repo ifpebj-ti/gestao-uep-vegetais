@@ -33,6 +33,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -51,6 +52,7 @@ public class FruticulturaService {
     private final QuadraPomarResponsavelRepository responsavelRepository;
     private final UsuarioRepository usuarioRepository;
     private final FruticulturaAuthorizationService authorization;
+    private final AuditoriaService auditoria;
 
     public FruticulturaService(
             QuadraPomarRepository quadraRepository,
@@ -59,7 +61,8 @@ public class FruticulturaService {
             EquipamentoPomarRepository equipamentoRepository,
             QuadraPomarResponsavelRepository responsavelRepository,
             UsuarioRepository usuarioRepository,
-            FruticulturaAuthorizationService authorization
+            FruticulturaAuthorizationService authorization,
+            AuditoriaService auditoria
     ) {
         this.quadraRepository = quadraRepository;
         this.plantaRepository = plantaRepository;
@@ -68,6 +71,7 @@ public class FruticulturaService {
         this.responsavelRepository = responsavelRepository;
         this.usuarioRepository = usuarioRepository;
         this.authorization = authorization;
+        this.auditoria = auditoria;
     }
 
     @Transactional(readOnly = true)
@@ -152,7 +156,10 @@ public class FruticulturaService {
                 dados.rotacaoGraus(),
                 usuario
         );
-        return representarIndividual(quadraRepository.saveAndFlush(quadra), usuario);
+        QuadraPomar salva = quadraRepository.saveAndFlush(quadra);
+        auditoria.registrar(usuario, "quadra_pomar.criada", "quadra_pomar", salva.getId(),
+                null, estadoQuadra(salva), "SUCESSO");
+        return representarIndividual(salva, usuario);
     }
 
     @Transactional
@@ -174,9 +181,12 @@ public class FruticulturaService {
             throw new IllegalArgumentException(
                     "Nao e possivel reduzir as dimensoes da quadra enquanto houver plantas fora dos novos limites");
         }
+        Map<String, Object> antes = estadoQuadra(quadra);
+        String nome = limpar(dados.nome());
+        boolean nomeAlterado = !Objects.equals(quadra.getNome(), nome);
         quadra.atualizar(
                 codigo,
-                limpar(dados.nome()),
+                nome,
                 dados.tipo(),
                 dados.tipoFruteira(),
                 culturasLimpas(dados.culturas()),
@@ -191,22 +201,33 @@ public class FruticulturaService {
                 dados.rotacaoGraus(),
                 usuario
         );
-        return representarIndividual(quadraRepository.saveAndFlush(quadra), usuario);
+        QuadraPomar salva = quadraRepository.saveAndFlush(quadra);
+        Map<String, Object> depois = estadoQuadra(salva);
+        if (nomeAlterado || !antes.equals(depois)) {
+            auditoria.registrar(usuario, "quadra_pomar.atualizada", "quadra_pomar", id, antes, depois, "SUCESSO");
+        }
+        return representarIndividual(salva, usuario);
     }
 
     @Transactional
     public void removerQuadra(String id, Usuario usuario) {
         authorization.exigirEdicaoFruticultura(usuario);
         QuadraPomar quadra = buscarQuadraAtiva(id);
+        Map<String, Object> antes = estadoQuadra(quadra);
         List<PlantaPomar> plantas = plantaRepository
                 .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(id, EstadoPlantaPomar.REMOVIDA);
+        antes.put("plantaIds", plantas.stream().map(PlantaPomar::getId).toList());
         plantas.forEach(PlantaPomar::remover);
         if (!plantas.isEmpty()) {
             plantaRepository.saveAll(plantas);
         }
-        responsavelRepository.deleteAllByQuadraId(id);
+        antes.put("alunoIds", idsResponsaveis(responsavelRepository.deleteAllByQuadraId(id)));
         quadra.remover(usuario);
         quadraRepository.saveAndFlush(quadra);
+        Map<String, Object> depois = estadoQuadra(quadra);
+        depois.put("plantaIds", List.of());
+        depois.put("alunoIds", List.of());
+        auditoria.registrar(usuario, "quadra_pomar.removida", "quadra_pomar", id, antes, depois, "SUCESSO");
     }
 
     @Transactional
@@ -243,12 +264,16 @@ public class FruticulturaService {
             }
         }
 
-        responsavelRepository.deleteAllByQuadraId(quadraId);
+        List<UUID> idsAnteriores = idsResponsaveis(responsavelRepository.deleteAllByQuadraId(quadraId));
         responsavelRepository.flush();
         List<Usuario> ordenadosPorNome = alunos.stream()
                 .sorted(Comparator.comparing(Usuario::getNome, String.CASE_INSENSITIVE_ORDER))
                 .toList();
         ordenadosPorNome.forEach(aluno -> responsavelRepository.save(new QuadraPomarResponsavel(quadra, aluno)));
+        if (!idsAnteriores.equals(idsOrdenados)) {
+            auditoria.registrar(usuario, "quadra_pomar.responsaveis.alterados", "quadra_pomar", quadraId,
+                    Map.of("alunoIds", idsAnteriores), Map.of("alunoIds", idsOrdenados), "SUCESSO");
+        }
         return ordenadosPorNome.stream().map(AlunoResumoDTO::from).toList();
     }
 
@@ -280,7 +305,10 @@ public class FruticulturaService {
         }
         PlantaPomar planta = new PlantaPomar(
                 quadra, codigo, limpar(dados.cultura()), dados.coluna(), dados.linha(), dados.estado());
-        return PlantaPomarDTO.from(plantaRepository.saveAndFlush(planta));
+        PlantaPomar salva = plantaRepository.saveAndFlush(planta);
+        auditoria.registrar(usuario, "planta_pomar.criada", "planta_pomar", salva.getId().toString(),
+                null, estadoPlanta(salva), "SUCESSO");
+        return PlantaPomarDTO.from(salva);
     }
 
     @Transactional
@@ -312,8 +340,15 @@ public class FruticulturaService {
                         "Ja existe uma planta cadastrada nesta posicao da quadra");
             }
         }
+        Map<String, Object> antes = estadoPlanta(planta);
         planta.atualizar(codigo, limpar(dados.cultura()), dados.coluna(), dados.linha(), dados.estado());
-        return PlantaPomarDTO.from(plantaRepository.saveAndFlush(planta));
+        PlantaPomar salva = plantaRepository.saveAndFlush(planta);
+        Map<String, Object> depois = estadoPlanta(salva);
+        if (!antes.equals(depois)) {
+            auditoria.registrar(usuario, "planta_pomar.atualizada", "planta_pomar", id.toString(),
+                    antes, depois, "SUCESSO");
+        }
+        return PlantaPomarDTO.from(salva);
     }
 
     @Transactional(readOnly = true)
@@ -348,7 +383,17 @@ public class FruticulturaService {
                 dados.situacao(),
                 usuario
         );
-        return ManejoPomarDTO.from(manejoRepository.saveAndFlush(manejo));
+        ManejoPomar salvo = manejoRepository.saveAndFlush(manejo);
+        Map<String, Object> estado = new LinkedHashMap<>();
+        estado.put("quadraId", salvo.getQuadra().getId());
+        estado.put("plantaId", salvo.getPlanta() == null ? null : salvo.getPlanta().getId());
+        estado.put("responsavelId", salvo.getResponsavel().getId());
+        estado.put("tipo", salvo.getTipo());
+        estado.put("realizadoEm", salvo.getRealizadoEm().toString());
+        estado.put("situacao", salvo.getSituacao());
+        auditoria.registrar(usuario, "manejo_pomar.criado", "manejo_pomar", salvo.getId().toString(),
+                null, estado, "SUCESSO");
+        return ManejoPomarDTO.from(salvo);
     }
 
     @Transactional(readOnly = true)
@@ -367,7 +412,10 @@ public class FruticulturaService {
                 limpar(dados.unidade()), dados.estado(), limpar(dados.localizacao()), dados.ultimaManutencao(),
                 usuario
         );
-        return EquipamentoPomarDTO.from(equipamentoRepository.saveAndFlush(equipamento));
+        EquipamentoPomar salvo = equipamentoRepository.saveAndFlush(equipamento);
+        auditoria.registrar(usuario, "equipamento_pomar.criado", "equipamento_pomar", salvo.getId().toString(),
+                null, estadoEquipamento(salvo), "SUCESSO");
+        return EquipamentoPomarDTO.from(salvo);
     }
 
     @Transactional
@@ -381,12 +429,23 @@ public class FruticulturaService {
             throw FruticulturaConflictException.versao(
                     "O equipamento foi alterado por outra sessao; recarregue os dados");
         }
+        Map<String, Object> antes = estadoEquipamento(equipamento);
+        String nome = limpar(dados.nome());
+        String localizacao = limpar(dados.localizacao());
+        boolean textoAlterado = !Objects.equals(equipamento.getNome(), nome)
+                || !Objects.equals(equipamento.getLocalizacao(), localizacao);
         equipamento.atualizar(
-                limpar(dados.nome()), dados.categoria(), dados.quantidadeTotal(), dados.quantidadeDisponivel(),
-                limpar(dados.unidade()), dados.estado(), limpar(dados.localizacao()), dados.ultimaManutencao(),
+                nome, dados.categoria(), dados.quantidadeTotal(), dados.quantidadeDisponivel(),
+                limpar(dados.unidade()), dados.estado(), localizacao, dados.ultimaManutencao(),
                 usuario
         );
-        return EquipamentoPomarDTO.from(equipamentoRepository.saveAndFlush(equipamento));
+        EquipamentoPomar salvo = equipamentoRepository.saveAndFlush(equipamento);
+        Map<String, Object> depois = estadoEquipamento(salvo);
+        if (textoAlterado || !antes.equals(depois)) {
+            auditoria.registrar(usuario, "equipamento_pomar.atualizado", "equipamento_pomar", id.toString(),
+                    antes, depois, "SUCESSO");
+        }
+        return EquipamentoPomarDTO.from(salvo);
     }
 
     @Transactional
@@ -395,8 +454,59 @@ public class FruticulturaService {
         EquipamentoPomar equipamento = equipamentoRepository.findById(id)
                 .filter(EquipamentoPomar::isAtivo)
                 .orElseThrow(() -> new FruticulturaNotFoundException("Equipamento", id));
+        Map<String, Object> antes = estadoEquipamento(equipamento);
         equipamento.remover(usuario);
         equipamentoRepository.saveAndFlush(equipamento);
+        auditoria.registrar(usuario, "equipamento_pomar.removido", "equipamento_pomar", id.toString(),
+                antes, estadoEquipamento(equipamento), "SUCESSO");
+    }
+
+    private Map<String, Object> estadoQuadra(QuadraPomar quadra) {
+        Map<String, Object> estado = new LinkedHashMap<>();
+        estado.put("codigo", quadra.getCodigo());
+        estado.put("uep", quadra.getUep());
+        estado.put("tipo", quadra.getTipo());
+        estado.put("tipoFruteira", quadra.getTipoFruteira());
+        estado.put("culturas", List.copyOf(quadra.getCulturas()));
+        estado.put("origemXPx", quadra.getOrigemXPx());
+        estado.put("origemYPx", quadra.getOrigemYPx());
+        estado.put("colunas", quadra.getColunas());
+        estado.put("linhas", quadra.getLinhas());
+        estado.put("passoXPx", quadra.getPassoXPx().stripTrailingZeros());
+        estado.put("passoYPx", quadra.getPassoYPx().stripTrailingZeros());
+        estado.put("larguraPx", quadra.getLarguraPx().stripTrailingZeros());
+        estado.put("alturaPx", quadra.getAlturaPx().stripTrailingZeros());
+        estado.put("rotacaoGraus", quadra.getRotacaoGraus().stripTrailingZeros());
+        estado.put("ativo", quadra.isAtivo());
+        return estado;
+    }
+
+    private List<UUID> idsResponsaveis(List<QuadraPomarResponsavel> responsaveis) {
+        return responsaveis.stream().map(vinculo -> vinculo.getUsuario().getId()).sorted().toList();
+    }
+
+    private Map<String, Object> estadoPlanta(PlantaPomar planta) {
+        return Map.of(
+                "quadraId", planta.getQuadra().getId(),
+                "codigo", planta.getCodigo(),
+                "cultura", planta.getCultura(),
+                "coluna", planta.getColuna(),
+                "linha", planta.getLinha(),
+                "estado", planta.getEstado()
+        );
+    }
+
+    private Map<String, Object> estadoEquipamento(EquipamentoPomar equipamento) {
+        Map<String, Object> estado = new LinkedHashMap<>();
+        estado.put("uep", equipamento.getUep());
+        estado.put("categoria", equipamento.getCategoria());
+        estado.put("quantidadeTotal", equipamento.getQuantidadeTotal());
+        estado.put("quantidadeDisponivel", equipamento.getQuantidadeDisponivel());
+        estado.put("unidade", equipamento.getUnidade());
+        estado.put("estado", equipamento.getEstado());
+        estado.put("ultimaManutencao", Objects.toString(equipamento.getUltimaManutencao(), null));
+        estado.put("ativo", equipamento.isAtivo());
+        return estado;
     }
 
     private QuadraPomarDTO representarIndividual(QuadraPomar quadra, Usuario usuario) {
