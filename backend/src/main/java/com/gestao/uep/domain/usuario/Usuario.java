@@ -61,6 +61,10 @@ public class Usuario implements UserDetails {
     @ColumnDefault("0")
     private long versaoSessao;
 
+    @Column(name = "troca_senha_obrigatoria", nullable = false)
+    @ColumnDefault("false")
+    private boolean trocaSenhaObrigatoria;
+
     @Column(length = 12)
     private String uep;
 
@@ -126,6 +130,17 @@ public class Usuario implements UserDetails {
 
     public void alterarSenha(String senhaCriptografada) {
         this.senha = senhaCriptografada;
+        this.versaoSessao++;
+    }
+
+    public void exigirTrocaSenhaInicial() {
+        this.trocaSenhaObrigatoria = true;
+    }
+
+    public void concluirTrocaSenhaInicial(String senhaCriptografada) {
+        this.senha = senhaCriptografada;
+        this.trocaSenhaObrigatoria = false;
+        this.versaoSessao++;
     }
 
     public void ativar() {

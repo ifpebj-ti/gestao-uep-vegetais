@@ -17,12 +17,14 @@ import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
+import java.io.PrintWriter;
 import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
+import static org.mockito.Mockito.mock;
 
 @ExtendWith(MockitoExtension.class)
 class SecurityFilterTest {
@@ -154,5 +156,27 @@ class SecurityFilterTest {
 
         verify(filterChain).doFilter(request, response);
         assertThat(SecurityContextHolder.getContext().getAuthentication()).isNull();
+    }
+
+    @Test
+    void deveBloquearRotasProtegidasAteTrocarSenhaInicial() throws ServletException, IOException {
+        UUID usuarioId = UUID.randomUUID();
+        Usuario usuario = new Usuario(usuarioId, "Admin", "admin@belojardim.ifpe.edu.br", "hash",
+                null, UsuarioRole.ADMIN, true);
+        usuario.exigirTrocaSenhaInicial();
+        PrintWriter writer = mock(PrintWriter.class);
+        when(response.getWriter()).thenReturn(writer);
+        when(request.getHeader("Authorization")).thenReturn("Bearer token-valido");
+        when(request.getMethod()).thenReturn("GET");
+        when(request.getRequestURI()).thenReturn("/api/admin/usuarios");
+        when(tokenService.validarSessao("token-valido"))
+                .thenReturn(Optional.of(new TokenService.Sessao(usuarioId, usuario.getVersaoSessao())));
+        when(usuarioRepository.findById(usuarioId)).thenReturn(Optional.of(usuario));
+
+        securityFilter.doFilter(request, response, filterChain);
+
+        verify(response).setStatus(HttpServletResponse.SC_FORBIDDEN);
+        verify(writer).write(org.mockito.ArgumentMatchers.contains("TROCA_SENHA_OBRIGATORIA"));
+        org.mockito.Mockito.verifyNoInteractions(filterChain);
     }
 }

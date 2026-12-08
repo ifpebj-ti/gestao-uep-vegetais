@@ -13,6 +13,7 @@ export interface LoginResponse {
   email: string;
   role?: 'ADMIN' | 'USUARIO' | 'PROFESSOR' | 'ALUNO' | string;
   uep?: 'olericultura' | 'fruticultura' | string;
+  trocaSenhaObrigatoria?: boolean;
 }
 
 export interface UserSession {
@@ -21,6 +22,7 @@ export interface UserSession {
   email: string;
   role?: 'ADMIN' | 'USUARIO' | 'PROFESSOR' | 'ALUNO' | string;
   uep?: 'olericultura' | 'fruticultura' | string;
+  trocaSenhaObrigatoria?: boolean;
 }
 
 export interface RegisterData {
@@ -35,6 +37,7 @@ export interface JwtPayload {
   nome?: string;
   exp?: number;
   uep?: string;
+  trocaSenhaObrigatoria?: boolean;
 }
 
 /**
@@ -126,6 +129,7 @@ export function validateAndSanitizeSession(session: UserSession | null): UserSes
       email: authoritativeEmail,
       nome: payload.nome || session.nome || 'Usuário',
       uep: authoritativeUep,
+      trocaSenhaObrigatoria: payload.trocaSenhaObrigatoria === true,
     };
   }
 
@@ -251,6 +255,26 @@ export const authService = {
       this.saveSession(data, rememberMe, { requestId: reqId });
     }
     return data;
+  },
+
+  async changeInitialPassword(senhaAtual: string, novaSenha: string, confirmarNovaSenha: string): Promise<void> {
+    const token = this.getSession()?.token;
+    if (!token) throw new Error('Sua sessão expirou. Entre novamente para trocar a senha.');
+    let response: Response;
+    try {
+      response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/troca-senha-inicial`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ senhaAtual, novaSenha, confirmarNovaSenha }),
+      });
+    } catch {
+      throw new Error('Não foi possível conectar ao servidor. Verifique sua conexão com a internet.');
+    }
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => null);
+      throw new Error(errorData?.erro || errorData?.message || 'Não foi possível trocar a senha inicial.');
+    }
   },
 
   async register(data: RegisterData): Promise<{ message: string }> {
@@ -413,6 +437,9 @@ export const authService = {
       email: typeof session.email === 'string' ? session.email.trim() : '',
       role,
       uep,
+      trocaSenhaObrigatoria: token.includes('.')
+        ? parseJwtPayload(token)?.trocaSenhaObrigatoria === true
+        : session.trocaSenhaObrigatoria === true,
     };
 
     sessionStorage.removeItem(STORAGE_KEY);
@@ -544,6 +571,7 @@ export const authService = {
           email: rawEmail,
           role: rawRole as UserSession['role'],
           uep: authoritativeUep,
+          trocaSenhaObrigatoria: perfilBackend.trocaSenhaObrigatoria === true,
         };
 
         if (!isStillActive()) {

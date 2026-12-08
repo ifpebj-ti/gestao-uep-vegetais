@@ -8,6 +8,7 @@ import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
+import com.gestao.uep.domain.usuario.dto.TrocaSenhaInicialDTO;
 import com.gestao.uep.services.EmailInstitucionalService;
 import com.gestao.uep.services.EmailService;
 import com.gestao.uep.services.EmailVerificationTokenService;
@@ -408,6 +409,44 @@ class AuthControllerTest {
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+    }
+
+    @Test
+    void deveTrocarSenhaInicialERevogarSessoesAnteriores() {
+        Usuario usuario = usuarioComum();
+        usuario.exigirTrocaSenhaInicial();
+        long versaoInicial = usuario.getVersaoSessao();
+        when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
+        when(passwordEncoder.matches("senha-inicial", "hash")).thenReturn(true);
+        when(passwordEncoder.matches("nova-senha", "hash")).thenReturn(false);
+        when(passwordEncoder.encode("nova-senha")).thenReturn("novo-hash");
+
+        var response = controller.trocarSenhaInicial(
+                usuario,
+                new TrocaSenhaInicialDTO("senha-inicial", "nova-senha", "nova-senha")
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.NO_CONTENT);
+        assertThat(usuario.isTrocaSenhaObrigatoria()).isFalse();
+        assertThat(usuario.getVersaoSessao()).isEqualTo(versaoInicial + 1);
+        assertThat(usuario.getPassword()).isEqualTo("novo-hash");
+        verify(usuarioRepository).save(usuario);
+    }
+
+    @Test
+    void deveRejeitarTrocaInicialComSenhaAtualIncorreta() {
+        Usuario usuario = usuarioComum();
+        usuario.exigirTrocaSenhaInicial();
+        when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
+        when(passwordEncoder.matches("incorreta", "hash")).thenReturn(false);
+
+        var response = controller.trocarSenhaInicial(
+                usuario,
+                new TrocaSenhaInicialDTO("incorreta", "nova-senha", "nova-senha")
+        );
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.BAD_REQUEST);
+        verify(usuarioRepository, org.mockito.Mockito.never()).save(any());
     }
 
     private Usuario usuarioComum() {

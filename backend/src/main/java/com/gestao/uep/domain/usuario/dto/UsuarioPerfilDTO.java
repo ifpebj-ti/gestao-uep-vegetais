@@ -14,7 +14,8 @@ public record UsuarioPerfilDTO(
         String nome,
         String email,
         UsuarioRole role,
-        String uep
+        String uep,
+        boolean trocaSenhaObrigatoria
 ) {
     public static UsuarioPerfilDTO from(Usuario usuario) {
         return new UsuarioPerfilDTO(
@@ -22,7 +23,8 @@ public record UsuarioPerfilDTO(
                 usuario.getNome(),
                 usuario.getEmail(),
                 usuario.getRole(),
-                usuario.getUep()
+                usuario.getUep(),
+                usuario.isTrocaSenhaObrigatoria()
         );
     }
 }

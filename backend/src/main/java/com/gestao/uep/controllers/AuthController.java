@@ -7,6 +7,7 @@ import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.LoginResponseDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
+import com.gestao.uep.domain.usuario.dto.TrocaSenhaInicialDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.UsuarioPerfilDTO;
 import com.gestao.uep.services.EmailInstitucionalService;
@@ -36,6 +37,7 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
+import java.nio.charset.StandardCharsets;
 import java.util.UUID;
 
 /**
@@ -261,9 +263,44 @@ public class AuthController {
         return ResponseEntity.ok(Map.of("message", "Sessao encerrada com sucesso"));
     }
 
+    @PostMapping("/troca-senha-inicial")
+    @Transactional
+    public ResponseEntity<?> trocarSenhaInicial(
+            @AuthenticationPrincipal Usuario usuario,
+            @RequestBody @Valid TrocaSenhaInicialDTO dados
+    ) {
+        if (usuario == null) {
+            return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                    .header(HttpHeaders.WWW_AUTHENTICATE, "Bearer")
+                    .body(Map.of("erro", "Usuario nao autenticado"));
+        }
+        Usuario persistido = usuarioRepository.findByIdForUpdate(usuario.getId());
+        if (persistido == null || !persistido.isTrocaSenhaObrigatoria()) {
+            return ResponseEntity.status(HttpStatus.CONFLICT)
+                    .body(Map.of("erro", "A conta nao exige troca inicial de senha"));
+        }
+        if (!passwordEncoder.matches(dados.senhaAtual(), persistido.getPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("erro", "A senha atual esta incorreta"));
+        }
+        if (!dados.novaSenha().equals(dados.confirmarNovaSenha())) {
+            return ResponseEntity.badRequest().body(Map.of("erro", "A confirmacao da nova senha nao confere"));
+        }
+        if (dados.novaSenha().getBytes(StandardCharsets.UTF_8).length > 72) {
+            return ResponseEntity.badRequest().body(Map.of("erro", "A nova senha excede o limite de 72 bytes"));
+        }
+        if (passwordEncoder.matches(dados.novaSenha(), persistido.getPassword())) {
+            return ResponseEntity.badRequest().body(Map.of("erro", "Escolha uma senha diferente da credencial inicial"));
+        }
+
+        persistido.concluirTrocaSenhaInicial(passwordEncoder.encode(dados.novaSenha()));
+        usuarioRepository.save(persistido);
+        return ResponseEntity.noContent().build();
+    }
+
     private ResponseEntity<LoginResponseDTO> respostaLogin(Usuario usuario, String token) {
         return ResponseEntity.ok(
-                new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(), usuario.getUep())
+                new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(),
+                        usuario.getUep(), usuario.isTrocaSenhaObrigatoria())
         );
     }
 }

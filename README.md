@@ -248,11 +248,14 @@ No PowerShell do Windows, use `Copy-Item .env.example .env`. Antes de iniciar:
 
 - Defina `JWT_SECRET` com um valor aleatório, longo e exclusivo. Não compartilhe
   nem versione o arquivo `.env`.
-- Para criar o primeiro administrador, preencha `ADMIN_BOOTSTRAP_EMAIL` e
-  `ADMIN_BOOTSTRAP_PASSWORD` com as credenciais que serão usadas na tela de
-  login. O bootstrap só cria essa conta quando ainda não existe nenhum usuário
-  com papel ADMIN; ele não substitui a senha de uma conta existente. Depois de
-  confirmar que o ADMIN consegue entrar, remova essas duas variáveis do `.env`.
+- O Compose inicia no profile `prod` e não cria contas de demonstração nem um
+  administrador automaticamente. Para provisionar o primeiro administrador,
+  preencha `ADMIN_BOOTSTRAP_EMAIL`, `ADMIN_BOOTSTRAP_PASSWORD` e defina
+  `ADMIN_BOOTSTRAP_REQUIRE_PASSWORD_CHANGE=true`. Ative temporariamente
+  `SPRING_PROFILES_ACTIVE=prod,bootstrap`, suba o backend e troque a credencial
+  inicial na primeira entrada. Depois remova `bootstrap` do profile, apague as
+  três variáveis do `.env` e reinicie o backend. O bootstrap só cria uma conta
+  quando não existe um ADMIN ativo e verificado; não altera contas existentes.
 - No Compose padrão, o frontend abre em `http://localhost`, portanto mantenha
   `FRONTEND_URL=http://localhost`. Os links de convite e confirmação usam essa
   origem. Se alterar `FRONTEND_PORT`, ajuste `FRONTEND_URL` para incluir a nova
@@ -293,8 +296,9 @@ docker compose up -d --build
 
 ### 5. Gerenciar contas de professores
 
-1. Entre no site com o e-mail e a senha definidos em `ADMIN_BOOTSTRAP_EMAIL` e
-   `ADMIN_BOOTSTRAP_PASSWORD`, e abra **Administração**.
+1. Entre com a credencial temporária definida em `ADMIN_BOOTSTRAP_EMAIL` e
+   `ADMIN_BOOTSTRAP_PASSWORD`; o sistema exigirá uma senha pessoal antes de
+   liberar qualquer outra área. Depois, abra **Administração**.
 2. Cadastre o professor com nome, e-mail institucional e UEP. O sistema envia
    um convite; no ambiente local, abra a mensagem no Mailpit e use o link para
    definir e confirmar a senha. Após o aceite, o professor já pode entrar.

@@ -46,6 +46,7 @@ public class TokenService {
                     .withClaim(VERSAO_SESSAO, usuario.getVersaoSessao())
                     .withClaim("nome", usuario.getNome())
                     .withClaim("role", usuario.getRole().name())
+                    .withClaim("trocaSenhaObrigatoria", usuario.isTrocaSenhaObrigatoria())
                     .withExpiresAt(Instant.now().plus(2, ChronoUnit.HOURS));
 
             if (usuario.getUep() != null && !usuario.getUep().isBlank()) {

@@ -18,7 +18,7 @@ import org.springframework.transaction.annotation.Transactional;
 import java.nio.charset.StandardCharsets;
 
 @Component
-@Profile("!homologation")
+@Profile("bootstrap")
 public class AdminBootstrap implements ApplicationRunner {
 
     private final Environment ambiente;
@@ -46,10 +46,13 @@ public class AdminBootstrap implements ApplicationRunner {
         if (email.isEmpty() || senha == null || senha.isBlank()) {
             return;
         }
+        if (!"true".equalsIgnoreCase(ambiente.getProperty("ADMIN_BOOTSTRAP_REQUIRE_PASSWORD_CHANGE"))) {
+            throw new IllegalStateException("ADMIN_BOOTSTRAP_REQUIRE_PASSWORD_CHANGE=true é obrigatório no profile bootstrap");
+        }
 
         // Serializa o primeiro provisionamento mesmo com várias instâncias iniciando juntas.
         jdbc.execute("LOCK TABLE usuarios IN SHARE ROW EXCLUSIVE MODE");
-        if (usuarios.existsByRole(UsuarioRole.ADMIN)) {
+        if (usuarios.existsByRoleAndAtivoTrueAndEmailVerificadoTrue(UsuarioRole.ADMIN)) {
             return;
         }
         if (email.length() > 255 || !validator.validate(new LoginDTO(email, senha)).isEmpty()
@@ -60,6 +63,8 @@ public class AdminBootstrap implements ApplicationRunner {
             throw new IllegalStateException("O e-mail de bootstrap já está em uso por outra conta");
         }
 
-        usuarios.save(new Usuario("Administrador", email, passwordEncoder.encode(senha), UsuarioRole.ADMIN, true));
+        Usuario administrador = new Usuario("Administrador", email, passwordEncoder.encode(senha), UsuarioRole.ADMIN, true);
+        administrador.exigirTrocaSenhaInicial();
+        usuarios.save(administrador);
     }
 }

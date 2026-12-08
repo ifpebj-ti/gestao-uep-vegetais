@@ -48,7 +48,25 @@ public class SecurityFilter extends OncePerRequestFilter {
                             new UsernamePasswordAuthenticationToken(usuario, null, usuario.getAuthorities())));
         }
 
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication != null && authentication.getPrincipal() instanceof Usuario usuario
+                && usuario.isTrocaSenhaObrigatoria() && !rotaPermitidaDuranteTrocaInicial(request)) {
+            response.setStatus(HttpServletResponse.SC_FORBIDDEN);
+            response.setContentType("application/json");
+            response.setCharacterEncoding("UTF-8");
+            response.getWriter().write("{\"codigo\":\"TROCA_SENHA_OBRIGATORIA\",\"erro\":\"Troque a senha inicial para continuar\"}");
+            return;
+        }
+
         filterChain.doFilter(request, response);
+    }
+
+    private boolean rotaPermitidaDuranteTrocaInicial(HttpServletRequest request) {
+        String method = request.getMethod();
+        String path = request.getRequestURI();
+        return ("GET".equals(method) && "/api/auth/me".equals(path))
+                || ("POST".equals(method) && ("/api/auth/logout".equals(path)
+                || "/api/auth/troca-senha-inicial".equals(path)));
     }
 
     /**

@@ -24,6 +24,8 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
 
     boolean existsByRole(UsuarioRole role);
 
+    boolean existsByRoleAndAtivoTrueAndEmailVerificadoTrue(UsuarioRole role);
+
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     Usuario findByGoogleSubject(String googleSubject);
 
