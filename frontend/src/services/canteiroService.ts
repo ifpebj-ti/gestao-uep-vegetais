@@ -62,6 +62,7 @@ export interface FichaCampoApi {
   areaCanteiroM2: number | null;
   plantasPorCanteiroValor: number | null;
   previsaoKg: PrevisaoColheitaApi | null;
+  podeAprovar?: boolean;
 }
 
 export interface AlteracaoFichaCampoApi {
@@ -93,7 +94,7 @@ export const canteiroService = {
     return apiClient.get<FichaCampoApi>(`/canteiros/${canteiroId}/ficha`);
   },
 
-  saveFicha(canteiroId: string, ficha: FichaCampoApi): Promise<FichaCampoApi> {
+  saveFicha(canteiroId: string, ficha: FichaCampoApi, enviarStatus = false): Promise<FichaCampoApi> {
     return apiClient.put<FichaCampoApi>(`/canteiros/${canteiroId}/ficha`, {
       grupo: ficha.grupo,
       turma: ficha.turma,
@@ -108,15 +109,15 @@ export const canteiroService = {
       controlePragas: ficha.controlePragas,
       limpaCapina: ficha.limpaCapina,
       obs: ficha.obs,
-      statusEntrega: ficha.statusEntrega,
-      dataEntrega: ficha.dataEntrega,
-      vistoAssinado: ficha.vistoAssinado,
-      dataVisto: ficha.dataVisto,
-      parecer: ficha.parecer,
+      ...(enviarStatus ? { statusEntrega: ficha.statusEntrega } : {}),
       modeloCultivoId: ficha.modeloCultivoId,
       areaCanteiroM2: ficha.areaCanteiroM2,
       plantasPorCanteiroValor: ficha.plantasPorCanteiroValor,
     });
+  },
+
+  aprovarFicha(canteiroId: string, parecer: string): Promise<FichaCampoApi> {
+    return apiClient.post<FichaCampoApi>(`/canteiros/${canteiroId}/ficha/aprovacao`, { parecer });
   },
 
   getModelosCultivo(): Promise<ModeloCultivoApi[]> {

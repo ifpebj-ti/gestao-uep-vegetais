@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
   calcularPlantasDoCanteiro,
   formatarEspacamento,
   normalizarEspacamento,
   FichaCampoOlericultura,
+  getValoresPadrao,
 } from './FichaCampoOlericultura';
 import { ModeloCultivoApi } from '../../../services/canteiroService';
 import { CANTEIROS_DATA } from '../data/horticulturaData';
@@ -105,6 +106,30 @@ describe('calcularPlantasDoCanteiro', () => {
     expect(secaoPrevisao).not.toBeNull();
     expect(within(secaoPrevisao!).getByText('—')).toBeInTheDocument();
     expect(within(secaoPrevisao!).queryByText(/Plantas estimadas:/i)).not.toBeInTheDocument();
+  });
+
+  it('usa o callback de aprovação separado quando a ficha foi entregue', async () => {
+    const onAprovar = vi.fn().mockResolvedValue(undefined);
+    const ficha = { ...getValoresPadrao(CANTEIROS_DATA[0]), statusEntrega: 'entregue' as const };
+
+    render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="professor"
+        podeEditar
+        podeAprovar
+        fichaInicial={ficha}
+        onSalvar={vi.fn()}
+        onAprovar={onAprovar}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/comentário ou feedback/i), {
+      target: { value: 'Boa condução' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /aprovar ficha/i }));
+
+    await waitFor(() => expect(onAprovar).toHaveBeenCalledWith('Boa condução'));
   });
 
   it('exibe a colheita única do canteiro e permite editar o peso colhido', () => {

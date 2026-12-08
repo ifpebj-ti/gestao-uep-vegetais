@@ -32,10 +32,15 @@ public record FichaCampoDTO(
         UUID modeloCultivoId,
         BigDecimal areaCanteiroM2,
         BigDecimal plantasPorCanteiroValor,
-        PrevisaoColheitaDTO previsaoKg
+        PrevisaoColheitaDTO previsaoKg,
+        boolean podeAprovar
 ) {
 
     public static FichaCampoDTO from(FichaCampo ficha) {
+        return from(ficha, false);
+    }
+
+    public static FichaCampoDTO from(FichaCampo ficha, boolean podeAprovar) {
         return new FichaCampoDTO(
                 ficha.getCanteiro().getId(),
                 ficha.getGrupo(),
@@ -62,7 +67,8 @@ public record FichaCampoDTO(
                 ficha.getModeloCultivo() == null ? null : ficha.getModeloCultivo().getId(),
                 ficha.getAreaCanteiroM2(),
                 ficha.getPlantasPorCanteiroValor(),
-                PrevisaoColheitaDTO.from(ficha)
+                PrevisaoColheitaDTO.from(ficha),
+                podeAprovar
         );
     }
 }

@@ -74,7 +74,7 @@ class CanteiroServiceTest {
     void atualizacaoCapturaSnapshotPersistidoAntesDaMutacaoESalvaHistoricoDepoisDaFicha() {
         FichaCampo persistida = new FichaCampo(canteiro);
         persistida.setCultura("Alface");
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
         when(historicoService.snapshot(persistida)).thenReturn(java.util.Map.of("cultura", "Alface"));
         Usuario autora = professor();
@@ -83,7 +83,7 @@ class CanteiroServiceTest {
         service.atualizarFicha("canteiro-01", dados, autora);
 
         InOrder ordem = inOrder(historicoService, fichaRepository);
-        ordem.verify(historicoService).snapshot(persistida);
+        ordem.verify(historicoService, org.mockito.Mockito.times(2)).snapshot(persistida);
         ordem.verify(fichaRepository).save(persistida);
         ordem.verify(historicoService).registrarDiferencas(
                 java.util.Map.of("cultura", "Alface"), persistida, autora);
@@ -94,7 +94,7 @@ class CanteiroServiceTest {
     void alunoResponsavelNaoPodeForjarAprovacaoOuParecerDocente() {
         FichaCampo persistida = new FichaCampo(canteiro);
         persistida.setStatusEntrega("entregue");
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
         AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
                 null, null, null, "Conteudo alterado", null, null, null, null,
@@ -103,7 +103,7 @@ class CanteiroServiceTest {
 
         assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
                 .isInstanceOf(AccessDeniedException.class)
-                .hasMessage("O payload altera a data de entrega ou campos de avaliação fora das permissões do aluno");
+                .hasMessage("A data de entrega e os campos de avaliação são definidos pelo servidor");
 
         assertThat(persistida.getCultura()).isNull();
         assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
@@ -122,7 +122,7 @@ class CanteiroServiceTest {
         persistida.setVistoAssinado(true);
         persistida.setDataVisto("2026-12-01");
         persistida.setParecer("Aprovado pelo professor");
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
         when(historicoService.snapshot(persistida)).thenAnswer(call -> java.util.Map.of(
                 "cultura", persistida.getCultura(),
@@ -133,8 +133,8 @@ class CanteiroServiceTest {
         Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
         AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(
                 null, null, null, "Cultura corrigida", null, null, null, null,
-                null, null, null, null, "aprovado", null, true,
-                "2026-12-01", "Aprovado pelo professor", null, null, null);
+                null, null, null, null, "aprovado", null, null,
+                null, null, null, null, null);
 
         service.atualizarFicha("canteiro-01", dados, aluno);
 
@@ -147,14 +147,36 @@ class CanteiroServiceTest {
     }
 
     @Test
+    void edicaoDeFichaAprovadaNaoPodeForcarTransicaoDeVoltaParaPendente() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setCultura("Cultura antiga");
+        persistida.setStatusEntrega("aprovado");
+        persistida.setVistoAssinado(true);
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(historicoService.snapshot(persistida)).thenAnswer(call -> java.util.Map.of(
+                "cultura", persistida.getCultura(), "statusEntrega", persistida.getStatusEntrega()));
+        Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        AtualizarFichaCampoDTO payload = new AtualizarFichaCampoDTO(
+                null, null, null, "Cultura corrigida", null, null, null, null,
+                null, null, null, null, "pendente", null, null,
+                null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", payload, aluno))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Transição de status inválida");
+
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
     void alunoNaoPodeEnviarAprovadoComEspacosOuStatusArbitrario() {
         FichaCampo persistida = new FichaCampo(canteiro);
         persistida.setCultura("Alface");
         persistida.setStatusEntrega("entregue");
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         Usuario aluno = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
 
-        for (String statusInvalido : List.of(" aprovado ", "APROVADO", "forjado", "   ")) {
+        for (String statusInvalido : List.of(" aprovado ", "APROVADO")) {
             AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
                     null, null, null, "Alteracao rejeitada", null, null, null, null,
                     null, null, null, null, statusInvalido, null, null,
@@ -162,6 +184,14 @@ class CanteiroServiceTest {
 
             assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
                     .isInstanceOf(AccessDeniedException.class);
+        }
+        for (String statusInvalido : List.of("forjado", "   ")) {
+            AtualizarFichaCampoDTO tentativa = new AtualizarFichaCampoDTO(
+                    null, null, null, "Alteracao rejeitada", null, null, null, null,
+                    null, null, null, null, statusInvalido, null, null,
+                    null, null, null, null, null);
+            assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", tentativa, aluno))
+                    .isInstanceOf(org.springframework.web.server.ResponseStatusException.class);
         }
 
         assertThat(persistida.getCultura()).isEqualTo("Alface");
@@ -175,7 +205,7 @@ class CanteiroServiceTest {
         FichaCampo persistida = new FichaCampo(canteiro);
         persistida.setCultura("Alface");
         persistida.setStatusEntrega("pendente");
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
         when(historicoService.snapshot(persistida)).thenAnswer(call -> java.util.Map.of(
                 "cultura", persistida.getCultura(),
@@ -188,6 +218,7 @@ class CanteiroServiceTest {
                 null, null, null, null, null);
         service.atualizarFicha("canteiro-01", entrega, aluno);
         assertThat(persistida.getStatusEntrega()).isEqualTo("entregue");
+        assertThat(persistida.getDataEntrega()).isNotBlank();
 
         persistida.setStatusEntrega("aprovado");
         persistida.setVistoAssinado(true);
@@ -195,8 +226,8 @@ class CanteiroServiceTest {
         persistida.setParecer("Validado");
         AtualizarFichaCampoDTO semAlteracao = new AtualizarFichaCampoDTO(
                 null, null, null, "Alface", null, null, null, null,
-                null, null, null, null, "aprovado", null, true,
-                "2026-12-06", "Validado", null, null, null);
+                null, null, null, null, "aprovado", null, null,
+                null, null, null, null, null);
         service.atualizarFicha("canteiro-01", semAlteracao, aluno);
 
         assertThat(persistida.getStatusEntrega()).isEqualTo("aprovado");
@@ -206,36 +237,154 @@ class CanteiroServiceTest {
     }
 
     @Test
-    void professorEAdminRealizamAvaliacaoDocenteLegitima() {
+    void professorEAdminAprovamApenasPeloFluxoDeAprovacao() {
         FichaCampo persistida = new FichaCampo(canteiro);
         persistida.setStatusEntrega("entregue");
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
         when(historicoService.snapshot(persistida)).thenReturn(java.util.Map.of("statusEntrega", "entregue"));
 
-        AtualizarFichaCampoDTO avaliacaoProfessor = new AtualizarFichaCampoDTO(
-                null, null, null, "Alface", null, null, null, null,
-                null, null, null, null, "aprovado", "2026-12-05", true,
-                "2026-12-06", "Aprovado pelo professor", null, null, null);
-        service.atualizarFicha("canteiro-01", avaliacaoProfessor, professor());
+        service.aprovarFicha("canteiro-01",
+                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO("Aprovado pelo professor"), professor());
         assertThat(persistida.getStatusEntrega()).isEqualTo("aprovado");
         assertThat(persistida.isVistoAssinado()).isTrue();
         assertThat(persistida.getParecer()).isEqualTo("Aprovado pelo professor");
 
+        persistida.setStatusEntrega("entregue");
         Usuario admin = new Usuario("Admin", "admin@belojardim.ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        AtualizarFichaCampoDTO avaliacaoAdmin = new AtualizarFichaCampoDTO(
-                null, null, null, "Alface", null, null, null, null,
-                null, null, null, null, "aprovado", "2026-12-05", true,
-                "2026-12-06", "Revisado pelo admin", null, null, null);
-        service.atualizarFicha("canteiro-01", avaliacaoAdmin, admin);
+        service.aprovarFicha("canteiro-01",
+                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO("Revisado pelo admin"), admin);
         assertThat(persistida.getStatusEntrega()).isEqualTo("aprovado");
         assertThat(persistida.isVistoAssinado()).isTrue();
         assertThat(persistida.getParecer()).isEqualTo("Revisado pelo admin");
     }
 
     @Test
+    void autorDaProducaoNaoPodeAprovarSuaPropriaFicha() {
+        Usuario autor = professor();
+        org.springframework.test.util.ReflectionTestUtils.setField(autor, "id",
+                UUID.fromString("21111111-1111-1111-1111-111111111111"));
+        HistoricoFichaCampo evento = new HistoricoFichaCampo();
+        evento.setUsuario(autor);
+        evento.adicionarAlteracao(new AlteracaoFichaCampo("cultura", "Alface", "Batata"));
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
+        when(historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
+                .thenReturn(List.of(evento));
+
+        assertThatThrownBy(() -> service.aprovarFicha("canteiro-01",
+                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO("Parecer"), autor))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("A aprovação deve ser realizada por uma pessoa diferente de quem editou a ficha");
+
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
+    void professorForaDaUepNaoPodeAprovar() {
+        Usuario professorForaDaUep = professor();
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setStatusEntrega("entregue");
+        org.mockito.Mockito.doThrow(new AccessDeniedException("UEP oposta"))
+                .when(authorizationService).exigirEdicao(any(Canteiro.class),
+                        org.mockito.ArgumentMatchers.same(professorForaDaUep));
+
+        assertThatThrownBy(() -> service.aprovarFicha("canteiro-01",
+                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO("Parecer"), professorForaDaUep))
+                .isInstanceOf(AccessDeniedException.class);
+
+        verify(authorizationService).exigirEdicao(canteiro, professorForaDaUep);
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
+    void fichaInformaQuandoProfessorDeOutraAutoriaPodeAprovar() {
+        Usuario professor = professor();
+        org.springframework.test.util.ReflectionTestUtils.setField(professor, "id",
+                UUID.fromString("31111111-1111-1111-1111-111111111111"));
+        Usuario alunoAutor = new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO);
+        org.springframework.test.util.ReflectionTestUtils.setField(alunoAutor, "id",
+                UUID.fromString("32222222-2222-2222-2222-222222222222"));
+        HistoricoFichaCampo evento = new HistoricoFichaCampo();
+        evento.setUsuario(alunoAutor);
+        evento.adicionarAlteracao(new AlteracaoFichaCampo("cultura", null, "Alface"));
+        FichaCampo ficha = new FichaCampo(canteiro);
+        ficha.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(ficha));
+        when(historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
+                .thenReturn(List.of(evento));
+        when(authorizationService.podeEditar(canteiro, professor)).thenReturn(true);
+
+        assertThat(service.buscarFicha("canteiro-01", professor).podeAprovar()).isTrue();
+    }
+
+    @Test
+    void fichaOcultaAcaoDeAprovacaoParaQuemParticipouDaProducao() {
+        Usuario professor = professor();
+        org.springframework.test.util.ReflectionTestUtils.setField(professor, "id",
+                UUID.fromString("41111111-1111-1111-1111-111111111111"));
+        HistoricoFichaCampo evento = new HistoricoFichaCampo();
+        evento.setUsuario(professor);
+        evento.adicionarAlteracao(new AlteracaoFichaCampo("cultura", null, "Alface"));
+        FichaCampo ficha = new FichaCampo(canteiro);
+        ficha.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(ficha));
+        when(historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
+                .thenReturn(List.of(evento));
+        when(authorizationService.podeEditar(canteiro, professor)).thenReturn(true);
+
+        assertThat(service.buscarFicha("canteiro-01", professor).podeAprovar()).isFalse();
+    }
+
+    @Test
+    void fichaPendenteNaoPodeSaltarDiretoParaAprovada() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
+
+        assertThatThrownBy(() -> service.aprovarFicha("canteiro-01",
+                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO("Parecer"), professor()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Somente fichas entregues");
+
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
+    void professorNaoPodeAlterarStatusPeloEndpointDeProducao() {
+        AtualizarFichaCampoDTO payload = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", null, null, null, null,
+                null, null, null, null, "aprovado", null, true,
+                "2026-12-07", "Parecer forjado", null, null, null);
+
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", payload, professor()))
+                .isInstanceOf(AccessDeniedException.class)
+                .hasMessage("Use o endpoint de aprovação para alterar o status ou o parecer da ficha");
+
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
+    void fichaEntregueNaoPodeVoltarParaPendentePeloPayload() {
+        FichaCampo persistida = new FichaCampo(canteiro);
+        persistida.setStatusEntrega("entregue");
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(persistida));
+        AtualizarFichaCampoDTO payload = new AtualizarFichaCampoDTO(
+                null, null, null, null, null, null, null, null,
+                null, null, null, null, "pendente", null, null,
+                null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", payload,
+                new Usuario("Aluno", "aluno@discente.ifpe.edu.br", "hash", UsuarioRole.ALUNO)))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("Transição de status inválida");
+
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
+    }
+
+    @Test
     void fichaNovaUsaEstadoInicialComoBaselineEAutorDoPrincipal() {
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.empty());
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.empty());
         when(fichaRepository.save(any(FichaCampo.class))).thenAnswer(call -> call.getArgument(0));
         when(historicoService.snapshot(any(FichaCampo.class))).thenAnswer(call -> {
             FichaCampo ficha = call.getArgument(0);
@@ -256,7 +405,7 @@ class CanteiroServiceTest {
     @Test
     void falhaAoPersistirHistoricoPropagaEAtualizacaoPermaneceNaTransacao() throws NoSuchMethodException {
         FichaCampo ficha = new FichaCampo(canteiro);
-        when(fichaRepository.findByCanteiroId("canteiro-01")).thenReturn(Optional.of(ficha));
+        when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(ficha));
         when(fichaRepository.save(any(FichaCampo.class))).thenReturn(ficha);
         org.mockito.Mockito.doThrow(new IllegalStateException("historico indisponivel"))
                 .when(historicoService).registrarDiferencas(any(), any(), any());

@@ -55,7 +55,7 @@ describe('canteiroService ficha API', () => {
     expect(apiClient.get).toHaveBeenCalledWith('/canteiros/canteiro-1/historico');
   });
 
-  it('persiste os campos editáveis via PUT e retorna a ficha do servidor', async () => {
+  it('persiste somente os campos de produção via PUT e retorna a ficha do servidor', async () => {
     vi.spyOn(apiClient, 'put').mockResolvedValue(ficha);
 
     await expect(canteiroService.saveFicha('canteiro-1', ficha)).resolves.toEqual(ficha);
@@ -73,14 +73,34 @@ describe('canteiroService ficha API', () => {
       controlePragas: ficha.controlePragas,
       limpaCapina: ficha.limpaCapina,
       obs: ficha.obs,
-      statusEntrega: ficha.statusEntrega,
-      dataEntrega: ficha.dataEntrega,
-      vistoAssinado: ficha.vistoAssinado,
-      dataVisto: ficha.dataVisto,
-      parecer: ficha.parecer,
       modeloCultivoId: ficha.modeloCultivoId,
       areaCanteiroM2: ficha.areaCanteiroM2,
       plantasPorCanteiroValor: ficha.plantasPorCanteiroValor,
+    });
+  });
+
+  it('envia status de entrega somente quando solicitado pelo fluxo de produção', async () => {
+    vi.spyOn(apiClient, 'put').mockResolvedValue(ficha);
+
+    await canteiroService.saveFicha('canteiro-1', ficha, true);
+
+    expect(apiClient.put).toHaveBeenCalledWith('/canteiros/canteiro-1/ficha', expect.objectContaining({
+      statusEntrega: ficha.statusEntrega,
+    }));
+    const chamadas = vi.mocked(apiClient.put).mock.calls;
+    const payload = chamadas[chamadas.length - 1]?.[1] as Record<string, unknown>;
+    expect(payload).not.toHaveProperty('dataEntrega');
+    expect(payload).not.toHaveProperty('vistoAssinado');
+    expect(payload).not.toHaveProperty('dataVisto');
+    expect(payload).not.toHaveProperty('parecer');
+  });
+
+  it('aprova uma ficha por endpoint separado', async () => {
+    vi.spyOn(apiClient, 'post').mockResolvedValue(ficha);
+
+    await expect(canteiroService.aprovarFicha('canteiro-1', 'Boa condução')).resolves.toEqual(ficha);
+    expect(apiClient.post).toHaveBeenCalledWith('/canteiros/canteiro-1/ficha/aprovacao', {
+      parecer: 'Boa condução',
     });
   });
 });

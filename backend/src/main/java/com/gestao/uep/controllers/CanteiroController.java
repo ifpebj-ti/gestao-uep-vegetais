@@ -2,6 +2,7 @@ package com.gestao.uep.controllers;
 
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
 import com.gestao.uep.domain.canteiro.dto.AtualizarFichaCampoDTO;
+import com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroDetalheDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroResumoDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
@@ -14,6 +15,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -66,6 +68,15 @@ public class CanteiroController {
             @AuthenticationPrincipal Usuario usuario
     ) {
         return service.atualizarFicha(id, dados, usuario);
+    }
+
+    @PostMapping("/{id}/ficha/aprovacao")
+    public FichaCampoDTO aprovarFicha(
+            @PathVariable String id,
+            @RequestBody @Valid AprovarFichaCampoDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.aprovarFicha(id, dados, usuario);
     }
 
     @GetMapping("/{id}/responsaveis")

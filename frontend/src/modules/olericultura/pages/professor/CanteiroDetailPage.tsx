@@ -125,6 +125,7 @@ export const CanteiroDetailPage: React.FC = () => {
       parecer: dados.parecer || undefined,
     },
     persistida: dados.persistida,
+    podeAprovar: dados.podeAprovar,
     updatedAt: dados.updatedAt,
     updatedBy: dados.updatedBy,
     modeloCultivoId: dados.modeloCultivoId,
@@ -223,8 +224,15 @@ export const CanteiroDetailPage: React.FC = () => {
       areaCanteiroM2: ficha.areaCanteiroM2 ?? canteiro?.areaM2 ?? null,
       plantasPorCanteiroValor: ficha.plantasPorCanteiroValor || null,
       previsaoKg: ficha.previsaoKg || null,
-    });
+    }, profile === 'aluno');
     setFichaInicial(converterFicha(salva));
+    await carregarHistoricoFicha(id);
+  };
+
+  const aprovarFicha = async (parecer: string) => {
+    if (!id) return;
+    const aprovada = await canteiroService.aprovarFicha(id, parecer);
+    setFichaInicial(converterFicha(aprovada));
     await carregarHistoricoFicha(id);
   };
 
@@ -501,6 +509,8 @@ export const CanteiroDetailPage: React.FC = () => {
               fichaInicial={fichaInicial}
               podeEditar={user ? podeEditar : false}
               onSalvar={user ? salvarFicha : undefined}
+              onAprovar={user && profile === 'professor' ? aprovarFicha : undefined}
+              podeAprovar={Boolean(user && profile === 'professor' && fichaInicial?.podeAprovar)}
               modelosCultivo={modelosCultivo}
               onSalvarModelo={profile === 'professor' ? salvarModelo : undefined}
               onModeloSelecionado={setModeloSelecionado}

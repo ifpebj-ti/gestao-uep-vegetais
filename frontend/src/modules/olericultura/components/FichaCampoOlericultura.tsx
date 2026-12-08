@@ -44,6 +44,7 @@ export interface FichaCampoData {
     parecer?: string;
   };
   persistida?: boolean;
+  podeAprovar?: boolean;
   updatedAt?: string | null;
   updatedBy?: string | null;
   modeloCultivoId?: string | null;
@@ -97,8 +98,10 @@ interface FichaCampoOlericulturaProps {
   canteiro: CanteiroData;
   perfil?: 'professor' | 'aluno';
   podeEditar?: boolean;
+  podeAprovar?: boolean;
   fichaInicial?: FichaCampoData | null;
   onSalvar?: (ficha: FichaCampoData) => void | FichaCampoData | Promise<void | FichaCampoData>;
+  onAprovar?: (parecer: string) => Promise<void>;
   modelosCultivo?: ModeloCultivoApi[];
   onSalvarModelo?: (modelo: ModeloCultivoApi) => void | Promise<void>;
   onModeloSelecionado?: (modelo: ModeloCultivoApi | null) => void;
@@ -186,13 +189,16 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
   canteiro,
   perfil = 'professor',
   podeEditar: podeEditarProp,
+  podeAprovar: podeAprovarProp,
   fichaInicial,
   onSalvar,
+  onAprovar,
   modelosCultivo = [],
   onSalvarModelo,
   onModeloSelecionado,
 }) => {
   const podeEditar = podeEditarProp ?? perfil === 'professor';
+  const podeAprovar = podeAprovarProp ?? perfil === 'professor';
   const [ficha, setFicha] = useState<FichaCampoData>(
     () => fichaInicial || getValoresPadrao(canteiro)
   );
@@ -348,19 +354,18 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
   const handleSalvar = () => persistir(ficha, 'Ficha salva no servidor com sucesso.');
 
   const handleConcederVisto = async () => {
-    const atualizado: FichaCampoData = {
-      ...ficha,
-      vistoProfessor: {
-        assinado: true,
-        dataVisto: new Date().toLocaleDateString('pt-BR'),
-        parecer: parecerInput || 'Visto concedido pelo docente responsável.',
-      },
-      statusEntrega: 'aprovado',
-    };
-    setFicha(atualizado);
-    await persistir(atualizado, 'Visto e avaliação registrados com sucesso.');
-    setMensagemSucesso('Visto e avaliação registrados com sucesso pelo Prof. George Guimarães!');
-    setTimeout(() => setMensagemSucesso(''), 4000);
+    if (!onAprovar || ficha.statusEntrega !== 'entregue') return;
+    setSalvando(true);
+    setMensagemErro('');
+    try {
+      await onAprovar(parecerInput.trim() || 'Ficha aprovada.');
+      setMensagemSucesso('Aprovação registrada com sucesso.');
+      window.setTimeout(() => setMensagemSucesso(''), 4000);
+    } catch (erro) {
+      setMensagemErro(erro instanceof Error ? erro.message : 'Não foi possível aprovar a ficha.');
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const handleImprimir = () => {
@@ -480,16 +485,21 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
               <h3 className="text-sm font-bold text-slate-900">Editar ficha do canteiro</h3>
               <p className="text-xs text-slate-600">As alterações ficam pendentes até você salvar no servidor.</p>
             </div>
-            <select
-              aria-label="status da ficha"
-              value={ficha.statusEntrega}
-              onChange={(evento) => atualizarCampo('statusEntrega', evento.target.value as FichaCampoData['statusEntrega'])}
-              className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700"
-            >
-              <option value="pendente">Pendente</option>
-              <option value="entregue">Entregue</option>
-              <option value="aprovado">Aprovado</option>
-            </select>
+            {perfil === 'aluno' && ficha.statusEntrega !== 'aprovado' ? (
+              <select
+                aria-label="status da ficha"
+                value={ficha.statusEntrega}
+                onChange={(evento) => atualizarCampo('statusEntrega', evento.target.value as FichaCampoData['statusEntrega'])}
+                className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700"
+              >
+                <option value="pendente" disabled={ficha.statusEntrega === 'entregue'}>Pendente</option>
+                <option value="entregue">Entregue</option>
+              </select>
+            ) : (
+              <span className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700">
+                {ficha.statusEntrega === 'aprovado' ? 'Aprovado' : ficha.statusEntrega === 'entregue' ? 'Entregue' : 'Pendente'}
+              </span>
+            )}
           </div>
           <div className="mb-3 rounded-xl border border-emerald-200 bg-white p-3">
             <label className="text-xs font-semibold text-slate-700">
@@ -983,23 +993,33 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
                 <label className="block text-slate-700 font-semibold print:hidden">
                   Parecer do Professor sobre o Manejo do Canteiro:
                 </label>
-                <div className="flex flex-col sm:flex-row gap-2 print:hidden">
-                  <input
-                    type="text"
-                    value={parecerInput}
-                    onChange={(e) => setParecerInput(e.target.value)}
-                    placeholder="Adicione um comentário ou feedback para o grupo..."
-                    className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#27633b] focus:outline-none"
-                  />
-                  <button
-                    onClick={handleConcederVisto}
-                    disabled={salvando}
-                    className="flex items-center justify-center gap-1.5 rounded-xl bg-[#27633b] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#1a4428] transition shrink-0"
-                  >
-                    <CheckCircle2 className="h-4 w-4" />
-                    <span>{ficha.vistoProfessor?.assinado ? 'Atualizar Visto' : 'Dar Visto na Ficha'}</span>
-                  </button>
-                </div>
+                {podeAprovar && onAprovar ? (
+                  <div className="flex flex-col sm:flex-row gap-2 print:hidden">
+                    <input
+                      type="text"
+                      value={parecerInput}
+                      onChange={(e) => setParecerInput(e.target.value)}
+                      placeholder="Adicione um comentário ou feedback para o grupo..."
+                      className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#27633b] focus:outline-none"
+                    />
+                    <button
+                      onClick={handleConcederVisto}
+                      disabled={salvando || ficha.statusEntrega !== 'entregue'}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-[#27633b] px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-[#1a4428] transition shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <CheckCircle2 className="h-4 w-4" />
+                      <span>Aprovar ficha</span>
+                    </button>
+                  </div>
+                ) : (
+                  <p className="text-xs text-slate-600 print:hidden">
+                    {ficha.statusEntrega === 'aprovado'
+                      ? 'Ficha já aprovada.'
+                      : ficha.statusEntrega === 'entregue'
+                      ? 'Outro professor deve aprovar a ficha enviada por você.'
+                      : 'A ficha poderá ser aprovada depois de entregue.'}
+                  </p>
+                )}
                 {/* Texto impresso do parecer caso o professor esteja visualizando */}
                 <div className="hidden print:block text-xs">
                   <span className="font-bold text-slate-800">Parecer do Professor: </span>

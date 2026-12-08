@@ -111,6 +111,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
       parecer: dados.parecer || undefined,
     },
     persistida: dados.persistida,
+    podeAprovar: dados.podeAprovar,
     updatedAt: dados.updatedAt,
     updatedBy: dados.updatedBy,
     modeloCultivoId: dados.modeloCultivoId,
@@ -177,7 +178,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
       areaCanteiroM2: ficha.areaCanteiroM2 ?? canteiro.areaM2 ?? null,
       plantasPorCanteiroValor: ficha.plantasPorCanteiroValor ?? null,
       previsaoKg: ficha.previsaoKg || null,
-    });
+    }, true);
 
     // Só publica a resposta confirmada pelo servidor depois do PUT concluir.
     const fichaCanonica = converterFicha(salva);

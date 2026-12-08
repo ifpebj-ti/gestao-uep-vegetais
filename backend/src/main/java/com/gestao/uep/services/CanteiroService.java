@@ -5,10 +5,12 @@ import com.gestao.uep.domain.canteiro.CanteiroRepository;
 import com.gestao.uep.domain.canteiro.CanteiroResponsavel;
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
 import com.gestao.uep.domain.canteiro.FichaCampo;
+import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.gestao.uep.domain.canteiro.FichaCampoRepository;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampoRepository;
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
 import com.gestao.uep.domain.canteiro.dto.AtualizarFichaCampoDTO;
+import com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroDetalheDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroResumoDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
@@ -27,7 +29,6 @@ import java.math.BigDecimal;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
@@ -37,10 +38,6 @@ import java.util.stream.Collectors;
 @Service
 public class CanteiroService {
 
-    private static final String STATUS_PENDENTE = "pendente";
-    private static final String STATUS_ENTREGUE = "entregue";
-    private static final String STATUS_APROVADO = "aprovado";
-    private static final Set<String> STATUS_ENTREGA_ALUNO = Set.of(STATUS_PENDENTE, STATUS_ENTREGUE);
     private static final Set<String> CAMPOS_AVALIACAO_DOCENTE = Set.of(
             "statusEntrega", "dataEntrega", "vistoAssinado", "dataVisto", "parecer", "previsaoCalculadaEm"
     );
@@ -129,7 +126,9 @@ public class CanteiroService {
     public FichaCampoDTO buscarFicha(String id, Usuario usuario) {
         Canteiro canteiro = buscar(id);
         authorizationService.exigirLeitura(canteiro, usuario);
-        return fichaAtual(canteiro);
+        return fichaRepository.findByCanteiroId(canteiro.getId())
+                .map(ficha -> FichaCampoDTO.from(ficha, podeAprovar(canteiro, ficha, usuario)))
+                .orElseGet(() -> fichaAtual(canteiro));
     }
 
     @Transactional(readOnly = true)
@@ -146,12 +145,14 @@ public class CanteiroService {
         Canteiro canteiro = buscar(id);
         authorizationService.exigirEdicao(canteiro, usuario);
 
-        FichaCampo ficha = fichaRepository.findByCanteiroId(id).orElseGet(() -> new FichaCampo(canteiro));
+        FichaCampo ficha = fichaRepository.findByCanteiroIdForUpdate(id).orElseGet(() -> new FichaCampo(canteiro));
         boolean aluno = usuario != null && usuario.getRole() == UsuarioRole.ALUNO;
-        String statusAnterior = normalizarStatusEntrega(ficha.getStatusEntrega());
-        String statusInformado = normalizarStatusEntrega(dados.statusEntrega());
+        StatusFichaCampo statusAnterior = StatusFichaCampo.from(ficha.getStatusEntrega());
+        StatusFichaCampo statusInformado = parseStatus(dados.statusEntrega());
         if (aluno) {
-            exigirAvaliacaoDocenteIntocada(ficha, dados, statusAnterior, statusInformado);
+            exigirCamposAprovacaoIntocados(dados, statusAnterior, statusInformado);
+        } else {
+            exigirUsoEndpointAprovacao(dados);
         }
         Map<String, Object> snapshot = historicoService.snapshot(ficha);
         ficha.setGrupo(dados.grupo());
@@ -168,33 +169,72 @@ public class CanteiroService {
         ficha.setControlePragas(dados.controlePragas());
         ficha.setLimpaCapina(dados.limpaCapina());
         ficha.setObs(dados.obs());
-        if (!aluno) {
-            ficha.setDataEntrega(dados.dataEntrega());
-        }
         previsaoColheitaService.aplicar(ficha, dados, usuario);
 
+        boolean conteudoAlterado = conteudoFoiAlterado(snapshot, historicoService.snapshot(ficha));
         if (aluno) {
-            boolean conteudoAlterado = conteudoFoiAlterado(snapshot, historicoService.snapshot(ficha));
-            boolean statusReaberto = STATUS_APROVADO.equals(statusAnterior)
-                    && statusInformado != null
-                    && !STATUS_APROVADO.equals(statusInformado);
-            if (STATUS_APROVADO.equals(statusAnterior) && (conteudoAlterado || statusReaberto)) {
+            if (statusAnterior == StatusFichaCampo.APROVADO && conteudoAlterado) {
+                if (statusInformado == StatusFichaCampo.PENDENTE) {
+                    throw new org.springframework.web.server.ResponseStatusException(
+                            org.springframework.http.HttpStatus.CONFLICT, "Transição de status inválida");
+                }
                 // A ficha foi modificada após o visto: invalida a avaliação anterior no servidor.
-                ficha.setStatusEntrega(STATUS_ENTREGUE);
+                ficha.setStatusEntrega(StatusFichaCampo.ENTREGUE.valor());
                 ficha.setVistoAssinado(false);
                 ficha.setDataVisto(null);
                 ficha.setParecer(null);
             } else if (statusInformado != null) {
-                ficha.setStatusEntrega(statusInformado);
+                validarTransicaoAluno(statusAnterior, statusInformado);
+                ficha.setStatusEntrega(statusInformado.valor());
+                if (statusAnterior == StatusFichaCampo.PENDENTE
+                        && statusInformado == StatusFichaCampo.ENTREGUE) {
+                    ficha.setDataEntrega(LocalDate.now().toString());
+                }
             }
-            // Os campos de aprovação são preservados; o aluno não pode conceder,
-            // editar ou remover o visto/parecer do professor via payload.
-        } else {
-            ficha.setStatusEntrega(valorOuPadrao(dados.statusEntrega(), STATUS_PENDENTE));
-            ficha.setVistoAssinado(Boolean.TRUE.equals(dados.vistoAssinado()));
-            ficha.setDataVisto(dados.dataVisto());
-            ficha.setParecer(dados.parecer());
+        } else if (statusAnterior == StatusFichaCampo.APROVADO && conteudoAlterado) {
+            ficha.setStatusEntrega(StatusFichaCampo.ENTREGUE.valor());
+            ficha.setVistoAssinado(false);
+            ficha.setDataVisto(null);
+            ficha.setParecer(null);
         }
+        ficha.setUpdatedAt(Instant.now());
+        ficha.setUpdatedBy(usuario);
+        ficha = fichaRepository.save(ficha);
+        historicoService.registrarDiferencas(snapshot, ficha, usuario);
+        return FichaCampoDTO.from(ficha, podeAprovar(canteiro, ficha, usuario));
+    }
+
+    @Transactional
+    public FichaCampoDTO aprovarFicha(String id, AprovarFichaCampoDTO dados, Usuario usuario) {
+        Canteiro canteiro = buscar(id);
+        authorizationService.exigirEdicao(canteiro, usuario);
+        if (usuario == null || (usuario.getRole() != UsuarioRole.PROFESSOR
+                && usuario.getRole() != UsuarioRole.ADMIN)) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Somente professor ou administrador pode aprovar a ficha");
+        }
+
+        FichaCampo ficha = fichaRepository.findByCanteiroIdForUpdate(id)
+                .orElseThrow(() -> new org.springframework.web.server.ResponseStatusException(
+                        org.springframework.http.HttpStatus.CONFLICT, "A ficha ainda não foi entregue"));
+        StatusFichaCampo status = StatusFichaCampo.from(ficha.getStatusEntrega());
+        if (status != StatusFichaCampo.ENTREGUE) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "Somente fichas entregues podem ser aprovadas");
+        }
+        Set<UUID> autoresProducao = autoresDaProducao(id);
+        boolean participouDaProducao = participouDaProducao(ficha, usuario, autoresProducao);
+        if (participouDaProducao) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "A aprovação deve ser realizada por uma pessoa diferente de quem editou a ficha");
+        }
+
+        Map<String, Object> snapshot = historicoService.snapshot(ficha);
+        ficha.setStatusEntrega(StatusFichaCampo.APROVADO.valor());
+        ficha.setVistoAssinado(true);
+        ficha.setDataVisto(LocalDate.now().toString());
+        ficha.setParecer(dados.parecer().trim());
         ficha.setUpdatedAt(Instant.now());
         ficha.setUpdatedBy(usuario);
         ficha = fichaRepository.save(ficha);
@@ -202,37 +242,71 @@ public class CanteiroService {
         return FichaCampoDTO.from(ficha);
     }
 
-    private void exigirAvaliacaoDocenteIntocada(
-            FichaCampo ficha,
+    private boolean podeAprovar(Canteiro canteiro, FichaCampo ficha, Usuario usuario) {
+        if (usuario == null || (usuario.getRole() != UsuarioRole.PROFESSOR
+                && usuario.getRole() != UsuarioRole.ADMIN)
+                || StatusFichaCampo.from(ficha.getStatusEntrega()) != StatusFichaCampo.ENTREGUE
+                || !authorizationService.podeEditar(canteiro, usuario)) {
+            return false;
+        }
+        return !participouDaProducao(ficha, usuario, autoresDaProducao(canteiro.getId()));
+    }
+
+    private boolean participouDaProducao(FichaCampo ficha, Usuario usuario, Set<UUID> autoresProducao) {
+        UUID autorAtual = ficha.getUpdatedBy() == null ? null : ficha.getUpdatedBy().getId();
+        return usuario.getId() != null
+                && (autoresProducao.contains(usuario.getId())
+                || (autoresProducao.isEmpty() && usuario.getId().equals(autorAtual)));
+    }
+
+    private Set<UUID> autoresDaProducao(String canteiroId) {
+        return historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc(canteiroId).stream()
+                .filter(evento -> evento.getAlteracoes().stream()
+                        .anyMatch(alteracao -> !CAMPOS_AVALIACAO_DOCENTE.contains(alteracao.getCampo())))
+                .map(evento -> evento.getUsuario() == null ? null : evento.getUsuario().getId())
+                .filter(Objects::nonNull)
+                .collect(Collectors.toSet());
+    }
+
+    private void exigirCamposAprovacaoIntocados(
             AtualizarFichaCampoDTO dados,
-            String statusAnterior,
-            String statusInformado
+            StatusFichaCampo statusAnterior,
+            StatusFichaCampo statusInformado
     ) {
-        boolean mantemAprovacaoExistente = STATUS_APROVADO.equals(statusInformado)
-                && STATUS_APROVADO.equals(statusAnterior);
-        boolean statusInvalidoParaAluno = statusInformado != null
-                && !STATUS_ENTREGA_ALUNO.contains(statusInformado)
-                && !mantemAprovacaoExistente;
-        boolean tentaAlterarDataEntrega = dados.dataEntrega() != null
-                && !Objects.equals(dados.dataEntrega(), ficha.getDataEntrega());
-        boolean tentaAlterarAssinatura = dados.vistoAssinado() != null
-                && dados.vistoAssinado() != ficha.isVistoAssinado();
-        boolean tentaAlterarDataVisto = dados.dataVisto() != null
-                && !Objects.equals(dados.dataVisto(), ficha.getDataVisto());
-        boolean tentaAlterarParecer = dados.parecer() != null
-                && !Objects.equals(dados.parecer(), ficha.getParecer());
-        if (statusInvalidoParaAluno || tentaAlterarDataEntrega || tentaAlterarAssinatura
-                || tentaAlterarDataVisto || tentaAlterarParecer) {
+        if (dados.dataEntrega() != null || dados.vistoAssinado() != null
+                || dados.dataVisto() != null || dados.parecer() != null) {
             throw new org.springframework.security.access.AccessDeniedException(
-                    "O payload altera a data de entrega ou campos de avaliação fora das permissões do aluno");
+                    "A data de entrega e os campos de avaliação são definidos pelo servidor");
+        }
+        if (statusInformado == StatusFichaCampo.APROVADO
+                && statusAnterior != StatusFichaCampo.APROVADO) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Somente o endpoint de aprovação pode aprovar uma ficha");
         }
     }
 
-    private String normalizarStatusEntrega(String status) {
-        if (status == null) {
-            return null;
+    private void exigirUsoEndpointAprovacao(AtualizarFichaCampoDTO dados) {
+        if (dados.statusEntrega() != null || dados.dataEntrega() != null
+                || dados.vistoAssinado() != null || dados.dataVisto() != null || dados.parecer() != null) {
+            throw new org.springframework.security.access.AccessDeniedException(
+                    "Use o endpoint de aprovação para alterar o status ou o parecer da ficha");
         }
-        return status.trim().toLowerCase(Locale.ROOT);
+    }
+
+    private StatusFichaCampo parseStatus(String status) {
+        try {
+            return StatusFichaCampo.from(status);
+        } catch (IllegalArgumentException exception) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT, "Transição de status inválida");
+        }
+    }
+
+    private void validarTransicaoAluno(StatusFichaCampo anterior, StatusFichaCampo proximo) {
+        if (anterior == proximo) return;
+        if (anterior == StatusFichaCampo.PENDENTE && proximo == StatusFichaCampo.ENTREGUE) return;
+        throw new org.springframework.web.server.ResponseStatusException(
+                org.springframework.http.HttpStatus.CONFLICT, "Transição de status inválida");
     }
 
     private boolean conteudoFoiAlterado(Map<String, Object> anterior, Map<String, Object> atual) {
@@ -348,7 +422,8 @@ public class CanteiroService {
                         null,
                         null,
                         null,
-                        null
+                        null,
+                        false
                 ));
     }
 

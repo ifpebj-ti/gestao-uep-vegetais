@@ -22,6 +22,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -75,5 +76,28 @@ class CanteiroControllerTest {
 
         mockMvc.perform(get("/api/canteiros/ausente/historico"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aprovaFichaPorEndpointSeparado() throws Exception {
+        when(service.aprovarFicha(org.mockito.ArgumentMatchers.eq("c-01"), any(), any()))
+                .thenReturn(null);
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/aprovacao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"parecer\":\"Boa condução\"}"))
+                .andExpect(status().isOk());
+
+        verify(service).aprovarFicha(org.mockito.ArgumentMatchers.eq("c-01"),
+                org.mockito.ArgumentMatchers.any(com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO.class),
+                org.mockito.ArgumentMatchers.any(com.gestao.uep.domain.usuario.Usuario.class));
+    }
+
+    @Test
+    void rejeitaAprovacaoSemParecer() throws Exception {
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/aprovacao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"parecer\":\" \"}"))
+                .andExpect(status().isBadRequest());
     }
 }
