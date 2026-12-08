@@ -159,9 +159,9 @@ class CanteiroLayoutService {
       areaM2: input.areaM2 || areaCalculada,
       irrigacao: 'Gotejamento automatizado',
       adubacao: 'Composto orgânico da UEP',
-      turmaResponsavel: input.turmaResponsavel || 'Geral UEP',
-      professorResponsavel: input.professorResponsavel || 'Prof. George Guimarães',
-      estudanteLider: input.estudanteLider || 'A definir',
+      turmaResponsavel: input.turmaResponsavel || '',
+      professorResponsavel: input.professorResponsavel || '',
+      estudanteLider: input.estudanteLider || '',
       observacoes: input.observacoes || 'Canteiro cadastrado via Editor de Layout.',
       tarefasPendentes: ['Monitorar germinação e umidade'],
       posicao: {

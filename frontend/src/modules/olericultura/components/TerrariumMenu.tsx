@@ -17,7 +17,7 @@ import {
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
 import { PerfilUsuario } from '../data/horticulturaData';
-import { identifyRoleByEmail } from '../../auth/utils/roleIdentifier';
+import { resolveAuthoritativeRole } from '../../auth/utils/roleIdentifier';
 import { PainelTurmasProfessor } from './PainelTurmasProfessor';
 
 export interface TerrariumMenuProps {
@@ -38,13 +38,13 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
 
   if (!isOpen) return null;
 
-  const isAdmin = user ? identifyRoleByEmail(user.email, user.role) === 'ADMIN' : false;
+  const role = resolveAuthoritativeRole(user?.role);
+  const isAdmin = role === 'ADMIN';
 
-  // Deriva o perfil diretamente da sessão de login
+  // Deriva o perfil exclusivamente do papel autoritativo da sessão
   const perfil: PerfilUsuario = (() => {
-    const role = (user?.role || '').toLowerCase();
-    if (role === 'aluno') return 'aluno';
-    if (role === 'professor' || role === 'admin') return 'professor';
+    if (role === 'ALUNO') return 'aluno';
+    if (role === 'PROFESSOR' || role === 'ADMIN') return 'professor';
     return 'indefinido';
   })();
 
@@ -256,8 +256,8 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
             </button>
 
             <button
-              onClick={() => {
-                logout();
+              onClick={async () => {
+                await logout();
                 navigate('/login');
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"

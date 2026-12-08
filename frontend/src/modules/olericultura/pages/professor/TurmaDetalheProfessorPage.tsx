@@ -1,53 +1,55 @@
-import React, { useState, useMemo } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import {
   Users,
   GraduationCap,
   Copy,
   CheckCircle2,
-  Trash2,
   Calendar,
   ArrowLeft,
-  Search,
   AlertCircle,
-  UserX,
+  Info,
 } from 'lucide-react';
 import { BackButton } from '../../../../components/BackButton';
 import { Button } from '../../../../components/Button';
-import { UnauthorizedAccess } from '../../../../components/UnauthorizedAccess';
-import { useAuth } from '../../../../contexts/AuthContext';
-import { turmaService, Turma, AlunoTurmaResumo } from '../../../../services/turmaService';
+import { turmaService, Turma } from '../../../../services/turmaService';
 
 export const TurmaDetalheProfessorPage: React.FC = () => {
   const { id } = useParams<{ id: string }>();
   const navigate = useNavigate();
-  const { user } = useAuth();
 
-  const [turma, setTurma] = useState<Turma | null>(() => (id ? turmaService.buscarTurmaPorId(id) : null));
-  const [alunos, setAlunos] = useState<AlunoTurmaResumo[]>(() =>
-    id ? turmaService.listarAlunosDaTurma(id) : []
-  );
-
-  const [busca, setBusca] = useState('');
+  const [turma, setTurma] = useState<Turma | null>(null);
+  const [carregando, setCarregando] = useState(true);
+  const [erro, setErro] = useState<string | null>(null);
   const [copiado, setCopiado] = useState(false);
-  const [modalExcluirTurma, setModalExcluirTurma] = useState(false);
-  const [alunoParaDesvincular, setAlunoParaDesvincular] = useState<AlunoTurmaResumo | null>(null);
 
-  // Verificação defensiva de propriedade no frontend (UX e mitigação contra exposição acidental).
-  // NOTA DE SEGURANÇA APPSEC: O localStorage NÃO é fronteira de segurança e esta verificação
-  // client-side NÃO substitui a autorização definitiva no backend (BOLA/IDOR).
-  // A proteção mandatória de criação, leitura, alteração e exclusão compete aos endpoints REST do backend.
-  const isOwner = Boolean(
-    user &&
-    (user.role === 'ADMIN' ||
-      (turma && turma.professorEmail && user.email && turma.professorEmail.toLowerCase() === user.email.toLowerCase()))
-  );
+  const carregarTurma = useCallback(async () => {
+    if (!id) {
+      setTurma(null);
+      setCarregando(false);
+      return;
+    }
 
-  const recarregar = () => {
-    if (!id) return;
-    setTurma(turmaService.buscarTurmaPorId(id));
-    setAlunos(turmaService.listarAlunosDaTurma(id));
-  };
+    setCarregando(true);
+    setErro(null);
+    try {
+      // O backend retorna apenas turmas autorizadas ao professor/ADMIN autenticado.
+      const turmas = await turmaService.listarTurmas();
+      const encontrada = turmas.find((t) => t.id === id) ?? null;
+      setTurma(encontrada);
+    } catch (err: unknown) {
+      setTurma(null);
+      setErro(
+        err instanceof Error ? err.message : 'Não foi possível carregar os detalhes da turma.'
+      );
+    } finally {
+      setCarregando(false);
+    }
+  }, [id]);
+
+  useEffect(() => {
+    void carregarTurma();
+  }, [carregarTurma]);
 
   const handleCopiarCodigo = () => {
     if (!turma) return;
@@ -56,26 +58,40 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
     setTimeout(() => setCopiado(false), 2500);
   };
 
-  const handleExcluirTurma = () => {
-    if (!turma || !isOwner) return;
-    turmaService.excluirTurma(turma.id, user?.email);
-    navigate('/olericultura/professor/turmas', { replace: true });
-  };
-
-  const handleDesvincularAluno = () => {
-    if (!alunoParaDesvincular || !isOwner) return;
-    turmaService.desvincularAlunoDaTurma(alunoParaDesvincular.email);
-    setAlunoParaDesvincular(null);
-    recarregar();
-  };
-
-  const alunosFiltrados = useMemo(() => {
-    const termo = busca.trim().toLowerCase();
-    if (!termo) return alunos;
-    return alunos.filter(
-      (a) => a.nome.toLowerCase().includes(termo) || a.email.toLowerCase().includes(termo)
+  if (carregando) {
+    return (
+      <div className="min-h-screen bg-[#f4f1e7] flex items-center justify-center p-4">
+        <div role="status" className="text-center">
+          <div className="mx-auto h-10 w-10 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
+          <p className="mt-3 text-xs font-semibold text-[#27633b]">
+            Carregando detalhes da turma...
+          </p>
+        </div>
+      </div>
     );
-  }, [alunos, busca]);
+  }
+
+  if (erro) {
+    return (
+      <div className="min-h-screen bg-[#f4f1e7] flex items-center justify-center p-4">
+        <div role="alert" className="max-w-md w-full bg-white rounded-3xl p-8 text-center shadow-sm">
+          <AlertCircle className="mx-auto h-12 w-12 text-red-500" />
+          <h2 className="mt-4 text-xl font-extrabold text-slate-900">Erro ao carregar turma</h2>
+          <p className="mt-2 text-xs text-slate-500">{erro}</p>
+          <div className="mt-6">
+            <Button
+              variant="primary"
+              size="md"
+              onClick={() => navigate('/olericultura/professor/turmas')}
+              leftIcon={<ArrowLeft className="h-4 w-4" />}
+            >
+              Voltar para Minhas Turmas
+            </Button>
+          </div>
+        </div>
+      </div>
+    );
+  }
 
   if (!turma) {
     return (
@@ -84,7 +100,7 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
           <AlertCircle className="mx-auto h-12 w-12 text-amber-500" />
           <h2 className="mt-4 text-xl font-extrabold text-slate-900">Turma não encontrada</h2>
           <p className="mt-2 text-xs text-slate-500">
-            A turma solicitada não existe ou foi removida recentemente.
+            A turma solicitada não existe ou você não possui permissão para visualizá-la.
           </p>
           <div className="mt-6">
             <Button
@@ -101,10 +117,6 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
     );
   }
 
-  if (!isOwner) {
-    return <UnauthorizedAccess userRole={user?.role} />;
-  }
-
   return (
     <div className="min-h-screen bg-[#f4f1e7] text-slate-800 font-sans">
       {/* Header Superior */}
@@ -119,21 +131,9 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
               </span>
             </div>
             <p className="text-[11px] text-slate-400">
-              Gestão de Discentes &bull; Código: <strong>{turma.codigo}</strong>
+              Semestre {turma.anoSemestre} &bull; Código: <strong>{turma.codigo}</strong>
             </p>
           </div>
-        </div>
-
-        <div className="flex items-center gap-2">
-          <Button
-            type="button"
-            variant="danger"
-            size="sm"
-            onClick={() => setModalExcluirTurma(true)}
-            leftIcon={<Trash2 className="h-4 w-4" />}
-          >
-            Excluir Turma
-          </Button>
         </div>
       </header>
 
@@ -151,7 +151,7 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
                 {turma.codigo}
               </p>
               <p className="mt-1 text-xs text-slate-500">
-                Passe este código para os alunos entrarem nos canteiros da turma.
+                Compartilhe este código para os alunos ingressarem na turma.
               </p>
             </div>
             <div className="mt-4">
@@ -174,33 +174,31 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
                 Alunos Matriculados
               </span>
-              <p className="mt-2 text-3xl font-extrabold text-slate-900">{alunos.length}</p>
+              <p className="mt-2 text-3xl font-extrabold text-slate-900">
+                {turma.quantidadeAlunos}
+              </p>
               <p className="mt-1 text-xs text-slate-500">
-                Discentes com acesso liberado aos canteiros práticos.
+                Discentes vinculados a esta turma no servidor.
               </p>
             </div>
             <div className="mt-4 flex items-center gap-1.5 text-xs text-emerald-700 font-bold">
               <Users className="h-4 w-4" />
-              <span>Turma ativa no semestre</span>
+              <span>Turma ativa no semestre {turma.anoSemestre}</span>
             </div>
           </div>
 
-          {/* Card Canteiros Designados */}
+          {/* Card Informações Gerais */}
           <div className="rounded-3xl border border-stone-200/90 bg-white p-5 shadow-xs flex flex-col justify-between">
             <div>
               <span className="text-[11px] font-bold uppercase tracking-wider text-slate-400 block">
-                Canteiros Designados
+                Docente Responsável
               </span>
-              <div className="mt-2 flex flex-wrap gap-1.5">
-                {turma.canteirosIds.map((cid) => (
-                  <span
-                    key={cid}
-                    className="rounded-lg bg-emerald-50 border border-emerald-200/80 px-2.5 py-1 text-xs font-bold text-[#27633b]"
-                  >
-                    {cid.toUpperCase()}
-                  </span>
-                ))}
-              </div>
+              <p className="mt-2 text-base font-extrabold text-slate-900">
+                {turma.professorNome}
+              </p>
+              <p className="mt-1 text-xs text-slate-500">
+                UEP {turma.uep === 'olericultura' ? 'Olericultura' : 'Fruticultura'}
+              </p>
             </div>
             <div className="mt-4 flex items-center gap-1 text-[11px] text-slate-400">
               <Calendar className="h-3.5 w-3.5" />
@@ -209,176 +207,28 @@ export const TurmaDetalheProfessorPage: React.FC = () => {
           </div>
         </div>
 
-        {/* Seção: Lista de Alunos da Turma */}
+        {/* Seção: Gestão detalhada de discentes (aguardando endpoint dedicado no backend) */}
         <div className="space-y-4">
-          <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3">
-            <div className="flex items-center gap-2">
-              <GraduationCap className="h-5 w-5 text-[#27633b]" />
-              <h2 className="text-lg font-bold text-slate-900">
-                Alunos da Turma ({alunos.length})
-              </h2>
-            </div>
-
-            {/* Barra de Busca de Alunos */}
-            <div className="relative w-full sm:w-72">
-              <Search className="pointer-events-none absolute left-3 top-1/2 h-4 w-4 -translate-y-1/2 text-slate-400" />
-              <input
-                type="text"
-                value={busca}
-                onChange={(e) => setBusca(e.target.value)}
-                placeholder="Buscar por nome ou e-mail..."
-                className="w-full rounded-xl border border-slate-200 bg-white py-2 pl-9 pr-3 text-xs text-slate-900 placeholder:text-slate-400 focus:border-[#27633b] focus:outline-hidden"
-              />
-            </div>
+          <div className="flex items-center gap-2">
+            <GraduationCap className="h-5 w-5 text-[#27633b]" />
+            <h2 className="text-lg font-bold text-slate-900">
+              Alunos da Turma ({turma.quantidadeAlunos})
+            </h2>
           </div>
 
-          {alunos.length === 0 ? (
-            <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-12 text-center">
-              <Users className="mx-auto h-12 w-12 text-slate-300" />
-              <h3 className="mt-3 text-base font-bold text-slate-700">
-                Nenhum aluno entrou nesta turma ainda
-              </h3>
-              <p className="mt-1 text-xs text-slate-400 max-w-md mx-auto">
-                Escreva o código <strong>{turma.codigo}</strong> no quadro para os alunos. Assim que eles logarem e digitarem o código, aparecerão automaticamente nesta lista.
-              </p>
-              <div className="mt-5">
-                <Button
-                  type="button"
-                  variant="primary"
-                  size="sm"
-                  onClick={handleCopiarCodigo}
-                  leftIcon={<Copy className="h-4 w-4" />}
-                >
-                  {copiado ? 'Código Copiado!' : 'Copiar Código da Turma'}
-                </Button>
-              </div>
-            </div>
-          ) : alunosFiltrados.length === 0 ? (
-            <div className="rounded-3xl border border-slate-200 bg-white p-8 text-center text-xs text-slate-400">
-              Nenhum aluno encontrado para o filtro "{busca}".
-            </div>
-          ) : (
-            <div className="rounded-3xl border border-stone-200/90 bg-white overflow-hidden shadow-xs">
-              <div className="divide-y divide-slate-100">
-                {alunosFiltrados.map((aluno) => (
-                  <div
-                    key={aluno.email}
-                    className="flex flex-col sm:flex-row sm:items-center sm:justify-between p-4 sm:px-6 hover:bg-slate-50/70 transition gap-3"
-                  >
-                    <div className="flex items-center gap-3.5">
-                      <div className="flex h-11 w-11 shrink-0 items-center justify-center rounded-2xl bg-emerald-100/70 text-emerald-900 font-bold text-sm">
-                        {aluno.nome.charAt(0).toUpperCase()}
-                      </div>
-                      <div>
-                        <h4 className="text-sm font-bold text-slate-900">{aluno.nome}</h4>
-                        <p className="text-xs text-slate-400">{aluno.email}</p>
-                      </div>
-                    </div>
-
-                    <div className="flex items-center gap-3 sm:gap-6 justify-end">
-                      <Button
-                        type="button"
-                        variant="ghost"
-                        size="sm"
-                        onClick={() => setAlunoParaDesvincular(aluno)}
-                        className="text-red-600 hover:bg-red-50 hover:text-red-700"
-                        title="Remover discente da turma"
-                        aria-label={`Remover discente ${aluno.nome} da turma`}
-                      >
-                        <UserX className="h-4 w-4" />
-                      </Button>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            </div>
-          )}
+          <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
+            <Info className="mx-auto h-10 w-10 text-slate-400" />
+            <h3 className="mt-3 text-base font-bold text-slate-700">
+              Listagem individual e remoção de alunos ainda indisponíveis nesta versão
+            </h3>
+            <p className="mt-1 text-xs text-slate-500 max-w-md mx-auto">
+              O vínculo de novos estudantes funciona normalmente pelo código{' '}
+              <strong>{turma.codigo}</strong>. A gestão individual de discentes e exclusão de turmas
+              será habilitada quando os respectivos endpoints estiverem disponíveis no servidor.
+            </p>
+          </div>
         </div>
       </main>
-
-      {/* Modal: Confirmar Exclusão da Turma */}
-      {modalExcluirTurma && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in"
-        >
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-7 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-red-100 text-red-600">
-              <Trash2 className="h-7 w-7" />
-            </div>
-
-            <h3 className="mt-4 text-xl font-extrabold text-slate-900">Excluir Turma?</h3>
-            <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-              Tem certeza de que deseja excluir a turma <strong>{turma.nome}</strong> (Código:{' '}
-              {turma.codigo})? Os alunos vinculados perderão o acesso aos canteiros desta turma.
-            </p>
-
-            <div className="mt-6 flex flex-col sm:flex-row gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                fullWidth
-                onClick={() => setModalExcluirTurma(false)}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                size="md"
-                fullWidth
-                onClick={handleExcluirTurma}
-              >
-                Sim, Excluir Turma
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
-      {/* Modal: Confirmar Desvinculação do Aluno */}
-      {alunoParaDesvincular && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in"
-        >
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-7 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
-              <UserX className="h-7 w-7" />
-            </div>
-
-            <h3 className="mt-4 text-xl font-extrabold text-slate-900">Remover Aluno da Turma?</h3>
-            <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-              Deseja remover o vínculo de <strong>{alunoParaDesvincular.nome}</strong> ({alunoParaDesvincular.email}) desta turma? O aluno precisará digitar o código novamente para reingressar.
-            </p>
-
-            <div className="mt-6 flex flex-col sm:flex-row gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                fullWidth
-                onClick={() => setAlunoParaDesvincular(null)}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                variant="danger"
-                size="md"
-                fullWidth
-                onClick={handleDesvincularAluno}
-              >
-                Confirmar Remoção
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
     </div>
   );
 };
-

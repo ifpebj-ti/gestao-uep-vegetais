@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useContext } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   LogOut,
@@ -9,21 +9,21 @@ import {
   ArrowRight,
   ListTodo,
   UserCheck,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { TerrariumMap } from '../../components/TerrariumMap';
 import { EntrarTurmaModal } from '../../components/EntrarTurmaModal';
 import { Button } from '../../../../components/Button';
 import { APP_CONFIG } from '../../../../config/constants';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { UepContext } from '../../../../contexts/UepContext';
 import { CANTEIROS_DATA, CanteiroData } from '../../data/horticulturaData';
 import { Turma, turmaService, TarefaAluno } from '../../../../services/turmaService';
+import { canteiroService, CanteiroResumoApi } from '../../../../services/canteiroService';
 
 export const AlunoMapaPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
-  const uepContext = useContext(UepContext);
-  const setSelectedUep = uepContext?.setSelectedUep || (() => {});
+  const { user, logout, refreshSession } = useAuth();
 
   const [modalEntrarTurmaAberto, setModalEntrarTurmaAberto] = useState(false);
   const [modoVisualizacao, setModoVisualizacao] = useState<'meus_canteiros' | 'mapa_geral'>('meus_canteiros');
@@ -31,26 +31,86 @@ export const AlunoMapaPage: React.FC = () => {
   const alunoEmail = user?.email || '';
   const alunoNome = user?.nome || 'Aluno';
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
-  // Carrega ou busca a turma em que o aluno está vinculado
-  const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(() =>
-    turmaService.obterTurmaDoAluno(alunoEmail)
-  );
+  // Carrega a turma vinculada ao aluno a partir do backend (/api/turmas)
+  const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(null);
+  const [carregandoDados, setCarregandoDados] = useState(true);
+  const [turmasConsultadasComSucesso, setTurmasConsultadasComSucesso] = useState(false);
+  const [erroTurmas, setErroTurmas] = useState<string | null>(null);
+  const [erroCanteiros, setErroCanteiros] = useState<string | null>(null);
+  const [canteirosApi, setCanteirosApi] = useState<CanteiroResumoApi[]>([]);
 
-  // Lista de tarefas do estudante
+  // Lista de tarefas do estudante (vazia por padrão, sem seeds)
   const [tarefas, setTarefas] = useState<TarefaAluno[]>(() =>
     turmaService.listarTarefas(undefined, alunoEmail)
   );
 
-  // Canteiros sob responsabilidade do aluno (derivados da sua turma)
+  const carregarDadosServidor = useCallback(async () => {
+    setCarregandoDados(true);
+    setErroTurmas(null);
+    setErroCanteiros(null);
+    try {
+      const [turmasResult, canteirosResult] = await Promise.allSettled([
+        turmaService.listarTurmas(),
+        canteiroService.getCanteiros(),
+      ]);
+
+      if (turmasResult.status === 'fulfilled') {
+        setTurmaAtiva(turmasResult.value[0] ?? null);
+        setTurmasConsultadasComSucesso(true);
+      } else {
+        setTurmaAtiva(null);
+        setTurmasConsultadasComSucesso(false);
+        const motivo = turmasResult.reason;
+        setErroTurmas(
+          motivo instanceof Error && motivo.message
+            ? motivo.message
+            : 'Não foi possível verificar sua turma no servidor.'
+        );
+      }
+
+      if (canteirosResult.status === 'fulfilled') {
+        setCanteirosApi(canteirosResult.value);
+      } else {
+        setCanteirosApi([]);
+        const motivo = canteirosResult.reason;
+        setErroCanteiros(
+          motivo instanceof Error && motivo.message
+            ? motivo.message
+            : 'Não foi possível carregar os canteiros vinculados no servidor.'
+        );
+      }
+    } finally {
+      setCarregandoDados(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    void carregarDadosServidor();
+  }, [carregarDadosServidor]);
+
+  // Canteiros sob responsabilidade do aluno (derivados exclusivamente da API /api/canteiros)
   const meusCanteiros = useMemo(() => {
-    if (!turmaAtiva) return [];
-    return CANTEIROS_DATA.filter((c) => turmaAtiva.canteirosIds.includes(c.id));
-  }, [turmaAtiva]);
+    if (canteirosApi.length === 0) return [];
+    const idsPermitidos = new Set(canteirosApi.map((c) => c.id));
+    return CANTEIROS_DATA.filter((c) => idsPermitidos.has(c.id)).map((base) => {
+      const api = canteirosApi.find((item) => item.id === base.id);
+      if (!api) return base;
+      return {
+        ...base,
+        codigo: api.codigo || base.codigo,
+        nome: api.nome || base.nome,
+        cultura: api.cultura || base.cultura,
+        statusLabel: api.statusCiclo || base.statusLabel,
+        diasPlantio: api.diasPlantio ?? base.diasPlantio,
+        diasPrevistosColheita: api.cicloDias ?? base.diasPrevistosColheita,
+      };
+    });
+  }, [canteirosApi]);
 
   const tarefasPendentes = useMemo(
     () => tarefas.filter((t) => !t.concluida),
@@ -62,11 +122,18 @@ export const AlunoMapaPage: React.FC = () => {
     [tarefas]
   );
 
-  const handleTurmaVinculadaComSucesso = (turma: Turma) => {
+  const handleTurmaVinculadaComSucesso = async (turma: Turma) => {
     setTurmaAtiva(turma);
-    setSelectedUep(turma.uep);
-    setTarefas(turmaService.listarTarefas(undefined, alunoEmail));
+    setErroTurmas(null);
+    setTurmasConsultadasComSucesso(true);
     setModalEntrarTurmaAberto(false);
+    const atualizada = await refreshSession?.();
+    if (atualizada?.uep === 'fruticultura') {
+      navigate('/fruticultura/aluno/pomar', { replace: true });
+      return;
+    }
+    await carregarDadosServidor();
+    setTarefas(turmaService.listarTarefas(undefined, alunoEmail));
   };
 
   const handleAlternarTarefa = (tarefaId: string, statusAtual: boolean) => {
@@ -74,12 +141,16 @@ export const AlunoMapaPage: React.FC = () => {
     setTarefas((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
   };
 
+  const erroServidorGeral = erroTurmas || erroCanteiros;
+
   return (
     <div className="flex h-screen flex-col bg-[#f4f1e7] text-slate-800 overflow-hidden font-sans">
-      {/* Modal de Primeiro Acesso: Digite o Código da Turma */}
+      {/* Modal de Vínculo com Turma: abre manualmente ou somente após resposta válida sem turmas */}
       <EntrarTurmaModal
-        alunoEmail={alunoEmail}
-        isOpen={modalEntrarTurmaAberto || !turmaAtiva}
+        isOpen={
+          modalEntrarTurmaAberto ||
+          (!carregandoDados && turmasConsultadasComSucesso && !erroTurmas && !turmaAtiva)
+        }
         onSuccess={handleTurmaVinculadaComSucesso}
         onClose={turmaAtiva ? () => setModalEntrarTurmaAberto(false) : undefined}
       />
@@ -170,6 +241,23 @@ export const AlunoMapaPage: React.FC = () => {
       {modoVisualizacao === 'mapa_geral' ? (
         /* Modo Consulta Geral: Mapa Interativo 3D */
         <div className="relative flex-1">
+          {erroServidorGeral && (
+            <div
+              role="alert"
+              className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-2xl border border-red-200 bg-white/95 px-4 py-2.5 text-xs font-semibold text-red-900 shadow-lg"
+            >
+              <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+              <span>{erroServidorGeral}</span>
+              <button
+                type="button"
+                onClick={() => void carregarDadosServidor()}
+                className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100 cursor-pointer"
+              >
+                <RefreshCw className="h-3 w-3" />
+                <span>Tentar novamente</span>
+              </button>
+            </div>
+          )}
           <TerrariumMap
             selectedCanteiroId={null}
             onSelectCanteiro={(canteiro: CanteiroData | null) => {
@@ -183,6 +271,27 @@ export const AlunoMapaPage: React.FC = () => {
         /* Modo Painel de Acompanhamento do Aluno */
         <main className="flex-1 overflow-y-auto p-4 sm:p-6 lg:p-8">
           <div className="mx-auto max-w-6xl space-y-6">
+            {erroTurmas && (
+              <div
+                role="alert"
+                className="flex flex-wrap items-center justify-between gap-3 rounded-2xl border border-red-200 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900"
+              >
+                <div className="flex items-center gap-2">
+                  <AlertCircle className="h-4 w-4 shrink-0 text-red-600" />
+                  <span>{erroTurmas}</span>
+                </div>
+                <Button
+                  type="button"
+                  variant="outline"
+                  size="sm"
+                  onClick={() => void carregarDadosServidor()}
+                  leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                >
+                  Tentar novamente
+                </Button>
+              </div>
+            )}
+
             {/* Boas-vindas ao Aluno */}
             <div className="rounded-3xl border border-stone-200/80 bg-white p-6 shadow-sm">
               <div className="flex flex-col gap-4 sm:flex-row sm:items-center sm:justify-between">
@@ -237,7 +346,31 @@ export const AlunoMapaPage: React.FC = () => {
                   </span>
                 </div>
 
-                {meusCanteiros.length === 0 ? (
+                {carregandoDados ? (
+                  <div
+                    role="status"
+                    className="rounded-3xl border border-stone-200 bg-white p-10 text-center text-xs font-semibold text-slate-500"
+                  >
+                    Carregando canteiros ativos da UEP...
+                  </div>
+                ) : erroCanteiros ? (
+                  <div
+                    role="alert"
+                    className="rounded-3xl border border-red-200 bg-white p-8 text-center space-y-3"
+                  >
+                    <AlertCircle className="mx-auto h-7 w-7 text-red-500" />
+                    <p className="text-xs font-bold text-red-900">{erroCanteiros}</p>
+                    <Button
+                      type="button"
+                      variant="secondary"
+                      size="sm"
+                      onClick={() => void carregarDadosServidor()}
+                      leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+                    >
+                      Tentar novamente
+                    </Button>
+                  </div>
+                ) : meusCanteiros.length === 0 ? (
                   <div className="rounded-3xl border border-dashed border-stone-300 bg-white p-10 text-center">
                     <Sprout className="mx-auto h-10 w-10 text-slate-300" />
                     <p className="mt-3 text-sm font-bold text-slate-700">

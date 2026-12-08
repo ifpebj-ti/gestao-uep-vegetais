@@ -330,7 +330,7 @@ describe('AppSec Hardening — Testes de Auditoria Independente', () => {
     expect(sessionRaw.uep).toBeUndefined();
   });
 
-  it('10. Logout seguido de novo acesso deve retornar nulo', () => {
+  it('10. Logout seguido de novo acesso deve retornar nulo', async () => {
     authService.saveSession({
       token: buildJwt({ sub: 'aluno@discente.ifpe.edu.br', role: 'ALUNO', exp: Math.floor(Date.now() / 1000) + 3600 }),
       nome: 'Aluno',
@@ -338,15 +338,29 @@ describe('AppSec Hardening — Testes de Auditoria Independente', () => {
       role: 'ALUNO',
     });
 
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/auth/csrf')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-token' }),
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({ message: 'ok' }) });
+      })
+    );
+
     expect(authService.isAuthenticated()).toBe(true);
 
-    authService.logout();
+    await authService.logout();
 
     expect(authService.isAuthenticated()).toBe(false);
     expect(authService.getSession()).toBeNull();
   });
 
-  it('11. Verificação de limpeza dos dados cadastrais e temporários no logout com preservação de layouts 3D', () => {
+  it('11. Verificação de limpeza dos dados cadastrais e temporários no logout com preservação de layouts 3D', async () => {
     localStorage.setItem(STORAGE_KEY, '{"token":"123"}');
     sessionStorage.setItem('temp_data', '123');
     localStorage.setItem('terrarium_admin_professores', '[{"id":"1"}]');
@@ -366,7 +380,9 @@ describe('AppSec Hardening — Testes de Auditoria Independente', () => {
     localStorage.setItem('terrarium_canteiro_terreno', '{"largura":50}');
     localStorage.setItem('terrarium_pomar_layout', '{"quadras":[]}');
 
-    authService.logout();
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new Error('offline')));
+
+    await authService.logout();
 
     // Verificações de limpeza completa de dados sensíveis e cadastrais
     expect(localStorage.getItem(STORAGE_KEY)).toBeNull();
@@ -424,6 +440,20 @@ describe('AppSec Hardening — Testes de Auditoria Independente', () => {
       'local-aluno-',
       'VITE_ENABLE_LOCAL_AUTH',
       'mockAuthDev',
+      'ACADEMIC_DOMAINS',
+      'identifyRoleByEmail',
+      'SEED_VINCULOS',
+      'SEED_TURMAS',
+      'SEED_TAREFAS',
+      'AGRO-459',
+      'FRUT-102',
+      'turma-agro-2026-1',
+      'turma-frut-2026-1',
+      'hist-seed-1',
+      'george@belojardim.ifpe.edu.br',
+      'carla.mendes@belojardim.ifpe.edu.br',
+      'daniela.gusmao@discente.ifpe.edu.br',
+      'aluno@discente.ifpe.edu.br',
     ];
 
     for (const file of jsFiles) {

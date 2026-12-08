@@ -1429,7 +1429,26 @@ describe('AuthContext - Suíte de Testes Reais do AuthProvider', () => {
       resolveAuthMe = resolve;
     });
 
-    vi.stubGlobal('fetch', vi.fn().mockReturnValue(authMePromise));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/auth/csrf')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-logout-token' }),
+          });
+        }
+        if (url.includes('/auth/logout')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ message: 'Sessao encerrada com sucesso' }),
+          });
+        }
+        return authMePromise;
+      })
+    );
 
     render(
       <AuthProvider>

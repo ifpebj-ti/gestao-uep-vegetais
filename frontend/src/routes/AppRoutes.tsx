@@ -4,13 +4,9 @@ import { AuthProvider } from '../contexts/AuthContext';
 import { UepProvider } from '../contexts/UepContext';
 import { ProtectedRoute } from './ProtectedRoute';
 import { LoginPage } from '../modules/auth/pages/LoginPage';
-import { AdminDashboardPage } from '../modules/admin/pages/AdminDashboardPage';
-import { AlunoMapaPage } from '../modules/olericultura/pages/aluno/AlunoMapaPage';
-import { AlunoCanteiroDetailPage } from '../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage';
-import { TurmasProfessorPage } from '../modules/olericultura/pages/professor/TurmasProfessorPage';
-import { TurmaDetalheProfessorPage } from '../modules/olericultura/pages/professor/TurmaDetalheProfessorPage';
 
-// Code-splitting via React.lazy para reduzir o bundle inicial
+// Code-splitting via React.lazy para manter o bundle público inicial mínimo
+// e isolar módulos administrativos e operacionais em chunks sob demanda.
 const ForgotPasswordPage = React.lazy(() =>
   import('../modules/auth/pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
 );
@@ -19,6 +15,30 @@ const ConfirmEmailPage = React.lazy(() =>
 );
 const AcceptInvitationPage = React.lazy(() =>
   import('../modules/auth/pages/AcceptInvitationPage').then((m) => ({ default: m.AcceptInvitationPage }))
+);
+const AlunoOnboardingPage = React.lazy(() =>
+  import('../modules/auth/pages/AlunoOnboardingPage').then((m) => ({ default: m.AlunoOnboardingPage }))
+);
+const AdminDashboardPage = React.lazy(() =>
+  import('../modules/admin/pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+);
+const AlunoMapaPage = React.lazy(() =>
+  import('../modules/olericultura/pages/aluno/AlunoMapaPage').then((m) => ({ default: m.AlunoMapaPage }))
+);
+const AlunoCanteiroDetailPage = React.lazy(() =>
+  import('../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage').then((m) => ({
+    default: m.AlunoCanteiroDetailPage,
+  }))
+);
+const TurmasProfessorPage = React.lazy(() =>
+  import('../modules/olericultura/pages/professor/TurmasProfessorPage').then((m) => ({
+    default: m.TurmasProfessorPage,
+  }))
+);
+const TurmaDetalheProfessorPage = React.lazy(() =>
+  import('../modules/olericultura/pages/professor/TurmaDetalheProfessorPage').then((m) => ({
+    default: m.TurmaDetalheProfessorPage,
+  }))
 );
 const MapaPage = React.lazy(() =>
   import('../modules/olericultura/pages/professor/MapaPage').then((m) => ({ default: m.MapaPage }))
@@ -71,6 +91,11 @@ export default function AppRoutes() {
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage />} />
               <Route path="/aceitar-convite" element={<AcceptInvitationPage />} />
+
+              {/* Onboarding — Aluno autenticado sem UEP confirmada */}
+              <Route element={<ProtectedRoute allowedRoles={['ALUNO']} />}>
+                <Route path="/aluno/entrar-turma" element={<AlunoOnboardingPage />} />
+              </Route>
 
               {/* Rotas Protegidas - Perfil Administrador */}
               <Route element={<ProtectedRoute allowedRoles={['ADMIN']} />}>

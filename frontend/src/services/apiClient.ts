@@ -82,9 +82,9 @@ export const apiClient = {
         signal: controller.signal,
       });
 
-      // 401 Unauthorized: token expirado, ausente ou inválido -> encerra sessão
+      // 401 Unauthorized: token expirado, ausente ou inválido -> encerra sessão local
       if (response.status === 401 && !skipAuth) {
-        authService.logout();
+        authService.clearLocalSession();
         if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
           window.location.href = '/login?expired=true';
         }
@@ -95,7 +95,7 @@ export const apiClient = {
       // Exceção: no endpoint /auth/me, 403 significa rejeição da autenticação/assinatura pelo Spring Security
       if (response.status === 403 && !skipAuth) {
         if (isAuthMeEndpoint(fullUrl)) {
-          authService.logout();
+          authService.clearLocalSession();
           if (typeof window !== 'undefined' && !window.location.pathname.includes('/login')) {
             window.location.href = '/login?expired=true';
           }

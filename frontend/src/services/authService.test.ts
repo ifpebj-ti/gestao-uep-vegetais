@@ -61,11 +61,55 @@ describe('authService', () => {
     expect(authService.isAuthenticated()).toBe(false);
   });
 
-  it('deve limpar o storage ao executar logout', () => {
+  it('deve revogar a sessão no servidor via POST /api/auth/logout com CSRF e limpar o storage em finally', async () => {
     authService.saveSession(mockSession);
     expect(authService.isAuthenticated()).toBe(true);
 
-    authService.logout();
+    let tokenPresenteDuranteLogout = false;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/auth/csrf')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-logout-token' }),
+        });
+      }
+      if (url.includes('/auth/logout')) {
+        tokenPresenteDuranteLogout = Boolean(sessionStorage.getItem(APP_CONFIG.storageKeys.session));
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ message: 'Sessao encerrada com sucesso' }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await authService.logout();
+
+    expect(tokenPresenteDuranteLogout).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/auth/logout'),
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+      })
+    );
+    const logoutCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/auth/logout'));
+    const logoutHeaders = new Headers(logoutCall?.[1]?.headers);
+    expect(logoutHeaders.get('Authorization')).toBe(`Bearer ${mockSession.token}`);
+    expect(logoutHeaders.get('X-XSRF-TOKEN')).toBe('csrf-logout-token');
+    expect(authService.getSession()).toBeNull();
+    expect(authService.isAuthenticated()).toBe(false);
+  });
+
+  it('deve concluir o logout local em finally mesmo quando POST /api/auth/logout falhar por rede', async () => {
+    authService.saveSession(mockSession);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    await authService.logout();
+
     expect(authService.getSession()).toBeNull();
     expect(authService.isAuthenticated()).toBe(false);
   });

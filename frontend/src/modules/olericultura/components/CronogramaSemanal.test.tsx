@@ -56,13 +56,13 @@ describe('CronogramaSemanal', () => {
     expect(screen.getByText(/Setor & Dimensão/i)).toBeInTheDocument();
     expect(screen.getByText(/SEM 42 \(ATUAL\)/i)).toBeInTheDocument();
 
-    // Deve listar múltiplos canteiros de diferentes alunos
+    // Deve listar múltiplos canteiros sem nomes pessoais hardcoded
     expect(screen.getAllByText('Alface Crespa').length).toBeGreaterThan(0);
-    expect(screen.getByText('Ana Beatriz Souza')).toBeInTheDocument();
     expect(screen.getAllByText('Alface Roxa').length).toBeGreaterThan(0);
-    expect(screen.getByText('Daniela Gusmão')).toBeInTheDocument();
     expect(screen.getAllByText('Rabanete Redondo').length).toBeGreaterThan(0);
-    expect(screen.getByText('Mariana Duarte')).toBeInTheDocument();
+    expect(screen.queryByText('Ana Beatriz Souza')).not.toBeInTheDocument();
+    expect(screen.queryByText('Daniela Gusmão')).not.toBeInTheDocument();
+    expect(screen.queryByText('Mariana Duarte')).not.toBeInTheDocument();
   });
 
   it('deve filtrar canteiros por termo de busca no modo panorâmico', () => {
@@ -73,11 +73,10 @@ describe('CronogramaSemanal', () => {
     );
 
     const searchInput = screen.getByPlaceholderText(/buscar por cultura, aluno ou código.../i);
-    fireEvent.change(searchInput, { target: { value: 'Daniela' } });
+    fireEvent.change(searchInput, { target: { value: 'C18' } });
 
-    expect(screen.getByText('Daniela Gusmão')).toBeInTheDocument();
     expect(screen.getByText('Alface Roxa')).toBeInTheDocument();
-    expect(screen.queryByText('Ana Beatriz Souza')).not.toBeInTheDocument();
+    expect(screen.queryByText('Alface Crespa')).not.toBeInTheDocument();
   });
 
   it('deve abrir modal detalhado com protocolo de Manejo & Irrigação e visto docente ao clicar na fase', () => {

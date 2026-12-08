@@ -11,7 +11,7 @@ import {
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
-import { identifyRoleByEmail } from '../../auth/utils/roleIdentifier';
+import { resolveAuthoritativeRole } from '../../auth/utils/roleIdentifier';
 import { QuadraPomar } from '../data/pomarData';
 
 export interface PomarMenuProps {
@@ -27,10 +27,10 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
 
   if (!isOpen) return null;
 
-  const role = user ? identifyRoleByEmail(user.email, user.role) : 'ALUNO';
+  const role = resolveAuthoritativeRole(user?.role);
   const isProfessor = role === 'PROFESSOR';
   const isAluno = role === 'ALUNO';
-  const perfilLabel = isProfessor ? 'Professor' : 'Aluno';
+  const perfilLabel = isProfessor ? 'Professor' : isAluno ? 'Aluno' : role === 'ADMIN' ? 'Administrador' : 'Usuário';
   const nomeUsuario = user?.nome || 'Usuário';
 
   const handleNavigate = (path: string) => {
@@ -125,8 +125,8 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
           )}
 
           <button
-            onClick={() => {
-              logout();
+            onClick={async () => {
+              await logout();
               navigate('/login');
             }}
             className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"

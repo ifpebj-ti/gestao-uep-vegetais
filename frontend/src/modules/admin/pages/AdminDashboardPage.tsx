@@ -177,7 +177,7 @@ export const AdminDashboardPage: React.FC = () => {
 
     if (!isEmailInstitucionalDocente(emailLimpo)) {
       setErroModal(
-        'O professor deve ser cadastrado exclusivamente com e-mail institucional (@belojardim.ifpe.edu.br ou @ifpe.edu.br).'
+        'O professor deve ser cadastrado exclusivamente com e-mail institucional docente.'
       );
       return;
     }
@@ -279,8 +279,8 @@ export const AdminDashboardPage: React.FC = () => {
     }
   };
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
@@ -697,7 +697,7 @@ export const AdminDashboardPage: React.FC = () => {
                   value={nomeInput}
                   disabled={salvando}
                   onChange={(e) => setNomeInput(e.target.value)}
-                  placeholder="Ex: Prof. Roberto Almeida"
+                  placeholder="Ex: Nome completo do docente"
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-[#27633b] focus:bg-white focus:outline-hidden"
                 />
               </div>
@@ -715,7 +715,7 @@ export const AdminDashboardPage: React.FC = () => {
                   value={emailInput}
                   disabled={salvando}
                   onChange={(e) => setEmailInput(e.target.value)}
-                  placeholder="professor@belojardim.ifpe.edu.br"
+                  placeholder="docente@instituicao.edu.br"
                   className="mt-1.5 w-full rounded-xl border border-slate-200 bg-slate-50/70 px-4 py-2.5 text-sm text-slate-900 focus:border-[#27633b] focus:bg-white focus:outline-hidden"
                 />
               </div>

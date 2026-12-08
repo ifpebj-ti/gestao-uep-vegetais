@@ -1,5 +1,5 @@
 import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import AppRoutes from './AppRoutes';
 import * as AuthContextModule from '../contexts/AuthContext';
 import { fruticulturaService } from '../services/fruticulturaService';
@@ -14,6 +14,19 @@ vi.mock('../modules/fruticultura/components/PomarMap', () => ({
 }));
 
 describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () => {
+  beforeAll(async () => {
+    // Pré-aquece os módulos lazy no ambiente Vitest para evitar timeouts por contenção de I/O
+    await Promise.all([
+      import('../modules/admin/pages/AdminDashboardPage'),
+      import('../modules/auth/pages/AlunoOnboardingPage'),
+      import('../modules/olericultura/pages/aluno/AlunoMapaPage'),
+      import('../modules/olericultura/pages/professor/MapaPage'),
+      import('../modules/fruticultura/pages/PomarPage'),
+      import('../modules/fruticultura/pages/professor/SalaEquipamentosPage'),
+      import('../modules/fruticultura/pages/professor/ConfiguracoesPomarLayoutPage'),
+    ]);
+  }, 30000);
+
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
@@ -124,7 +137,34 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Área do Aluno')).toBeInTheDocument();
+    expect(await screen.findByText('Área do Aluno', {}, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+  });
+
+  it('deve permitir acesso de ALUNO sem UEP à rota de onboarding /aluno/entrar-turma', async () => {
+    window.history.pushState({}, '', '/aluno/entrar-turma');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-sem-uep',
+        nome: 'Estudante Novo',
+        email: 'estudante@example.test',
+        role: 'ALUNO',
+        uep: undefined,
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+      refreshSession: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(
+      await screen.findByRole('heading', { name: /ingresse na sua turma/i }, { timeout: 10000 })
+    ).toBeInTheDocument();
     expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
   });
 
@@ -148,7 +188,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByTestId('terrarium-map-mock', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('terrarium-map-mock', {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
   });
 
@@ -172,7 +212,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     renderAppRoutes();
 
     expect(
-      await screen.findByRole('heading', { name: /gestão de professores e ueps/i })
+      await screen.findByRole('heading', { name: /gestão de professores e ueps/i }, { timeout: 10000 })
     ).toBeInTheDocument();
   });
 

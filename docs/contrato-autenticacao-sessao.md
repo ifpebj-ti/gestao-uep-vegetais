@@ -115,3 +115,29 @@ Após a adoção do login institucional com Google, a jornada de autenticação 
 - **Login institucional com Google (`POST /api/auth/login/google`):** apresentado como opção principal (**Continuar com Google**). O backend valida a assinatura do token Google e exige correspondência entre o domínio hospedado (`hd`) e os domínios autorizados (`@discente.ifpe.edu.br` para discentes e `@belojardim.ifpe.edu.br` para docentes); contas fora dos domínios institucionais são rejeitadas com HTTP `422`. Quando `VITE_GOOGLE_CLIENT_ID` está ausente, a interface informa indisponibilidade e mantém o botão desabilitado, sem simulação ou bypass.
 - **Remoção do cadastro manual no frontend:** a página `RegisterPage`, a rota `/register` e o link *"Ainda não tem uma conta? Crie aqui"* foram removidos. Qualquer acesso direto a `/register` é redirecionado para `/login`.
 - **Fluxos preservados:** o acesso por **e-mail e senha** (`POST /api/auth/login`, exibido sob demanda via *Entrar com e-mail e senha*) permanece ativo para compatibilidade com contas já cadastradas, administradores (`ADMIN`) e professores convidados, junto com aceite de convite (`/aceitar-convite`), confirmação de e-mail (`/confirm-email`) e recuperação de senha (`/forgot-password`). Nenhum usuário ou registro persistido é removido.
+
+---
+
+## 5. Autoridade do Backend, Onboarding Discente e Política do Bundle Público (Issue #247)
+
+### 5.1 Fonte autoritativa de identidade, papel e UEP
+- **Backend como única autoridade:** identidade (`id`, `nome`, `email`), papel (`role`) e unidade (`uep`) são sempre resolvidos pelo servidor em `GET /api/auth/me` a partir do registro persistido no PostgreSQL.
+- **Ausência de derivação no frontend:** o frontend não mantém regras de promoção ou derivação de papel por domínio de e-mail (`identifyRoleByEmail` / `ACADEMIC_DOMAINS` removidos) nem utiliza `sessionStorage`/`localStorage` (`UepContext`) como fonte de autorização.
+- **Revogação ativa no logout:** ao encerrar a sessão, `authService.logout()` preserva o Bearer token durante a chamada `POST /api/auth/logout` (protegida por CSRF via `fetchApi`) para incrementar `versao_sessao` no servidor e limpa integralmente o armazenamento local no bloco `finally`, garantindo o encerramento local mesmo em falha de rede.
+- **Onboarding de alunos sem UEP inicial:** estudantes autenticados cujo `user.uep` ainda seja `null` são direcionados para `/aluno/entrar-turma` (protegida apenas por `allowedRoles={['ALUNO']}`), onde informam o código oficial de 8 caracteres fornecido pelo docente (`POST /api/turmas/entrar`). A tela não permite escolha manual de UEP; após o vínculo, o cliente reconsulta `GET /api/auth/me`, atualiza o `AuthContext` e redireciona conforme a UEP confirmada pelo servidor.
+
+### 5.2 O que pode e o que NÃO pode estar no bundle público
+- **Permitido no bundle público:**
+  - `VITE_GOOGLE_CLIENT_ID`: identificador público OAuth 2.0 Web exigido pelo Google Identity Services (`@react-oauth/google`). **Não é um segredo** — sua segurança decorre da restrição de origens JavaScript autorizadas no Google Cloud Console combinada à validação criptográfica de assinatura, `aud` (`GOOGLE_CLIENT_ID`) e `hd` (domínio hospedado) executada pelo backend (`GoogleIdentityService`). Nenhum `client_secret` é utilizado no frontend.
+  - `VITE_API_URL`: caminho ou URL base pública da API (padrão `/api`).
+  - Rótulos institucionais genéricos e não pessoais (ex.: `Terrarium`, `IFPE Campus Belo Jardim`) e geometria espacial neutra necessária à renderização 3D.
+- **Estritamente proibido no bundle público (bloqueado pelo gate de CI `.github/scripts/check-frontend-bundle-security.mjs`):**
+  - E-mails institucionais reais ou contas de demonstração (`*@*ifpe.edu.br`).
+  - Credenciais, senhas, hashes BCrypt, chaves privadas, segredos de API ou `client_secret`.
+  - Seeds operacionais, códigos de turma de demonstração e identificadores previsíveis de seed.
+  - Nomes pessoais operacionais de docentes ou discentes hardcoded.
+  - Regras de derivação ou promoção de papel no navegador.
+
+### 5.3 Limites e fronteira com a Issue #218
+- A Issue #247 mantém o transporte atual de sessão por `Authorization: Bearer <jwt>` (com armazenamento em `sessionStorage`/`localStorage`).
+- A avaliação e eventual migração do JWT para cookies `HttpOnly`, `Secure` e `SameSite`, bem como o threat model completo de armazenamento no navegador, permanecem sob responsabilidade da **Issue #218**.

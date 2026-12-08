@@ -8,6 +8,7 @@ import {
 } from './FichaCampoOlericultura';
 import { ModeloCultivoApi } from '../../../services/canteiroService';
 import { CANTEIROS_DATA } from '../data/horticulturaData';
+import { adicionarRegistroColheita } from '../data/colheitaStore';
 
 const modeloBase: ModeloCultivoApi = {
   id: 'modelo-1',
@@ -108,6 +109,20 @@ describe('calcularPlantasDoCanteiro', () => {
   });
 
   it('exibe a colheita única do canteiro e permite editar o peso colhido', () => {
+    adicionarRegistroColheita({
+      canteiroId: CANTEIROS_DATA[0].id,
+      canteiroCodigo: CANTEIROS_DATA[0].codigo,
+      cultura: CANTEIROS_DATA[0].cultura,
+      variedade: CANTEIROS_DATA[0].variedade || '',
+      turma: 'Turma Teste',
+      responsavel: 'Equipe Teste',
+      dataColheita: '28/10/2026',
+      kgProduzidos: 24.5,
+      kgPrevistos: 23.0,
+      destino: 'Refeitório',
+      status: 'colhido',
+    });
+
     render(
       <FichaCampoOlericultura
         canteiro={CANTEIROS_DATA[0]}

@@ -153,7 +153,7 @@ export function getValoresPadrao(canteiro: CanteiroData): FichaCampoData {
     * Math.floor(area / espacamentoPadraoM);
 
   return {
-    grupo: `${canteiro.turmaResponsavel} — Equipe Líder: ${canteiro.estudanteLider}`,
+    grupo: canteiro.turmaResponsavel || '',
     turma: canteiro.turmaResponsavel,
     canteiroCodigo: canteiro.codigo,
     variedade: canteiro.variedade || '',
@@ -280,7 +280,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
       cultura: ficha.cultura || canteiro.cultura,
       variedade: ficha.variedade || canteiro.variedade || 'Hortaliça UEP',
       turma: canteiro.turmaResponsavel || 'Turma Olericultura',
-      responsavel: ficha.grupo || canteiro.estudanteLider || 'Grupo Responsável',
+      responsavel: ficha.grupo || 'Grupo Responsável',
       dataColheita: dataNovaColheita.trim() || new Date().toLocaleDateString('pt-BR'),
       kgProduzidos: kgNum,
       kgPrevistos: previsaoEstimada,
@@ -359,7 +359,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
     };
     setFicha(atualizado);
     await persistir(atualizado, 'Visto e avaliação registrados com sucesso.');
-    setMensagemSucesso('Visto e avaliação registrados com sucesso pelo Prof. George Guimarães!');
+    setMensagemSucesso('Visto e avaliação docente registrados com sucesso!');
     setTimeout(() => setMensagemSucesso(''), 4000);
   };
 
@@ -648,7 +648,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
         {/* CABEÇALHO  */}
         <div className="border-b-2 border-slate-800 pb-3 text-center">
           <h1 className="text-xl sm:text-2xl font-black uppercase tracking-wider text-slate-900 font-serif">
-            OLERICULTURA – George Guimarães
+            OLERICULTURA — Ficha de Campo
           </h1>
           <p className="text-[11px] font-semibold tracking-widest text-slate-500 uppercase mt-0.5">
             IFPE Campus Belo Jardim
@@ -951,7 +951,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
         </div>
 
         {/* ============================================================ */}
-        {/* SEÇÃO DE AVALIAÇÃO / VISTO DO PROFESSOR GEORGE GUIMARÃES     */}
+        {/* SEÇÃO DE AVALIAÇÃO / VISTO DOCENTE                           */}
         {/* ============================================================ */}
         <div className="mt-6 rounded-2xl border border-emerald-900/15 bg-gradient-to-br from-emerald-50/50 to-white p-5 print:mt-4 print:border-slate-800 print:bg-white print:rounded-lg print:p-3.5">
           <div className="flex flex-col sm:flex-row sm:items-center sm:justify-between gap-3 border-b border-emerald-900/10 pb-3 print:border-slate-300">
@@ -1012,7 +1012,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
               <div>
                 <span className="font-semibold text-slate-600">Parecer do Docente:</span>
                 <p className="mt-1 italic text-slate-700 bg-white/70 p-2.5 rounded-xl border border-emerald-100 print:bg-white print:border-none print:p-0">
-                  {ficha.vistoProfessor?.parecer || 'Aguardando avaliação presencial do Prof. George Guimarães.'}
+                  {ficha.vistoProfessor?.parecer || 'Aguardando avaliação presencial do docente.'}
                 </p>
               </div>
             )}
