@@ -394,7 +394,7 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/responsaveis", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new ResponsaveisDTO(List.of(alunoFruticultura.getId())))))
+                        .content(objectMapper.writeValueAsString(new ResponsaveisDTO(List.of(alunoFruticultura.getId()), 0L, false))))
                 .andExpect(status().isForbidden());
         assertThat(canteiroResponsavelRepository.existsByCanteiroIdAndUsuarioId(
                 canteiroOlericultura.getId(), alunoFruticultura.getId())).isFalse();

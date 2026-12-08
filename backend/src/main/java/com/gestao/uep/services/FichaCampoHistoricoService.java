@@ -91,6 +91,26 @@ public class FichaCampoHistoricoService {
         alteracaoRepository.saveAll(evento.getAlteracoes());
     }
 
+    @Transactional
+    public void registrarAlteracaoManual(
+            com.gestao.uep.domain.canteiro.Canteiro canteiro,
+            Usuario usuario,
+            String campo,
+            String valorAnterior,
+            String valorNovo
+    ) {
+        HistoricoFichaCampo evento = new HistoricoFichaCampo();
+        evento.setCanteiro(canteiro);
+        evento.setUsuario(usuario);
+        evento.setAutorNome(usuario == null ? null : usuario.getNome());
+        evento.setAutorPapel(usuario == null || usuario.getRole() == null ? null : usuario.getRole().name());
+        evento.setDataHora(Instant.now());
+        historicoRepository.save(evento);
+        AlteracaoFichaCampo alteracao = new AlteracaoFichaCampo(campo, valorAnterior, valorNovo);
+        evento.adicionarAlteracao(alteracao);
+        alteracaoRepository.save(alteracao);
+    }
+
     private String valorComoTexto(Object valor) {
         if (valor instanceof BigDecimal decimal) {
             return decimal.toPlainString();

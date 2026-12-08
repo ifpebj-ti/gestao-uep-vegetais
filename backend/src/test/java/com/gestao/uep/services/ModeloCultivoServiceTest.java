@@ -60,7 +60,7 @@ class ModeloCultivoServiceTest {
         Usuario professor = professor();
         when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        var resultado = service().criar(dados("Alface", "Folhosa", 45), professor);
+        var resultado = service().criar(dadosCriacao("Alface", "Folhosa", 45), professor);
 
         assertThat(resultado.cultura()).isEqualTo("Alface");
         assertThat(resultado.categoria()).isEqualTo("Folhosa");
@@ -75,7 +75,7 @@ class ModeloCultivoServiceTest {
         when(authorizationService.uepParaCriacao(admin, "fruticultura")).thenReturn("fruticultura");
         when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        var resultado = service().criar(dados("Manga", "Fruta", 120, "fruticultura"), admin);
+        var resultado = service().criar(dadosCriacao("Manga", "Fruta", 120, "fruticultura"), admin);
 
         assertThat(resultado.uep()).isEqualTo("fruticultura");
     }
@@ -95,6 +95,38 @@ class ModeloCultivoServiceTest {
         assertThat(modelo.getCicloDias()).isEqualTo(90);
         verify(authorizationService).exigirProfessor(professor);
         verify(authorizationService).exigirModelo(modelo, professor);
+    }
+
+    @Test
+    void repeticaoDeCriacaoComMesmoConteudoRetornaModeloExistente() {
+        Usuario professor = professor();
+        ModeloCultivo existente = modelo();
+        existente.setCicloDias(45);
+        existente.setProdutividadeKgPorPlanta(new BigDecimal("0.20"));
+        when(authorizationService.uepParaCriacao(professor, null)).thenReturn("olericultura");
+        when(repository.findByIdentidade("olericultura", "Alface", "Lisa"))
+                .thenReturn(Optional.of(existente));
+
+        var resultado = service().criar(dadosCriacao("Alface", "Folhosa", 45), professor);
+
+        assertThat(resultado.id()).isEqualTo(existente.getId());
+        verify(repository, never()).save(any(ModeloCultivo.class));
+    }
+
+    @Test
+    void edicaoComVersaoAntigaRetornaConflitoSemSalvar() {
+        UUID id = UUID.randomUUID();
+        ModeloCultivo existente = modelo();
+        when(repository.findById(id)).thenReturn(Optional.of(existente));
+        AtualizarModeloCultivoDTO antiga = new AtualizarModeloCultivoDTO(
+                "Cenoura", "Lisa", "Raiz", 90, new BigDecimal("0.30"), new BigDecimal("0.30"),
+                new BigDecimal("0.20"), null, new BigDecimal("0.20"), UnidadeProducao.KG,
+                BigDecimal.ONE, true, null, 1L);
+
+        assertThatThrownBy(() -> service().atualizar(id, antiga, professor()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("alterado por outra sessão");
+        verify(repository, never()).save(any(ModeloCultivo.class));
     }
 
     @Test
@@ -212,6 +244,7 @@ class ModeloCultivoServiceTest {
         modelo.setFatorAproveitamento(BigDecimal.ONE);
         modelo.setAtivo(true);
         modelo.setUep("olericultura");
+        modelo.setVersao(0L);
         return modelo;
     }
 
@@ -224,7 +257,20 @@ class ModeloCultivoServiceTest {
                 cultura, "Lisa", categoria, ciclo,
                 new BigDecimal("0.30"), new BigDecimal("0.30"),
                 new BigDecimal("0.20"), null, new BigDecimal("0.20"),
-                UnidadeProducao.KG, BigDecimal.ONE, true, uep
+                UnidadeProducao.KG, BigDecimal.ONE, true, uep, 0L
+        );
+    }
+
+    private AtualizarModeloCultivoDTO dadosCriacao(String cultura, String categoria, int ciclo) {
+        return dadosCriacao(cultura, categoria, ciclo, null);
+    }
+
+    private AtualizarModeloCultivoDTO dadosCriacao(String cultura, String categoria, int ciclo, String uep) {
+        return new AtualizarModeloCultivoDTO(
+                cultura, "Lisa", categoria, ciclo,
+                new BigDecimal("0.30"), new BigDecimal("0.30"),
+                new BigDecimal("0.20"), null, new BigDecimal("0.20"),
+                UnidadeProducao.KG, BigDecimal.ONE, true, uep, null
         );
     }
 

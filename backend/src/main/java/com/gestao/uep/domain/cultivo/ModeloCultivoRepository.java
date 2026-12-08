@@ -5,10 +5,25 @@ import org.springframework.data.jpa.repository.JpaRepository;
 import java.util.List;
 import java.util.Collection;
 import java.util.UUID;
+import java.util.Optional;
+import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.repository.query.Param;
 
 public interface ModeloCultivoRepository extends JpaRepository<ModeloCultivo, UUID> {
 
     List<ModeloCultivo> findAllByAtivoTrueOrderByCulturaAscVariedadeAsc();
 
     List<ModeloCultivo> findAllByUepInAndAtivoTrueOrderByCulturaAscVariedadeAsc(Collection<String> ueps);
+
+    @Query(value = """
+            SELECT * FROM modelos_cultivo
+            WHERE uep = :uep
+              AND lower(btrim(cultura)) = lower(btrim(:cultura))
+              AND lower(coalesce(btrim(variedade), '')) = lower(coalesce(btrim(:variedade), ''))
+            """, nativeQuery = true)
+    Optional<ModeloCultivo> findByIdentidade(
+            @Param("uep") String uep,
+            @Param("cultura") String cultura,
+            @Param("variedade") String variedade
+    );
 }

@@ -4,6 +4,7 @@ export type UnidadeProducao = 'KG' | 'UNIDADE' | 'MACO';
 
 export interface ModeloCultivoApi {
   id: string;
+  versao: number;
   cultura: string;
   variedade: string | null;
   categoria?: string;
@@ -85,6 +86,11 @@ export interface AlunoResumo {
   email: string;
 }
 
+export interface ResponsaveisApi {
+  responsaveis: AlunoResumo[];
+  versao: number;
+}
+
 export const canteiroService = {
   getHistorico(canteiroId: string): Promise<HistoricoFichaCampoApi[]> {
     return apiClient.get<HistoricoFichaCampoApi[]>(`/canteiros/${canteiroId}/historico`);
@@ -130,15 +136,17 @@ export const canteiroService = {
     return apiClient.put<ModeloCultivoApi>(`/modelos-cultivo/${id}`, modelo);
   },
 
-  getResponsaveis(canteiroId: string): Promise<AlunoResumo[]> {
-    return apiClient.get<AlunoResumo[]>(`/canteiros/${canteiroId}/responsaveis`);
+  getResponsaveis(canteiroId: string): Promise<ResponsaveisApi> {
+    return apiClient.get<ResponsaveisApi>(`/canteiros/${canteiroId}/responsaveis`);
   },
 
   getAlunos(): Promise<AlunoResumo[]> {
     return apiClient.get<AlunoResumo[]>('/usuarios/alunos');
   },
 
-  saveResponsaveis(canteiroId: string, alunoIds: string[]): Promise<AlunoResumo[]> {
-    return apiClient.put<AlunoResumo[]>(`/canteiros/${canteiroId}/responsaveis`, { alunoIds });
+  saveResponsaveis(canteiroId: string, alunoIds: string[], versao: number, confirmarRemocao = false): Promise<ResponsaveisApi> {
+    return apiClient.put<ResponsaveisApi>(`/canteiros/${canteiroId}/responsaveis`, {
+      alunoIds, versao, confirmarRemocao,
+    });
   },
 };

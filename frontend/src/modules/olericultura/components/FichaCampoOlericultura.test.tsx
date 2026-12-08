@@ -12,6 +12,7 @@ import { CANTEIROS_DATA } from '../data/horticulturaData';
 
 const modeloBase: ModeloCultivoApi = {
   id: 'modelo-1',
+  versao: 0,
   cultura: 'Alface',
   variedade: null,
   espacamentoLinhasM: 0.3,
