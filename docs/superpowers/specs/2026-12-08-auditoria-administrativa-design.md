@@ -50,7 +50,7 @@ Operações administrativas acrescentam `auditEventId`, ação e recurso aos log
 
 ### Retenção e operação
 
-A aplicação não deve escolher um prazo legal por conta própria. A LGPD determina término do tratamento quando a finalidade for alcançada ou os dados deixarem de ser necessários e admite conservação nas hipóteses do art. 16; a ANPD informa que a LGPD não fixa um prazo geral e que o período depende da circunstância e finalidade. Portanto, a política operacional precisa fixar o prazo e a destinação com o controlador/encarregado antes de habilitar purga automática. O desenho prevê retenção configurável e uma tarefa de expurgo testável, sem valor presumido como obrigação legal.
+A aplicação não deve escolher um prazo legal por conta própria. A LGPD determina término do tratamento quando a finalidade for alcançada ou os dados deixarem de ser necessários e admite conservação nas hipóteses do art. 16; a ANPD informa que a LGPD não fixa um prazo geral e que o período depende da circunstância e finalidade. Portanto, a retenção será configurável e não terá valor padrão: a tarefa de expurgo permanece desabilitada quando a configuração estiver ausente ou for zero. O ambiente de produção deve configurar o prazo e a destinação aprovados pelo controlador/encarregado antes de ativar expurgo automático.
 
 Documentar consultas internas por período, ator, ação, recurso e `requestId`; controle de acesso ao banco/logs; decisão de expurgo; resposta a incidente; e alertas recomendados para rajadas de desativação, mudança de UEP e remoção de vínculos. O repositório não configura atualmente um SIEM; a entrega define critérios e consultas para integração posterior.
 
@@ -73,10 +73,6 @@ Como não há sistema de alertas identificado no repositório, a primeira entreg
 - Teste HTTP de geração/validação e propagação do `X-Request-Id`, MDC e limpeza do contexto entre requisições.
 - Testes do expurgo configurável, preservando eventos dentro do período definido.
 - Teste de integração com PostgreSQL que confirma que a mutação e seu evento persistem ou falham juntos.
-
-## Perguntas pendentes para a aprovação
-
-1. Qual prazo de retenção e destinação final dos eventos foram aprovados pelo controlador/encarregado? A proposta exige um período configurado e mantém o expurgo automático desabilitado até essa configuração estar presente, em vez de presumir um prazo legal.
 
 ## Referências
 
