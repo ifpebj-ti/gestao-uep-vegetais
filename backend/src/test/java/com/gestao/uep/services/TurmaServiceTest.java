@@ -2,6 +2,7 @@ package com.gestao.uep.services;
 
 import com.gestao.uep.domain.turma.Turma;
 import com.gestao.uep.domain.turma.TurmaRepository;
+import com.gestao.uep.domain.turma.dto.CriarTurmaDTO;
 import com.gestao.uep.domain.turma.dto.EntrarTurmaDTO;
 import com.gestao.uep.domain.turma.dto.TurmaDTO;
 import com.gestao.uep.domain.usuario.Usuario;
@@ -9,6 +10,7 @@ import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import org.junit.jupiter.api.Test;
 
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -18,16 +20,36 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 class TurmaServiceTest {
     private final TurmaRepository turmaRepository = mock(TurmaRepository.class);
     private final UsuarioRepository usuarioRepository = mock(UsuarioRepository.class);
-    private final TurmaService service = new TurmaService(turmaRepository, usuarioRepository);
+    private final AuditoriaService auditoria = mock(AuditoriaService.class);
+    private final TurmaService service = new TurmaService(turmaRepository, usuarioRepository, auditoria);
+
+    @Test
+    void professorCreatingClassIsAuditedWithoutClassNameOrJoinCode() {
+        Usuario professor = usuario("60000000-0000-0000-0000-000000000012", UsuarioRole.PROFESSOR, "fruticultura");
+        UUID turmaId = UUID.randomUUID();
+        when(turmaRepository.save(any(Turma.class))).thenAnswer(invocation -> {
+            Turma turma = invocation.getArgument(0);
+            turma.setId(turmaId);
+            return turma;
+        });
+
+        service.criar(professor, new CriarTurmaDTO("Turma privada", " 2026.2 "));
+
+        verify(auditoria).registrar(professor, "turma.criada", "turma", turmaId.toString(), null,
+                Map.of("professorId", professor.getId(), "uep", "fruticultura", "anoSemestre", "2026.2"), "SUCESSO");
+    }
 
     @Test
     void studentJoiningClassSynchronizesUepAndEnrollmentIsIdempotent() {
         Usuario aluno = usuario("60000000-0000-0000-0000-000000000001", UsuarioRole.ALUNO, "olericultura");
+        Usuario principal = usuario(aluno.getId().toString(), UsuarioRole.ALUNO, "olericultura");
         Usuario professor = usuario("60000000-0000-0000-0000-000000000002", UsuarioRole.PROFESSOR, "fruticultura");
         Turma turma = new Turma();
         turma.setId(UUID.fromString("60000000-0000-0000-0000-000000000003"));
@@ -41,12 +63,39 @@ class TurmaServiceTest {
         when(turmaRepository.findByCodigoForUpdate("ABC12345")).thenReturn(Optional.of(turma));
         when(turmaRepository.save(any(Turma.class))).thenAnswer(invocation -> invocation.getArgument(0));
 
-        service.entrar(aluno, new EntrarTurmaDTO("abc12345"));
-        service.entrar(aluno, new EntrarTurmaDTO("ABC12345"));
+        service.entrar(principal, new EntrarTurmaDTO("abc12345"));
+        service.entrar(principal, new EntrarTurmaDTO("ABC12345"));
 
         assertThat(aluno.getUep()).isEqualTo("fruticultura");
         assertThat(turma.getAlunos()).containsExactly(aluno);
         verify(usuarioRepository, org.mockito.Mockito.times(2)).save(aluno);
+        verify(auditoria).registrar(principal, "turma.aluno.vinculado", "turma", turma.getId().toString(),
+                Map.of("alunoId", aluno.getId(), "uep", "fruticultura", "anoSemestre", "2026.2",
+                        "alunoUep", "olericultura", "vinculado", false),
+                Map.of("alunoId", aluno.getId(), "uep", "fruticultura", "anoSemestre", "2026.2",
+                        "alunoUep", "fruticultura", "vinculado", true), "SUCESSO");
+        verifyNoMoreInteractions(auditoria);
+    }
+
+    @Test
+    void existingMemberChangingFromMissingUepIsAudited() {
+        Usuario aluno = new Usuario(UUID.randomUUID(), "Aluno", "aluno@example.com", "hash", null,
+                UsuarioRole.ALUNO, true);
+        Usuario professor = usuario("60000000-0000-0000-0000-000000000013", UsuarioRole.PROFESSOR, "fruticultura");
+        Turma turma = turma("60000000-0000-0000-0000-000000000014", professor, "fruticultura");
+        turma.getAlunos().add(aluno);
+        when(usuarioRepository.findByIdForUpdate(aluno.getId())).thenReturn(aluno);
+        when(turmaRepository.findByCodigoForUpdate(turma.getCodigo())).thenReturn(Optional.of(turma));
+        when(turmaRepository.save(turma)).thenReturn(turma);
+
+        service.entrar(aluno, new EntrarTurmaDTO(turma.getCodigo()));
+
+        Map<String, Object> depois = Map.of("alunoId", aluno.getId(), "uep", "fruticultura",
+                "anoSemestre", "2026.2", "alunoUep", "fruticultura", "vinculado", true);
+        Map<String, Object> antes = new java.util.LinkedHashMap<>(depois);
+        antes.put("alunoUep", null);
+        verify(auditoria).registrar(aluno, "turma.aluno.vinculado", "turma", turma.getId().toString(),
+                antes, depois, "SUCESSO");
     }
 
     @Test
@@ -55,6 +104,7 @@ class TurmaServiceTest {
         assertThatThrownBy(() -> service.entrar(professor, new EntrarTurmaDTO("ABC12345")))
                 .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
         verify(turmaRepository, never()).findByCodigoForUpdate(any());
+        verifyNoInteractions(auditoria);
     }
 
     @Test

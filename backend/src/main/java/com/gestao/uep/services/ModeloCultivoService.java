@@ -11,22 +11,27 @@ import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
-import java.util.List;
-import java.util.UUID;
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 @Service
 public class ModeloCultivoService {
 
     private final ModeloCultivoRepository repository;
     private final CanteiroAuthorizationService authorizationService;
+    private final AuditoriaService auditoria;
 
     public ModeloCultivoService(
             ModeloCultivoRepository repository,
-            CanteiroAuthorizationService authorizationService
+            CanteiroAuthorizationService authorizationService,
+            AuditoriaService auditoria
     ) {
         this.repository = repository;
         this.authorizationService = authorizationService;
+        this.auditoria = auditoria;
     }
 
     @Transactional(readOnly = true)
@@ -66,7 +71,10 @@ public class ModeloCultivoService {
         ModeloCultivo modelo = new ModeloCultivo();
         preencher(modelo, dados, usuario);
         modelo.setUep(uep);
-        return ModeloCultivoDTO.from(repository.save(modelo));
+        ModeloCultivo salvo = repository.save(modelo);
+        auditoria.registrar(usuario, "modelo_cultivo.criado", "modelo_cultivo", salvo.getId().toString(),
+                null, estadoModelo(salvo), "SUCESSO");
+        return ModeloCultivoDTO.from(salvo);
     }
 
     @Transactional
@@ -86,8 +94,37 @@ public class ModeloCultivoService {
             throw conflito("O modelo de cultivo foi alterado por outra sessão; recarregue os dados antes de salvar");
         }
         exigirCategoriaECiclo(dados);
+        Map<String, Object> antes = estadoModelo(modelo);
         preencher(modelo, dados, usuario);
-        return ModeloCultivoDTO.from(repository.save(modelo));
+        ModeloCultivo salvo = repository.save(modelo);
+        Map<String, Object> depois = estadoModelo(salvo);
+        if (!antes.equals(depois)) {
+            auditoria.registrar(usuario, "modelo_cultivo.atualizado", "modelo_cultivo", id.toString(),
+                    antes, depois, "SUCESSO");
+        }
+        return ModeloCultivoDTO.from(salvo);
+    }
+
+    private Map<String, Object> estadoModelo(ModeloCultivo modelo) {
+        Map<String, Object> estado = new LinkedHashMap<>();
+        estado.put("uep", modelo.getUep());
+        estado.put("cultura", modelo.getCultura());
+        estado.put("variedade", modelo.getVariedade());
+        estado.put("categoria", modelo.getCategoria());
+        estado.put("cicloDias", modelo.getCicloDias());
+        estado.put("espacamentoLinhasM", decimalParaAuditoria(modelo.getEspacamentoLinhasM()));
+        estado.put("espacamentoPlantasM", decimalParaAuditoria(modelo.getEspacamentoPlantasM()));
+        estado.put("produtividadeKgPorPlanta", decimalParaAuditoria(modelo.getProdutividadeKgPorPlanta()));
+        estado.put("pesoMedioKgPorUnidade", decimalParaAuditoria(modelo.getPesoMedioKgPorUnidade()));
+        estado.put("pesoMedioKgPorPlanta", decimalParaAuditoria(modelo.getPesoMedioKgPorPlanta()));
+        estado.put("unidadeProducao", modelo.getUnidadeProducao());
+        estado.put("fatorAproveitamento", decimalParaAuditoria(modelo.getFatorAproveitamento()));
+        estado.put("ativo", modelo.isAtivo());
+        return estado;
+    }
+
+    private BigDecimal decimalParaAuditoria(BigDecimal valor) {
+        return valor == null ? null : valor.stripTrailingZeros();
     }
 
     private boolean mesmosDadosDeCriacao(ModeloCultivo existente, AtualizarModeloCultivoDTO dados, String uep) {
