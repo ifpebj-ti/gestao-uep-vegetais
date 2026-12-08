@@ -1,0 +1,208 @@
+package com.gestao.uep.services;
+
+import ch.qos.logback.classic.Logger;
+import ch.qos.logback.classic.spi.ILoggingEvent;
+import ch.qos.logback.core.read.ListAppender;
+import com.gestao.uep.domain.auditoria.EventoAuditoria;
+import com.gestao.uep.domain.auditoria.EventoAuditoriaRepository;
+import com.gestao.uep.domain.usuario.Usuario;
+import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.infra.auditoria.RequestId;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
+import org.mockito.ArgumentCaptor;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.slf4j.LoggerFactory;
+import org.slf4j.MDC;
+import org.springframework.aop.framework.ProxyFactory;
+import org.springframework.jdbc.datasource.DataSourceTransactionManager;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.IllegalTransactionStateException;
+import org.springframework.transaction.annotation.AnnotationTransactionAttributeSource;
+import org.springframework.transaction.interceptor.TransactionInterceptor;
+
+import javax.sql.DataSource;
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.when;
+
+@ExtendWith(MockitoExtension.class)
+class AuditoriaServiceTest {
+
+    private static final Instant AGORA = Instant.parse("2026-12-08T14:00:00Z");
+    private static final String REQUEST_ID = "2414968A-4597-4C23-B3DF-0947E688B0AD";
+
+    @Mock
+    private EventoAuditoriaRepository repository;
+
+    @AfterEach
+    void limpaMdc() {
+        MDC.remove(RequestId.MDC_KEY);
+    }
+
+    @Test
+    void gravaMetadadosDoAtorESomenteOsSnapshotsFornecidos() {
+        when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
+        UUID atorId = UUID.randomUUID();
+        Usuario ator = new Usuario(atorId, "Nome privado", "contato@example.com", "credencial",
+                null, UsuarioRole.ADMIN, true);
+        Map<String, Object> detalhe = new LinkedHashMap<>();
+        detalhe.put("confirmado", null);
+        detalhe.put("ativo", true);
+        List<Object> estado = new ArrayList<>(List.of(detalhe, new int[]{1, 2}));
+        MDC.put(RequestId.MDC_KEY, REQUEST_ID);
+
+        service().registrar(ator, "professor.uep.alterada", "professor", atorId.toString(),
+                Map.of("uep", "UEP-01"), Map.of("uep", "UEP-02", "estado", estado, "ator", atorId), "SUCESSO");
+        detalhe.put("senha", "indevido");
+        estado.clear();
+
+        EventoAuditoria evento = eventoGravado();
+        assertThat(evento.getAtorId()).isEqualTo(atorId);
+        assertThat(evento.getAtorPapel()).isEqualTo("ADMIN");
+        assertThat(evento.getOcorridoEm()).isEqualTo(AGORA);
+        assertThat(evento.getRequestId()).isEqualTo(REQUEST_ID);
+        assertThat(evento.getAcao()).isEqualTo("professor.uep.alterada");
+        assertThat(evento.getTipoRecurso()).isEqualTo("professor");
+        assertThat(evento.getRecursoId()).isEqualTo(atorId.toString());
+        assertThat(evento.getResultado()).isEqualTo("SUCESSO");
+        assertThat(evento.getAntes()).isEqualTo(Map.of("uep", "UEP-01"));
+        Map<String, Object> detalheEsperado = new LinkedHashMap<>();
+        detalheEsperado.put("confirmado", null);
+        detalheEsperado.put("ativo", true);
+        assertThat(evento.getDepois()).isEqualTo(Map.of(
+                "uep", "UEP-02", "estado", List.of(detalheEsperado, List.of(1, 2)), "ator", atorId.toString()));
+    }
+
+    @Test
+    void representaAtorAnonimoEGeraUuidQuandoNaoHaRequestId() {
+        when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
+
+        service().registrar(null, "conta.registrada", "conta", "uuid", null, null, "SUCESSO");
+
+        EventoAuditoria evento = eventoGravado();
+        assertThat(evento.getAtorId()).isNull();
+        assertThat(evento.getAtorPapel()).isEqualTo("ANONYMOUS");
+        assertThat(UUID.fromString(evento.getRequestId())).isNotNull();
+        assertThat(evento.getAntes()).isNull();
+        assertThat(evento.getDepois()).isNull();
+        assertThat(MDC.get(RequestId.MDC_KEY)).isNull();
+    }
+
+    @Test
+    void geraUuidQuandoIdNoMdcEInvalido() {
+        when(repository.save(any())).thenAnswer(invocacao -> invocacao.getArgument(0));
+        MDC.put(RequestId.MDC_KEY, "1-2-3-4-5");
+
+        service().registrar(null, "conta.registrada", "conta", "uuid", null, null, "SUCESSO");
+
+        assertThat(UUID.fromString(eventoGravado().getRequestId()).toString()).isNotEqualTo("1-2-3-4-5");
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "SeNhA", "PASSWORD", "senhaHash", "access_token", "JWT", "ClientSecret", "segredo",
+            "AUTHORIZATION", "body", "E-Mail", "name", "nomeCompleto", "IP", "CLIENTIPADDRESS"
+    })
+    void rejeitaChavesSensiveisAninhadasAntesDeGravar(String chaveSensivel) {
+        Map<String, Object> depois = Map.of("estado", List.of(Map.of(chaveSensivel, "privado")));
+
+        assertThatThrownBy(() -> service().registrar(null, "acao", "tipo", "id", Map.of(), depois, "SUCESSO"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Chave inválida no snapshot de auditoria");
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void rejeitaEntidadeENumerosNaoRepresentaveisEmJson() {
+        Usuario ator = new Usuario("Nome", "contato@example.com", "credencial", UsuarioRole.ADMIN);
+        for (Object valor : List.of(ator, Double.NaN, Float.POSITIVE_INFINITY)) {
+            assertThatThrownBy(() -> service().registrar(
+                    ator, "acao", "tipo", "id", Map.of("estado", valor), null, "SUCESSO"))
+                    .isInstanceOf(IllegalArgumentException.class)
+                    .hasMessage("Valor incompatível com JSON no snapshot de auditoria");
+        }
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void rejeitaReferenciaCiclica() {
+        List<Object> lista = new ArrayList<>();
+        lista.add(lista);
+
+        assertThatThrownBy(() -> service().registrar(
+                null, "acao", "tipo", "id", Map.of("estado", lista), null, "SUCESSO"))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Referência cíclica no snapshot de auditoria");
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void exigeTransacaoAtiva() {
+        var gerenciador = new DataSourceTransactionManager(mock(DataSource.class));
+        var proxy = new ProxyFactory(service());
+        proxy.addAdvice(new TransactionInterceptor(gerenciador, new AnnotationTransactionAttributeSource()));
+        var auditoriaTransacional = (AuditoriaService) proxy.getProxy();
+
+        assertThatThrownBy(() -> auditoriaTransacional.registrar(
+                null, "acao", "tipo", "id", null, null, "SUCESSO"))
+                .isInstanceOf(IllegalTransactionStateException.class);
+        verifyNoInteractions(repository);
+    }
+
+    @Test
+    void registraIdentificadoresEmLogEstruturadoSemSnapshots() {
+        UUID eventoId = UUID.randomUUID();
+        when(repository.save(any())).thenAnswer(invocacao -> {
+            EventoAuditoria evento = invocacao.getArgument(0);
+            ReflectionTestUtils.setField(evento, "id", eventoId);
+            return evento;
+        });
+        MDC.put(RequestId.MDC_KEY, REQUEST_ID);
+        Logger logger = (Logger) LoggerFactory.getLogger(AuditoriaService.class);
+        var appender = new ListAppender<ILoggingEvent>();
+        appender.start();
+        logger.addAppender(appender);
+        try {
+            service().registrar(null, "acao", "tipo", "id",
+                    Map.of("uep", "UEP-01"), Map.of("uep", "UEP-02"), "SUCESSO");
+        } finally {
+            logger.detachAppender(appender);
+            appender.stop();
+        }
+
+        assertThat(appender.list).singleElement().satisfies(evento -> {
+            assertThat(evento.getKeyValuePairs()).extracting(campo -> campo.key)
+                    .containsExactly("auditEventId", "requestId", "action", "resourceType", "resourceId");
+            assertThat(evento.getKeyValuePairs()).extracting(campo -> campo.value)
+                    .containsExactly(eventoId, REQUEST_ID, "acao", "tipo", "id");
+        });
+    }
+
+    private AuditoriaService service() {
+        return new AuditoriaService(repository, Clock.fixed(AGORA, ZoneOffset.UTC));
+    }
+
+    private EventoAuditoria eventoGravado() {
+        var captor = ArgumentCaptor.forClass(EventoAuditoria.class);
+        verify(repository).save(captor.capture());
+        return captor.getValue();
+    }
+}

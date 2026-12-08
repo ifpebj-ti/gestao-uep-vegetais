@@ -26,7 +26,9 @@ class SecurityConfigurationsTest {
         assertThat(cors.getAllowCredentials()).isTrue();
         assertThat(cors.getAllowedMethods()).containsExactly("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS");
         assertThat(cors.getAllowedHeaders())
-                .containsExactly("Authorization", "Content-Type", "Accept", "Origin", "X-XSRF-TOKEN");
+                .containsExactly("Authorization", "Content-Type", "Accept", "Origin", "X-XSRF-TOKEN",
+                        "X-Request-Id");
+        assertThat(cors.getExposedHeaders()).containsExactly("X-Request-Id");
         assertThat(cors.getMaxAge()).isEqualTo(3600L);
     }
 
