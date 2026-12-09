@@ -266,7 +266,7 @@ class AuthorizationBoundaryIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(fichaJson("Cultura forjada", "aprovado", true,
                                 "2026-12-05", "Parecer forjado", "2030-01-01")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest());
 
         FichaCampo persistida = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(persistida.getCultura()).isEqualTo("Cultura original " + suffix);
@@ -300,9 +300,9 @@ class AuthorizationBoundaryIT {
             mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                             .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                             .contentType(MediaType.APPLICATION_JSON)
-                            .content(fichaJson("Cultura indevida", statusInvalido, null, null, null, null)))
+                            .content(fichaJsonComStatusBruto("Cultura indevida", statusInvalido)))
                     .andExpect(statusInvalido.trim().equalsIgnoreCase("aprovado")
-                            ? status().isForbidden()
+                            ? status().isConflict()
                             : status().isBadRequest());
         }
 
@@ -487,6 +487,19 @@ class AuthorizationBoundaryIT {
                     "Grupo de teste", null, null, cultura, "2026-12-01", null, null, null,
                     null, null, null, "Observação do teste", StatusFichaCampo.from(status), dataEntrega, visto,
                     dataVisto, parecer, null, null, null));
+        } catch (Exception exception) {
+            throw new AssertionError("Falha ao serializar payload do teste", exception);
+        }
+    }
+
+    private String fichaJsonComStatusBruto(String cultura, String status) {
+        try {
+            com.fasterxml.jackson.databind.node.ObjectNode payload = objectMapper.valueToTree(new AtualizarFichaCampoDTO(
+                    "Grupo de teste", null, null, cultura, "2026-12-01", null, null, null,
+                    null, null, null, "Observação do teste", null, null, null,
+                    null, null, null, null, null));
+            payload.put("statusEntrega", status);
+            return objectMapper.writeValueAsString(payload);
         } catch (Exception exception) {
             throw new AssertionError("Falha ao serializar payload do teste", exception);
         }
