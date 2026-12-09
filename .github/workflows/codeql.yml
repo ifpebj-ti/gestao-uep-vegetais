@@ -55,7 +55,7 @@ jobs:
   security-gate:
     name: Block open high/critical CodeQL alerts
     needs: analyze
-    if: github.event_name == 'push' && github.ref == 'refs/heads/main'
+    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
     runs-on: ubuntu-latest
     permissions:
       contents: read
@@ -66,18 +66,54 @@ jobs:
         env:
           GH_TOKEN: ${{ github.token }}
           REPOSITORY: ${{ github.repository }}
+          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
+          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
         shell: bash
         run: |
           set -euo pipefail
+          if [[ -n "${PR_NUMBER}" ]]; then
+            security_ref="refs/pull/${PR_NUMBER}/head"
+          else
+            security_ref="refs/heads/main"
+          fi
+
+          # O CodeQL default setup publica a análise independentemente deste workflow.
+          # Aguarda as categorias da revisão exata para não aprovar uma consulta vazia.
+          missing_categories=""
+          for attempt in $(seq 1 30); do
+            analyses="$(gh api --paginate \
+              -H 'Accept: application/vnd.github+json' \
+              "/repos/${REPOSITORY}/code-scanning/analyses?ref=${security_ref}&per_page=100" \
+              --jq '.[]' | jq -s '.')"
+
+            missing_categories="$(jq -r --arg expected_sha "${EXPECTED_SHA}" '
+              ["/language:java-kotlin", "/language:javascript-typescript", "/language:actions"] as $required
+              | [.[] | select(.commit_sha == $expected_sha and .tool.name == "CodeQL") | .category] as $found
+              | $required - $found | .[]
+            ' <<< "${analyses}")"
+
+            if [[ -z "${missing_categories}" ]]; then
+              break
+            fi
+
+            if [[ "${attempt}" -eq 30 ]]; then
+              echo "CodeQL analyses did not complete for ${security_ref} at ${EXPECTED_SHA}. Missing categories: ${missing_categories}"
+              exit 1
+            fi
+
+            echo "Waiting for CodeQL analyses on ${security_ref} at ${EXPECTED_SHA}. Missing categories: ${missing_categories} (attempt ${attempt}/30)."
+            sleep 10
+          done
+
           open_alerts="$(gh api --paginate \
             -H 'Accept: application/vnd.github+json' \
-            "/repos/${REPOSITORY}/code-scanning/alerts?ref=refs/heads/main&per_page=100" \
+            "/repos/${REPOSITORY}/code-scanning/alerts?ref=${security_ref}&per_page=100" \
             --jq '[.[] | select(.state == "open" and (.rule.security_severity_level == "high" or .rule.security_severity_level == "critical"))] | length' \
             | awk '{ total += $1 } END { print total + 0 }')"
 
           if [[ "${open_alerts}" -ne 0 ]]; then
-            echo "${open_alerts} open high/critical Code Scanning alert(s) found on main."
+            echo "${open_alerts} open high/critical Code Scanning alert(s) found on ${security_ref}."
             exit 1
           fi
 
-          echo 'No open high/critical Code Scanning alerts found on main.'
+          echo "No open high/critical Code Scanning alerts found on ${security_ref} at ${EXPECTED_SHA}."
