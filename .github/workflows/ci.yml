@@ -129,6 +129,7 @@ jobs:
   docker-pipeline:
     name: Docker Build, Trivy Scan & GHCR Push
     needs: code-quality
+    if: ${{ always() }}
     runs-on: ubuntu-latest
     # Estrategia de matriz para compilar frontend e backend em paralelo
     strategy:
