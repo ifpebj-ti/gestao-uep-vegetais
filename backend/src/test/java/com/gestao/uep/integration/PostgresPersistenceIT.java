@@ -79,6 +79,13 @@ class PostgresPersistenceIT {
                 "SELECT uep FROM modelos_cultivo WHERE id = '00000000-0000-0000-0000-000000000501'",
                 String.class
         )).isEqualTo("olericultura");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT variedade FROM modelos_cultivo WHERE id = '00000000-0000-0000-0000-000000000501'",
+                String.class
+        )).isNotEqualTo(jdbcTemplate.queryForObject(
+                "SELECT variedade FROM modelos_cultivo WHERE id = '00000000-0000-0000-0000-000000000502'",
+                String.class
+        ));
 
         // Constraints e indices criados pela V15
         assertThat(jdbcTemplate.queryForObject(
@@ -98,6 +105,11 @@ class PostgresPersistenceIT {
                         + "WHERE schemaname = 'public' AND indexname IN ('idx_canteiros_uep', 'idx_modelos_cultivo_uep')",
                 Integer.class
         )).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_indexes "
+                        + "WHERE schemaname = 'public' AND indexname = 'uk_modelos_cultivo_identidade'",
+                Integer.class
+        )).isEqualTo(1);
 
         // Constraints rejeitam UEP invalida e nula
         assertThatThrownBy(() -> jdbcTemplate.update(

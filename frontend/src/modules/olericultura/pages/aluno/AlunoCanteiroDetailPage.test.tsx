@@ -217,13 +217,13 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     await waitFor(() => expect(screen.getByLabelText('Cultura')).toHaveValue('Cultura editada'));
     await waitFor(() => expect(canteiroService.getHistorico).toHaveBeenCalledTimes(2));
     expect(canteiroService.saveFicha).toHaveBeenCalledWith('c-01', expect.objectContaining({
-      cultura: 'Cultura editada ',
+      cultura: 'Cultura editada',
       turma: 'Turma API',
       modeloCultivoId: 'modelo-api',
       areaCanteiroM2: 8.5,
       previsaoKg: fichaApi().previsaoKg,
       statusEntrega: 'entregue',
-    }));
+    }), true);
     expect(localStorage.getItem('terrarium_ficha_c-01')).toBeNull();
   });
 
