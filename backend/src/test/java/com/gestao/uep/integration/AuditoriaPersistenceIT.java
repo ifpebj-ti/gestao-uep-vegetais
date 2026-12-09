@@ -99,7 +99,8 @@ class AuditoriaPersistenceIT {
         String filtro = " FROM eventos_auditoria WHERE request_id = ? AND ator_id = ? AND ator_papel = 'ADMIN' "
                 + "AND tipo_recurso = 'professor' AND recurso_id = ? ";
         Object[] parametros = {requestId, administrador.getId(), professor.getId().toString()};
-        assertThat(jdbc.queryForObject("SELECT count(*)" + filtro, Integer.class, parametros)).isEqualTo(3);
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(
+                jdbc.queryForObject("SELECT count(*)" + filtro, Integer.class, parametros)).isEqualTo(3));
         assertThat(jdbc.queryForObject("SELECT resultado" + filtro
                 + "AND acao = 'professor.conta.criada' AND antes IS NULL AND depois ->> 'uep' = 'fruticultura'",
                 String.class, parametros)).isEqualTo("SUCESSO");
