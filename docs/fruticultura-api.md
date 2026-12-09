@@ -21,6 +21,7 @@ Todos exigem Bearer token e usam o principal autenticado para descobrir usuário
 - `GET|POST /api/fruticultura/quadras/{quadraId}/plantas`
 - `PUT /api/fruticultura/plantas/{id}` com `versao`
 - `GET|POST /api/fruticultura/quadras/{quadraId}/manejos`
+- `DELETE /api/fruticultura/manejos/{id}`
 - `GET|POST /api/fruticultura/equipamentos`
 - `PUT /api/fruticultura/equipamentos/{id}` com `versao`
 - `DELETE /api/fruticultura/equipamentos/{id}`
@@ -30,7 +31,7 @@ Todos exigem Bearer token e usam o principal autenticado para descobrir usuário
 - **ADMIN**: acesso transversal de leitura e escrita.
 - **PROFESSOR de Fruticultura**: leitura e gestão completa do Pomar e da Sala de Equipamentos.
 - **PROFESSOR de Olericultura ou sem UEP**: bloqueado com `403 Forbidden` antes de qualquer consulta de domínio (sem enumeração de IDs).
-- **ALUNO**: acesso de leitura derivado exclusivamente de vínculos persistidos em `quadra_pomar_responsaveis` (não exige `usuarios.uep = 'fruticultura'`). Alunos sem vínculo ativo recebem `403 Forbidden`. Alunos não têm acesso à Sala de Equipamentos (`/equipamentos`) nem a operações de escrita. Vínculos cross-UEP entre Olericultura e Fruticultura são bloqueados com lock pessimista transacional. Na resposta de quadras para `ALUNO`, apenas o próprio vínculo é exibido (sem expor e-mails/UUIDs de outros alunos).
+- **ALUNO**: acesso ao mapa do Pomar (`GET /api/fruticultura/quadras`) permitido para alunos com vínculo ativo em `quadra_pomar_responsaveis` ou matriculados em turma de Fruticultura (`turma_alunos`). Na listagem geral do mapa, apenas as quadras em que o aluno está designado trazem seu próprio vínculo em `responsaveis` e `plantas` (sem expor e-mails/UUIDs de outros alunos); nas demais quadras do mapa, `responsaveis` e `plantas` retornam vazios. Alunos sem matrícula em turma de Fruticultura nem vínculo de quadra recebem `403 Forbidden`. O detalhamento (`/quadras/{id}`, `/plantas`, `/manejos`) e o registro de manejos (`POST /quadras/{quadraId}/manejos`) exigem vínculo ativo do aluno na quadra solicitada (o responsável do manejo é sempre o usuário autenticado no JWT). A exclusão de manejos (`DELETE /api/fruticultura/manejos/{id}`) é permitida apenas ao próprio aluno autor ainda vinculado à quadra, ou a `PROFESSOR` de Fruticultura / `ADMIN`. Alunos não têm acesso à Sala de Equipamentos (`/equipamentos`) nem a escrita em quadras, plantas ou responsáveis. Vínculos cross-UEP entre Olericultura e Fruticultura são bloqueados com lock pessimista transacional.
 
 ## Estados para o frontend
 

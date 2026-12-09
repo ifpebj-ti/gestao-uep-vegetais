@@ -21,12 +21,16 @@ import com.gestao.uep.domain.fruticultura.dto.ManejoPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.PlantaPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarResponsaveisDTO;
+import com.gestao.uep.domain.turma.dto.CriarTurmaDTO;
+import com.gestao.uep.domain.turma.dto.EntrarTurmaDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.services.CanteiroService;
 import com.gestao.uep.services.FruticulturaConflictException;
 import com.gestao.uep.services.FruticulturaService;
+import com.gestao.uep.services.ModeloCultivoService;
+import com.gestao.uep.services.TurmaService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -55,6 +59,8 @@ class FruticulturaPersistenceIT {
     @Autowired private DataSource dataSource;
     @Autowired private FruticulturaService fruticulturaService;
     @Autowired private CanteiroService canteiroService;
+    @Autowired private TurmaService turmaService;
+    @Autowired private ModeloCultivoService modeloCultivoService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private CanteiroRepository canteiroRepository;
     @Autowired private QuadraPomarRepository quadraRepository;
@@ -233,16 +239,71 @@ class FruticulturaPersistenceIT {
         );
         assertThat(responsaveis).hasSize(2);
 
-        // Aluno A enxerga apenas a si proprio em responsaveis (privacidade) e nao acessa equipamentos
+        // Aluno A enxerga todo o mapa, mas recebe vinculo apenas na sua quadra (privacidade) e nao acessa equipamentos
         var quadrasDoAlunoA = fruticulturaService.listarQuadras(alunoA);
-        assertThat(quadrasDoAlunoA).singleElement().satisfies(q -> {
-            assertThat(q.id()).isEqualTo(quadraCriada.id());
+        assertThat(quadrasDoAlunoA).hasSizeGreaterThan(1);
+        assertThat(quadrasDoAlunoA).filteredOn(q -> q.id().equals(quadraCriada.id())).singleElement().satisfies(q -> {
             assertThat(q.responsaveis()).extracting(r -> r.id()).containsExactly(alunoA.getId());
         });
+        assertThat(quadrasDoAlunoA).filteredOn(q -> !q.id().equals(quadraCriada.id()))
+                .allSatisfy(q -> {
+                    assertThat(q.responsaveis()).isEmpty();
+                    assertThat(q.plantas()).isEmpty();
+                });
         assertThatThrownBy(() -> fruticulturaService.listarEquipamentos(alunoA))
                 .isInstanceOf(AccessDeniedException.class);
 
+        // Aluno A vinculado pode registrar manejo na propria quadra, mas nao em outra quadra
+        var manejoAluno = fruticulturaService.criarManejo(
+                quadraCriada.id(),
+                new ManejoPomarInputDTO(null, TipoManejoPomar.IRRIGACAO, "Irrigacao registrada pelo aluno",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                alunoA
+        );
+        assertThat(manejoAluno.responsavelId()).isEqualTo(alunoA.getId());
+        // Aluno B (mesma quadra) nao pode remover manejo criado por Aluno A; Aluno A pode remover o proprio
+        assertThatThrownBy(() -> fruticulturaService.removerManejo(manejoAluno.id(), alunoB))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> fruticulturaService.removerManejo(manejo.id(), alunoA))
+                .isInstanceOf(AccessDeniedException.class);
+        fruticulturaService.removerManejo(manejoAluno.id(), alunoA);
+        assertThat(fruticulturaService.listarManejos(quadraCriada.id(), alunoA)).hasSize(1);
+
+        assertThatThrownBy(() -> fruticulturaService.criarManejo(
+                "banana",
+                new ManejoPomarInputDTO(null, TipoManejoPomar.PODA, "Nao autorizado",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                alunoA
+        )).isInstanceOf(AccessDeniedException.class);
+
+        // Aluno matriculado em turma de Fruticultura (sem quadra vinculada) recebe lista vazia e modelos de Fruticultura
+        Usuario alunoTurma = salvarUsuario("Aluno Turma Frut", "aluno.turma." + sufixo + "@discente.ifpe.edu.br",
+                UsuarioRole.ALUNO, null);
+        var turmaFrut = turmaService.criar(profFrut, new CriarTurmaDTO("Fruticultura IT " + sufixo, "2026.2"));
+        turmaService.entrar(alunoTurma, new EntrarTurmaDTO(turmaFrut.codigo()));
+        assertThat(fruticulturaService.listarQuadras(alunoTurma))
+                .isNotEmpty()
+                .allSatisfy(q -> {
+                    assertThat(q.responsaveis()).isEmpty();
+                    assertThat(q.plantas()).isEmpty();
+                });
+        assertThat(modeloCultivoService.listarAtivos(alunoTurma))
+                .allSatisfy(m -> assertThat(m.uep()).isEqualTo("fruticultura"));
+        assertThatThrownBy(() -> fruticulturaService.buscarQuadra(quadraCriada.id(), alunoTurma))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> fruticulturaService.criarManejo(
+                quadraCriada.id(),
+                new ManejoPomarInputDTO(null, TipoManejoPomar.PODA, "Sem vinculo",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                alunoTurma
+        )).isInstanceOf(AccessDeniedException.class);
+
         // Bloqueio cross-UEP: Aluno A (vinculado a Fruticultura) nao pode ser vinculado a Olericultura
+        // nem ingressar em turma de Olericultura
+        var turmaOler = turmaService.criar(profOler, new CriarTurmaDTO("Olericultura IT " + sufixo, "2026.2"));
+        assertThatThrownBy(() -> turmaService.entrar(alunoA, new EntrarTurmaDTO(turmaOler.codigo())))
+                .isInstanceOf(AccessDeniedException.class);
+
         Canteiro canteiroOler = canteiroRepository.saveAndFlush(
                 new Canteiro(canteiroIdCross, canteiroCodigoCross, "Canteiro Cross", "olericultura"));
         assertThatThrownBy(() -> canteiroService.substituirResponsaveis(

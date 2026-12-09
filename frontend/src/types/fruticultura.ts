@@ -131,6 +131,7 @@ export interface QuadraPomarLayoutCompat {
   rotacaoGraus: number;
   versao: number;
   podeEditar: boolean;
+  designadaAoAluno?: boolean;
 }
 
 export interface MaterialEquipamentoCompat {
@@ -192,6 +193,7 @@ export function quadraApiToLayoutCompat(quadra: QuadraPomarApi): QuadraPomarLayo
     rotacaoGraus: quadra.rotacaoGraus,
     versao: quadra.versao,
     podeEditar: quadra.podeEditar,
+    designadaAoAluno: quadra.responsaveis.length > 0,
   };
 }
 

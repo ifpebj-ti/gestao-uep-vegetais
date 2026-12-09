@@ -58,6 +58,24 @@ class TurmaServiceTest {
     }
 
     @Test
+    void studentWithActiveBindingInAnotherUepCannotJoinCrossUepClass() {
+        AlunoUepVinculoService vinculoService = mock(AlunoUepVinculoService.class);
+        TurmaService serviceComVinculo = new TurmaService(turmaRepository, usuarioRepository, vinculoService);
+        Usuario aluno = usuario("60000000-0000-0000-0000-000000000011", UsuarioRole.ALUNO, "olericultura");
+        Usuario professor = usuario("60000000-0000-0000-0000-000000000012", UsuarioRole.PROFESSOR, "fruticultura");
+        Turma turmaFrut = turma("60000000-0000-0000-0000-000000000013", professor, "fruticultura");
+
+        when(usuarioRepository.findByIdForUpdate(aluno.getId())).thenReturn(aluno);
+        when(turmaRepository.findByCodigoForUpdate("TURMA123")).thenReturn(Optional.of(turmaFrut));
+        when(vinculoService.possuiVinculoCompativelComUep(aluno.getId(), "fruticultura")).thenReturn(false);
+
+        assertThatThrownBy(() -> serviceComVinculo.entrar(aluno, new EntrarTurmaDTO("TURMA123")))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        assertThat(aluno.getUep()).isEqualTo("olericultura");
+        verify(usuarioRepository, never()).save(any());
+    }
+
+    @Test
     void studentListsOnlyClassesTheyJoined() {
         Usuario aluno = usuario("60000000-0000-0000-0000-000000000005", UsuarioRole.ALUNO, "olericultura");
         Turma turma = turma("60000000-0000-0000-0000-000000000006", aluno, "olericultura");

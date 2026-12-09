@@ -161,10 +161,20 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
     expect(await screen.findByTestId('pagina-equipamentos')).toBeInTheDocument();
   });
 
-  it('NÃO deve exibir botão de editar nem botão de equipamentos para ALUNO', async () => {
+  it('NÃO deve exibir botão de editar nem botão de equipamentos para ALUNO, e só exibir Ver mais na área designada', async () => {
     mockAuth('ALUNO');
     vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([
-      { ...QUADRA_BANANA, podeEditar: false },
+      { ...QUADRA_BANANA, podeEditar: false, responsaveis: [] },
+      {
+        ...QUADRA_BANANA,
+        id: 'q-goiaba',
+        codigo: 'GO',
+        nome: 'Goiaba Designada',
+        podeEditar: false,
+        responsaveis: [
+          { id: 'a-1', nome: 'Aluno Pomar', email: 'aluno@discente.ifpe.edu.br' },
+        ],
+      },
       { ...QUADRA_EQUIPAMENTO, podeEditar: false },
     ]);
 
@@ -174,6 +184,9 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar banana experimental/i }));
     expect(screen.queryByRole('button', { name: /ver mais/i })).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /selecionar goiaba designada/i }));
+    expect(screen.getByRole('button', { name: /ver mais/i })).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar sala de equipamento/i }));
     expect(screen.getByText(/depósito central de materiais/i)).toBeInTheDocument();

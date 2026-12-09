@@ -102,6 +102,67 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
             <span className="h-2 w-2 rounded-full bg-[#27633b]" />
           </button>
 
+          {isAluno && (
+            <>
+              <button
+                onClick={() => handleNavigate('/fruticultura/aluno/turmas')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Users className="h-4 w-4 text-emerald-700" />
+                  <span>Minhas Turmas</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/aluno/areas')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <TreeDeciduous className="h-4 w-4 text-emerald-700" />
+                  <span>Minhas Áreas</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/aluno/colheita')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Scale className="h-4 w-4 text-emerald-700" />
+                  <span>Colheita</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/aluno/modelos-culturas')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Leaf className="h-4 w-4 text-emerald-600" />
+                  <span>Modelos de Culturas</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/aluno/irrigacao')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Droplets className="h-4 w-4 text-sky-600/70" />
+                  <span>Irrigação &amp; Reservatório</span>
+                </div>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Em breve
+                </span>
+              </button>
+            </>
+          )}
+
           {isProfessor && (
             <>
               <button

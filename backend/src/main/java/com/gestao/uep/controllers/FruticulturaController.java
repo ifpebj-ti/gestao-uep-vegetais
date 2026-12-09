@@ -129,6 +129,15 @@ public class FruticulturaController {
         return service.criarManejo(quadraId, dados, usuario);
     }
 
+    @DeleteMapping("/manejos/{id}")
+    @ResponseStatus(HttpStatus.NO_CONTENT)
+    public void removerManejo(
+            @PathVariable UUID id,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        service.removerManejo(id, usuario);
+    }
+
     @GetMapping("/equipamentos")
     public List<EquipamentoPomarDTO> listarEquipamentos(@AuthenticationPrincipal Usuario usuario) {
         return service.listarEquipamentos(usuario);

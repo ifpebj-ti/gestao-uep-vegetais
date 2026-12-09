@@ -73,28 +73,27 @@ public class FruticulturaService {
     @Transactional(readOnly = true)
     public List<QuadraPomarDTO> listarQuadras(Usuario usuario) {
         boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
-        List<QuadraPomar> quadras;
-        if (gestor) {
-            quadras = quadraRepository.findAllAtivasComCulturas();
-        } else {
+        if (!gestor) {
             authorization.exigirAcessoLeituraPomar(usuario);
-            List<String> quadraIds = authorization.quadraIdsDoAluno(usuario);
-            if (quadraIds.isEmpty()) {
-                return List.of();
-            }
-            quadras = quadraRepository.findAllAtivasComCulturasByIdIn(quadraIds);
         }
+        List<QuadraPomar> quadras = quadraRepository.findAllAtivasComCulturas();
         if (quadras.isEmpty()) {
             return List.of();
         }
 
         List<String> ids = quadras.stream().map(QuadraPomar::getId).toList();
-        Map<String, List<PlantaPomarDTO>> plantasPorQuadra = plantaRepository
-                .findAllByQuadraIdsAndEstadoNot(ids, EstadoPlantaPomar.REMOVIDA).stream()
-                .collect(Collectors.groupingBy(
-                        planta -> planta.getQuadra().getId(),
-                        Collectors.mapping(PlantaPomarDTO::from, Collectors.toList())
-                ));
+        List<String> idsPlantas = gestor
+                ? ids
+                : authorization.quadraIdsDoAluno(usuario).stream().filter(ids::contains).toList();
+
+        Map<String, List<PlantaPomarDTO>> plantasPorQuadra = idsPlantas.isEmpty()
+                ? Map.of()
+                : plantaRepository
+                        .findAllByQuadraIdsAndEstadoNot(idsPlantas, EstadoPlantaPomar.REMOVIDA).stream()
+                        .collect(Collectors.groupingBy(
+                                planta -> planta.getQuadra().getId(),
+                                Collectors.mapping(PlantaPomarDTO::from, Collectors.toList())
+                        ));
 
         Map<String, List<AlunoResumoDTO>> responsaveisPorQuadra;
         if (gestor) {
@@ -104,9 +103,10 @@ public class FruticulturaService {
                             Collectors.mapping(vinculo -> AlunoResumoDTO.from(vinculo.getUsuario()), Collectors.toList())
                     ));
         } else {
-            // Privacidade: aluno nao recebe dados pessoais (UUID/e-mail) de outros alunos.
+            // Privacidade: aluno ve todo o mapa do pomar, mas recebe seu proprio vinculo
+            // apenas nas quadras em que foi designado (sem expor dados de outros alunos).
             List<AlunoResumoDTO> proprio = List.of(AlunoResumoDTO.from(usuario));
-            responsaveisPorQuadra = ids.stream().collect(Collectors.toMap(id -> id, id -> proprio));
+            responsaveisPorQuadra = idsPlantas.stream().collect(Collectors.toMap(id -> id, id -> proprio, (a, b) -> a));
         }
 
         return quadras.stream()
@@ -326,7 +326,7 @@ public class FruticulturaService {
 
     @Transactional
     public ManejoPomarDTO criarManejo(String quadraId, ManejoPomarInputDTO dados, Usuario usuario) {
-        authorization.exigirEdicaoFruticultura(usuario);
+        authorization.exigirRegistroManejo(quadraId, usuario);
         QuadraPomar quadra = buscarQuadraAtiva(quadraId);
         if (dados == null || dados.tipo() == null || dados.descricao() == null || dados.descricao().isBlank()
                 || dados.realizadoEm() == null || dados.situacao() == null) {
@@ -349,6 +349,19 @@ public class FruticulturaService {
                 usuario
         );
         return ManejoPomarDTO.from(manejoRepository.saveAndFlush(manejo));
+    }
+
+    @Transactional
+    public void removerManejo(UUID id, Usuario usuario) {
+        authorization.exigirAcessoLeituraPomar(usuario);
+        ManejoPomar manejo = manejoRepository.findByIdWithQuadraAndResponsavel(id)
+                .orElseThrow(() -> new FruticulturaNotFoundException("Manejo", id));
+        if (manejo.getQuadra() == null || !manejo.getQuadra().isAtivo()) {
+            throw new FruticulturaNotFoundException("Manejo", id);
+        }
+        authorization.exigirExclusaoManejo(manejo, usuario);
+        manejoRepository.delete(manejo);
+        manejoRepository.flush();
     }
 
     @Transactional(readOnly = true)

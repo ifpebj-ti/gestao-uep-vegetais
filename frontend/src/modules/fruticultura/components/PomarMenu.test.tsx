@@ -66,21 +66,31 @@ describe('PomarMenu', () => {
     expect(screen.queryByText(/Acessar Olericultura/i)).not.toBeInTheDocument();
   });
 
-  it('NÃO deve exibir Minhas Turmas, Materiais & Equipamentos nem Configurações para ALUNO', () => {
+  it('deve exibir módulos do Aluno de Fruticultura e bloquear Materiais & Equipamentos e Configurações', () => {
     mockAuth('ALUNO');
-    renderPomarMenu(true);
+    const handleClose = vi.fn();
+    renderPomarMenu(true, handleClose);
 
     expect(screen.getByText(/Minhas Quadras & Mapa/i)).toBeInTheDocument();
+    expect(screen.getByText(/Minhas Turmas/i)).toBeInTheDocument();
+    expect(screen.getByText(/Minhas Áreas/i)).toBeInTheDocument();
+    expect(screen.getByText(/Colheita/i)).toBeInTheDocument();
+    expect(screen.getByText(/Modelos de Culturas/i)).toBeInTheDocument();
+    expect(screen.getByText(/Irrigação & Reservatório/i)).toBeInTheDocument();
     expect(screen.getByText(/Sair da Conta/i)).toBeInTheDocument();
-    expect(screen.queryByText(/Minhas Turmas/i)).not.toBeInTheDocument();
+
     expect(screen.queryByText(/Gestão de Áreas/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Colheita/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Modelos de Culturas/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Irrigação & Reservatório/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Materiais & Equipamentos/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Configurações & Layout 3D/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Painel do Administrador/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Acessar Olericultura/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/Minhas Turmas/i));
+    fireEvent.click(screen.getByText(/Minhas Áreas/i));
+    fireEvent.click(screen.getByText(/Colheita/i));
+    fireEvent.click(screen.getByText(/Modelos de Culturas/i));
+    fireEvent.click(screen.getByText(/Irrigação & Reservatório/i));
+    expect(handleClose).toHaveBeenCalledTimes(5);
   });
 
   it('NÃO deve exibir atalhos mortos de ADMIN ou módulos exclusivos de PROFESSOR para ADMIN', () => {

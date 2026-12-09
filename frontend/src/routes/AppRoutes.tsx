@@ -80,9 +80,49 @@ const IrrigacaoFruticulturaPage = React.lazy(() =>
     default: m.IrrigacaoFruticulturaPage,
   }))
 );
+const AlunoTurmasFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoTurmasFruticulturaPage').then((m) => ({
+    default: m.AlunoTurmasFruticulturaPage,
+  }))
+);
+const AlunoTurmaDetalheFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoTurmaDetalheFruticulturaPage').then((m) => ({
+    default: m.AlunoTurmaDetalheFruticulturaPage,
+  }))
+);
+const AlunoAreasFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoAreasFruticulturaPage').then((m) => ({
+    default: m.AlunoAreasFruticulturaPage,
+  }))
+);
+const AlunoAreaDetalheFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoAreaDetalheFruticulturaPage').then((m) => ({
+    default: m.AlunoAreaDetalheFruticulturaPage,
+  }))
+);
+const AlunoColheitaFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoColheitaFruticulturaPage').then((m) => ({
+    default: m.AlunoColheitaFruticulturaPage,
+  }))
+);
+const AlunoModelosCulturasFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoModelosCulturasFruticulturaPage').then((m) => ({
+    default: m.AlunoModelosCulturasFruticulturaPage,
+  }))
+);
+const AlunoIrrigacaoFruticulturaPage = React.lazy(() =>
+  import('../modules/fruticultura/pages/aluno/AlunoIrrigacaoFruticulturaPage').then((m) => ({
+    default: m.AlunoIrrigacaoFruticulturaPage,
+  }))
+);
 const IrrigacaoOlericulturaPage = React.lazy(() =>
   import('../modules/olericultura/pages/IrrigacaoOlericulturaPage').then((m) => ({
     default: m.IrrigacaoOlericulturaPage,
+  }))
+);
+const AlunoTurmasOlericulturaPage = React.lazy(() =>
+  import('../modules/olericultura/pages/aluno/AlunoTurmasOlericulturaPage').then((m) => ({
+    default: m.AlunoTurmasOlericulturaPage,
   }))
 );
 const ConfiguracoesLayoutPage = React.lazy(() =>
@@ -183,6 +223,7 @@ export default function AppRoutes() {
               {/* Rotas Protegidas - Perfil Aluno (Olericultura) */}
               <Route element={<ProtectedRoute allowedRoles={['ALUNO']} allowedUep={['olericultura']} />}>
                 <Route path="/olericultura/aluno/mapa" element={<AlunoMapaPage />} />
+                <Route path="/olericultura/aluno/turmas" element={<AlunoTurmasOlericulturaPage />} />
                 <Route path="/olericultura/aluno/canteiro/:id" element={<AlunoCanteiroDetailPage />} />
                 <Route path="/olericultura/aluno/cronograma" element={<GestaoCanteirosPage />} />
                 <Route path="/olericultura/aluno/gestao-canteiros" element={<GestaoCanteirosPage />} />
@@ -193,6 +234,34 @@ export default function AppRoutes() {
               {/* Rotas Protegidas - Perfil Aluno (Fruticultura) */}
               <Route element={<ProtectedRoute allowedRoles={['ALUNO']} allowedUep={['fruticultura']} />}>
                 <Route path="/fruticultura/aluno/pomar" element={<PomarPage />} />
+                <Route
+                  path="/fruticultura/aluno/turmas"
+                  element={<AlunoTurmasFruticulturaPage />}
+                />
+                <Route
+                  path="/fruticultura/aluno/turmas/:id"
+                  element={<AlunoTurmaDetalheFruticulturaPage />}
+                />
+                <Route
+                  path="/fruticultura/aluno/areas"
+                  element={<AlunoAreasFruticulturaPage />}
+                />
+                <Route
+                  path="/fruticultura/aluno/areas/:id"
+                  element={<AlunoAreaDetalheFruticulturaPage />}
+                />
+                <Route
+                  path="/fruticultura/aluno/colheita"
+                  element={<AlunoColheitaFruticulturaPage />}
+                />
+                <Route
+                  path="/fruticultura/aluno/modelos-culturas"
+                  element={<AlunoModelosCulturasFruticulturaPage />}
+                />
+                <Route
+                  path="/fruticultura/aluno/irrigacao"
+                  element={<AlunoIrrigacaoFruticulturaPage />}
+                />
               </Route>
 
               <Route path="*" element={<Navigate to="/login" replace />} />

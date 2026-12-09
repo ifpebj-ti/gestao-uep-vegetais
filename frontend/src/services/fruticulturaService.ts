@@ -202,6 +202,12 @@ export const fruticulturaService = {
     );
   },
 
+  removerManejo(id: string): Promise<void> {
+    return executeRequest(
+      apiClient.delete<void>(`/fruticultura/manejos/${encodeURIComponent(id)}`).then(() => undefined)
+    );
+  },
+
   listarEquipamentos(): Promise<EquipamentoPomarApi[]> {
     return executeRequest(
       apiClient.get<EquipamentoPomarApi[]>('/fruticultura/equipamentos'),

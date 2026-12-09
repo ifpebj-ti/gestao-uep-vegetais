@@ -9,6 +9,7 @@ import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.Uep;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -24,10 +25,21 @@ public class TurmaService {
 
     private final TurmaRepository turmaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final AlunoUepVinculoService alunoUepVinculoService;
 
     public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository) {
+        this(turmaRepository, usuarioRepository, null);
+    }
+
+    @Autowired
+    public TurmaService(
+            TurmaRepository turmaRepository,
+            UsuarioRepository usuarioRepository,
+            AlunoUepVinculoService alunoUepVinculoService
+    ) {
         this.turmaRepository = turmaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.alunoUepVinculoService = alunoUepVinculoService;
     }
 
     @Transactional
@@ -74,6 +86,10 @@ public class TurmaService {
                 .orElseThrow(() -> new RecursoNaoEncontradoException("Turma"));
         if (!Uep.valida(turma.getUep())) {
             throw new IllegalStateException("Turma com UEP inválida");
+        }
+        if (alunoUepVinculoService != null
+                && !alunoUepVinculoService.possuiVinculoCompativelComUep(aluno.getId(), turma.getUep())) {
+            throw new AccessDeniedException("Aluno ja possui vinculo ativo em outra UEP");
         }
         aluno.alterarUep(turma.getUep());
         turma.getAlunos().add(aluno);

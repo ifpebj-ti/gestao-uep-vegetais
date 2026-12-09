@@ -637,4 +637,70 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     renderAppRoutes();
     expect(await screen.findByText(/nenhuma quadra cadastrada no pomar/i)).toBeInTheDocument();
   });
+
+  it('deve permitir acesso de ALUNO de Fruticultura às suas rotas dedicadas e bloquear outros perfis', async () => {
+    vi.spyOn(turmaService, 'listarTurmasApi').mockResolvedValue([]);
+    vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-fruti',
+        nome: 'Aluno Fruticultura',
+        email: 'aluno.fruti@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    for (const [rota, texto] of [
+      ['/fruticultura/aluno/turmas', /minhas turmas de fruticultura/i],
+      ['/fruticultura/aluno/areas', /minhas áreas produtivas/i],
+      ['/fruticultura/aluno/colheita', /colheita das minhas áreas/i],
+      ['/fruticultura/aluno/modelos-culturas', /modelos de culturas frutíferas/i],
+      ['/fruticultura/aluno/irrigacao', /irrigação em desenvolvimento/i],
+    ] as const) {
+      window.history.pushState({}, '', rota);
+      const { unmount } = renderAppRoutes();
+      expect(await screen.findByRole('heading', { name: texto })).toBeInTheDocument();
+      expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+      unmount();
+    }
+
+    // Isolamento de UEP e perfil: Aluno de Olericultura e Professor de Fruticultura bloqueados nas rotas de Aluno Fruticultura
+    for (const userMock of [
+      {
+        token: 'token-aluno-oleri',
+        nome: 'Aluno Olericultura',
+        email: 'aluno.oleri@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+      {
+        token: 'token-prof-fruti',
+        nome: 'Prof Fruticultura',
+        email: 'prof.fruti@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+    ]) {
+      window.history.pushState({}, '', '/fruticultura/aluno/areas');
+      vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+        user: userMock,
+        isAuthenticated: true,
+        isLoading: false,
+        login: vi.fn(),
+        loginWithGoogle: vi.fn(),
+        logout: vi.fn(),
+      });
+
+      const { unmount } = renderAppRoutes();
+      expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+      unmount();
+    }
+  });
 });
