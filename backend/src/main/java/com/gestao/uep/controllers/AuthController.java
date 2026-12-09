@@ -29,6 +29,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -64,6 +65,7 @@ public class AuthController {
     private final EmailService emailService;
     private final GoogleIdentityService googleIdentityService;
     private final AuditoriaService auditoria;
+    private final TransactionOperations transacoes;
 
     public AuthController(
             AuthenticationManager authenticationManager,
@@ -74,7 +76,8 @@ public class AuthController {
             EmailVerificationTokenService verificationTokenService,
             EmailService emailService,
             GoogleIdentityService googleIdentityService,
-            AuditoriaService auditoria
+            AuditoriaService auditoria,
+            TransactionOperations transacoes
     ) {
         this.authenticationManager = authenticationManager;
         this.usuarioRepository = usuarioRepository;
@@ -85,6 +88,7 @@ public class AuthController {
         this.emailService = emailService;
         this.googleIdentityService = googleIdentityService;
         this.auditoria = auditoria;
+        this.transacoes = transacoes;
     }
 
     @GetMapping("/csrf")

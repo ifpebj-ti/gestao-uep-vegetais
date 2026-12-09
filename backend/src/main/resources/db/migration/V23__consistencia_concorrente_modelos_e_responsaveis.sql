@@ -1,3 +1,16 @@
+-- V8 replaced both cultivar names with the same scientific name. Restore the
+-- distinction before enforcing one model per UEP, culture and variety.
+UPDATE modelos_cultivo
+SET variedade = CASE id
+        WHEN '00000000-0000-0000-0000-000000000501' THEN 'Cucurbita pepo L. - Caserta'
+        WHEN '00000000-0000-0000-0000-000000000502' THEN 'Cucurbita pepo L. - Menina'
+    END
+WHERE id IN (
+    '00000000-0000-0000-0000-000000000501',
+    '00000000-0000-0000-0000-000000000502'
+)
+  AND lower(variedade) = 'cucurbita pepo l.';
+
 DO $$
 BEGIN
     IF EXISTS (
