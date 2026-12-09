@@ -40,10 +40,13 @@ FROM eclipse-temurin:25-jre-noble AS production
 
 WORKDIR /app
 
-# Atualiza os pacotes da base Ubuntu e remove os índices para não deixá-los na imagem.
+# Atualiza os pacotes de segurança da base Ubuntu (ex.: glibc/libc6/libc-bin/locales)
+# e limpa caches/índices do APT na mesma camada para manter a imagem enxuta e atualizada.
 RUN apt-get update \
-    && apt-get install -y --no-install-recommends wget \
-    && apt-get upgrade -y \
+    && DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y --no-install-recommends \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget \
+    && apt-get autoremove -y --purge \
+    && apt-get clean \
     && rm -rf /var/lib/apt/lists/*
 
 # Crie um usuário não-root para segurança
