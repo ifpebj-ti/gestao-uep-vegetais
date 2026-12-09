@@ -1,8 +1,10 @@
 import assert from 'node:assert/strict';
+import { spawnSync } from 'node:child_process';
 import fs from 'node:fs';
 import os from 'node:os';
 import path from 'node:path';
 import test from 'node:test';
+import { fileURLToPath } from 'node:url';
 
 import {
   ALLOWED_PUBLIC_BUNDLE_ITEMS,
@@ -102,4 +104,63 @@ test('falha explicitamente quando o diretorio dist nao existe ou nao contem JS',
     () => inspectFrontendBundle(emptyDist),
     /Nenhum arquivo JavaScript compilado encontrado/
   );
+});
+
+test('evita falsos positivos com rótulos institucionais genéricos, domínios fictícios de teste e arquivos não inspecionáveis', () => {
+  const distDir = createTempDist({
+    'index.html': '<!doctype html><html><body>IFPE Campus Belo Jardim - Terrarium</body></html>',
+    'assets/styles.css': '.hero{content:"IFPE Belo Jardim"}',
+    'assets/chunk.mjs': 'export const endpoints={api:"/api/turmas",label:"docente@instituicao.edu.br",test:"estudante@example.test"};',
+    'assets/ignore.svg': '<svg><!-- george@belojardim.ifpe.edu.br --></svg>',
+  });
+
+  const result = inspectFrontendBundle(distDir);
+  assert.equal(result.valid, true);
+  assert.equal(result.scannedFiles, 3);
+  assert.equal(result.jsFiles, 1);
+  assert.equal(result.violations.length, 0);
+});
+
+test('detecta vazamentos em chunks lazy (.mjs/.js), HTML, CSS e limita amostras por regra sem falhar', () => {
+  const distDir = createTempDist({
+    'index.html': '<!-- ADMIN_BOOTSTRAP_PASSWORD -->',
+    'nested/lazy-admin.mjs':
+      'const u={k:"JWT_SECRET",g:"-----BEGIN RSA PRIVATE KEY-----",a:"AKIAIOSFODNN7EXAMPLE1",b:"local-admin-1",v:"VITE_ENABLE_LOCAL_AUTH",c:"turma-frut-2026-1",d:"SEED_VINCULOS",e:"col-10",n1:"Ana Beatriz Souza",n2:"Carla Mendes",n3:"Roberto Almeida"};',
+    'nested/extra.css': '/* a1@ifpe.edu.br a2@ifpe.edu.br a3@ifpe.edu.br a4@ifpe.edu.br a5@ifpe.edu.br a6@ifpe.edu.br */',
+  });
+
+  const result = inspectFrontendBundle(distDir);
+  assert.equal(result.valid, false);
+  const rulesTriggered = new Set(result.violations.map((v) => v.ruleId));
+  assert.ok(rulesTriggered.has('secrets-and-credentials'));
+  assert.ok(rulesTriggered.has('demo-codes-and-local-auth'));
+  assert.ok(rulesTriggered.has('operational-seeds-and-predictable-ids'));
+  assert.ok(rulesTriggered.has('personal-operational-names'));
+  assert.ok(rulesTriggered.has('institutional-email'));
+
+  const emailViolation = result.violations.find((v) => v.ruleId === 'institutional-email');
+  assert.equal(emailViolation?.samples.length, 5);
+});
+
+test('CLI do gate retorna exit code 0 para bundle limpo e exit code 1 para bundle violado', () => {
+  const scriptPath = path.resolve(
+    path.dirname(fileURLToPath(import.meta.url)),
+    'check-frontend-bundle-security.mjs'
+  );
+
+  const cleanDist = createTempDist({
+    'index.html': '<!doctype html>',
+    'assets/index.js': 'console.log("Terrarium OK");',
+  });
+  const okRun = spawnSync(process.execPath, [scriptPath, cleanDist], { encoding: 'utf8' });
+  assert.equal(okRun.status, 0);
+  assert.match(okRun.stdout, /Frontend bundle security gate passed/);
+
+  const badDist = createTempDist({
+    'index.html': '<!doctype html>',
+    'assets/lazy.js': 'const cod="FRUT-102";',
+  });
+  const failRun = spawnSync(process.execPath, [scriptPath, badDist], { encoding: 'utf8' });
+  assert.equal(failRun.status, 1);
+  assert.match(failRun.stderr, /Frontend bundle security gate failed/);
 });

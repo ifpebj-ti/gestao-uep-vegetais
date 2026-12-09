@@ -1,9 +1,10 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import packageJson from '../../../../package.json';
 import { TerrariumMenu } from './TerrariumMenu';
 import { AuthProvider } from '../../../contexts/AuthContext';
+import * as AuthContextModule from '../../../contexts/AuthContext';
 
 describe('TerrariumMenu', () => {
   beforeEach(() => {
@@ -75,5 +76,53 @@ describe('TerrariumMenu', () => {
 
     expect(handleFocus).toHaveBeenCalledWith('agua');
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve exibir opções por papel autoritativo e aguardar logout assíncrono antes de navegar para /login', async () => {
+    const logoutMock = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-admin',
+        nome: 'Admin Sistema',
+        email: 'admin@example.test',
+        role: 'ADMIN',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: logoutMock,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/gestao-canteiros']}>
+        <TerrariumMenu isOpen={true} onClose={onClose} />
+        <Routes>
+          <Route path="/gestao-canteiros" element={<div data-testid="rota-gestao" />} />
+          <Route path="/admin" element={<div data-testid="rota-admin" />} />
+          <Route path="/olericultura/professor/turmas" element={<div data-testid="rota-turmas" />} />
+          <Route path="/mapa" element={<div data-testid="rota-mapa" />} />
+          <Route path="/login" element={<div data-testid="rota-login" />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Admin')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /painel do administrador/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /minhas turmas & códigos/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /painel do administrador/i }));
+    expect(screen.getByTestId('rota-admin')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /compostagem & minhocário/i }));
+    expect(screen.getByTestId('rota-mapa')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /sair da conta/i }));
+    await waitFor(() => {
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('rota-login')).toBeInTheDocument();
+    });
   });
 });

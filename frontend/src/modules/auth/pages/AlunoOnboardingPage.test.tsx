@@ -184,4 +184,84 @@ describe('AlunoOnboardingPage - Ingresso por Código de Turma sem UEP Prévia', 
     });
     expect(await screen.findByTestId('dest-login')).toBeInTheDocument();
   });
+
+  it('deve redirecionar automaticamente se o aluno autenticado já possuir UEP confirmada', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'jwt-aluno-com-uep',
+        nome: 'Estudante Vinculado',
+        email: 'estudante@example.test',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: mockLogout,
+      refreshSession: mockRefreshSession,
+    });
+
+    renderPage();
+
+    expect(await screen.findByTestId('dest-olericultura')).toBeInTheDocument();
+  });
+
+  it('deve validar envio vazio e tratar HTTP 400, 422, 500 e erro de rede sem redirecionar', async () => {
+    const entrarSpy = vi.spyOn(turmaService, 'entrarPorCodigo');
+    renderPage();
+
+    fireEvent.click(screen.getByRole('button', { name: /entrar na turma/i }));
+    expect(await screen.findByRole('alert')).toHaveTextContent(
+      /informe o código da turma fornecido pelo professor/i
+    );
+    expect(entrarSpy).not.toHaveBeenCalled();
+
+    fireEvent.change(screen.getByLabelText(/código da turma/i), { target: { value: 'AB12CD34' } });
+
+    entrarSpy
+      .mockRejectedValueOnce(new ApiError('', 400))
+      .mockRejectedValueOnce(new ApiError('Turma encerrada para matrícula', 422))
+      .mockRejectedValueOnce(new ApiError('', 500))
+      .mockRejectedValueOnce(new TypeError('Failed to fetch'));
+
+    const btn = screen.getByRole('button', { name: /entrar na turma/i });
+
+    fireEvent.click(btn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/código de turma inválido/i);
+
+    fireEvent.click(btn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/turma encerrada para matrícula/i);
+
+    fireEvent.click(btn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível concluir o ingresso/i);
+
+    fireEvent.click(btn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/failed to fetch/i);
+    expect(screen.queryByTestId('dest-olericultura')).not.toBeInTheDocument();
+  });
+
+  it('SEGURANÇA (Fail-Closed): não redireciona se GET /api/auth/me falhar após vínculo da turma', async () => {
+    vi.spyOn(turmaService, 'entrarPorCodigo').mockResolvedValue({
+      id: 'turma-uuid-4',
+      codigo: 'CD56EF78',
+      nome: 'Turma Olericultura',
+      professorId: 'prof-uuid-4',
+      professorNome: 'Docente',
+      uep: 'olericultura',
+      anoSemestre: '2026.2',
+      quantidadeAlunos: 2,
+      criadaEm: '2026-12-08T10:00:00Z',
+    });
+    mockRefreshSession.mockRejectedValueOnce(new Error('Falha ao consultar /api/auth/me'));
+
+    renderPage();
+
+    fireEvent.change(screen.getByLabelText(/código da turma/i), { target: { value: 'CD56EF78' } });
+    fireEvent.click(screen.getByRole('button', { name: /entrar na turma/i }));
+
+    expect(await screen.findByRole('alert')).toHaveTextContent(/falha ao consultar \/api\/auth\/me/i);
+    expect(screen.queryByTestId('dest-olericultura')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dest-fruticultura')).not.toBeInTheDocument();
+  });
 });

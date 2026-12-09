@@ -1,8 +1,10 @@
-import { render, screen } from '@testing-library/react';
+import { render, screen, cleanup } from '@testing-library/react';
 import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import AppRoutes from './AppRoutes';
 import * as AuthContextModule from '../contexts/AuthContext';
 import { fruticulturaService } from '../services/fruticulturaService';
+import { turmaService } from '../services/turmaService';
+import { canteiroService } from '../services/canteiroService';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 // Mock Three.js / Canvas heavy components to speed up route testing
@@ -24,6 +26,16 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       import('../modules/fruticultura/pages/PomarPage'),
       import('../modules/fruticultura/pages/professor/SalaEquipamentosPage'),
       import('../modules/fruticultura/pages/professor/ConfiguracoesPomarLayoutPage'),
+      import('../modules/auth/pages/ForgotPasswordPage'),
+      import('../modules/auth/pages/ConfirmEmailPage'),
+      import('../modules/auth/pages/AcceptInvitationPage'),
+      import('../modules/olericultura/pages/professor/TurmasProfessorPage'),
+      import('../modules/olericultura/pages/professor/TurmaDetalheProfessorPage'),
+      import('../modules/olericultura/pages/professor/CanteiroDetailPage'),
+      import('../modules/olericultura/pages/professor/GestaoCanteirosPage'),
+      import('../modules/olericultura/pages/professor/ColheitaPage'),
+      import('../modules/olericultura/pages/professor/ConfiguracoesLayoutPage'),
+      import('../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage'),
     ]);
   }, 30000);
 
@@ -491,5 +503,119 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     expect(await screen.findByText(/sala de equipamentos & insumos/i)).toBeInTheDocument();
     expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+  });
+
+  it('deve carregar rotas públicas lazy (/forgot-password, /confirm-email e /aceitar-convite)', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: null,
+      isAuthenticated: false,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    window.history.pushState({}, '', '/forgot-password');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /recuperar senha/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/confirm-email');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /ative seu acesso/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/aceitar-convite');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /defina sua senha/i }, { timeout: 10000 })).toBeInTheDocument();
+  });
+
+  it('deve carregar módulos lazy de Olericultura para PROFESSOR (turmas, detalhe, cronograma, colheita, canteiro e configurações)', async () => {
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getFicha').mockRejectedValue(new Error('sem ficha'));
+    vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getAlunos').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof-oleri',
+        nome: 'Docente Olericultura',
+        email: 'docente@example.test',
+        role: 'PROFESSOR',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    window.history.pushState({}, '', '/olericultura/professor/turmas');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /minhas turmas & códigos de acesso/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/turmas/turma-inexistente');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /turma não encontrada/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/colheita');
+    renderAppRoutes();
+    expect(await screen.findByText(/colheita e produção por vegetal \(kg\)/i, {}, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/cronograma');
+    renderAppRoutes();
+    expect(await screen.findByText(/gestão de canteiros • turmas/i, {}, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/configuracoes');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /editor visual de layout 3d/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/canteiro/c-01');
+    renderAppRoutes();
+    expect((await screen.findAllByText(/ficha de campo/i, {}, { timeout: 10000 })).length).toBeGreaterThan(0);
+  });
+
+  it('SEGURANÇA: adulterar terrarium_selected_uep em storage não libera rota de Fruticultura para ALUNO de Olericultura', async () => {
+    sessionStorage.setItem('terrarium_selected_uep', 'fruticultura');
+    localStorage.setItem('terrarium_selected_uep', 'fruticultura');
+    window.history.pushState({}, '', '/fruticultura/aluno/pomar');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-oleri',
+        nome: 'Estudante Horta',
+        email: 'estudante@example.test',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(await screen.findByText('Permissão Insuficiente', {}, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('pomar-map-mock')).not.toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/aluno/canteiro/c-01');
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getFicha').mockRejectedValue(new Error('erro'));
+    vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+
+    renderAppRoutes();
+    expect((await screen.findAllByText(/ficha de campo/i, {}, { timeout: 10000 })).length).toBeGreaterThan(0);
   });
 });
