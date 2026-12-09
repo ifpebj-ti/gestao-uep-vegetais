@@ -4,6 +4,7 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { AlunoCanteiroDetailPage } from './AlunoCanteiroDetailPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
 import { canteiroService, FichaCampoApi } from '../../../../services/canteiroService';
+import { turmaService } from '../../../../services/turmaService';
 
 const fichaApi = (overrides: Partial<FichaCampoApi> = {}): FichaCampoApi => ({
   canteiroId: 'c-01',
@@ -59,6 +60,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     vi.spyOn(canteiroService, 'getFicha').mockResolvedValue(fichaApi());
     vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
     vi.spyOn(canteiroService, 'saveFicha').mockImplementation(async (_id, ficha) => fichaApi(ficha));
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
@@ -155,13 +157,20 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     expect(screen.getByText('Batata')).toBeInTheDocument();
   });
 
-  it('sinaliza falha do histórico da API sem remover a linha do tempo local de tarefas', async () => {
+  it('sinaliza falha do histórico da API sem remover registros locais criados pelo usuário', async () => {
+    turmaService.registrarAcaoHistorico({
+      canteiroId: 'c-01',
+      alunoEmail: 'estudante@example.test',
+      alunoNome: 'Estudante Teste',
+      acao: 'Irrigação verificada',
+      detalhes: 'Registro local criado na sessão de teste.',
+    });
     vi.mocked(canteiroService.getHistorico).mockRejectedValue(new Error('Servidor indisponível'));
     renderComponent();
     fireEvent.click(screen.getByRole('button', { name: /linha do tempo & histórico/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível carregar as alterações da ficha/i);
-    expect(screen.getByText('Transplantio Concluído')).toBeInTheDocument();
+    expect(screen.getByText('Irrigação verificada')).toBeInTheDocument();
   });
 
   it('deve exibir a aba de Ficha de Campo de Olericultura e carregar dados do servidor', async () => {

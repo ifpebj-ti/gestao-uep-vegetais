@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it, vi } from 'vitest';
+import { describe, beforeEach, expect, it, vi } from 'vitest';
 import { apiClient } from './apiClient';
 import { canteiroService, FichaCampoApi } from './canteiroService';
 
@@ -81,6 +81,43 @@ describe('canteiroService ficha API', () => {
       modeloCultivoId: ficha.modeloCultivoId,
       areaCanteiroM2: ficha.areaCanteiroM2,
       plantasPorCanteiroValor: ficha.plantasPorCanteiroValor,
+    });
+  });
+
+  it('consulta getCanteiros, getModelosCultivo, updateModeloCultivo, getResponsaveis, getAlunos e saveResponsaveis', async () => {
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue([]);
+    const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValue({ id: 'modelo-1' });
+
+    await canteiroService.getCanteiros();
+    expect(getSpy).toHaveBeenCalledWith('/canteiros');
+
+    await canteiroService.getModelosCultivo();
+    expect(getSpy).toHaveBeenCalledWith('/modelos-cultivo');
+
+    await canteiroService.getResponsaveis('c-01');
+    expect(getSpy).toHaveBeenCalledWith('/canteiros/c-01/responsaveis');
+
+    await canteiroService.getAlunos();
+    expect(getSpy).toHaveBeenCalledWith('/usuarios/alunos');
+
+    const modeloPayload = {
+      cultura: 'Alface',
+      variedade: 'Crespa',
+      espacamentoLinhasM: 0.25,
+      espacamentoPlantasM: 0.25,
+      produtividadeKgPorPlanta: 0.3,
+      pesoMedioKgPorUnidade: null,
+      pesoMedioKgPorPlanta: 0.3,
+      unidadeProducao: 'KG' as const,
+      fatorAproveitamento: 0.85,
+      ativo: true,
+    };
+    await canteiroService.updateModeloCultivo('modelo-1', modeloPayload);
+    expect(putSpy).toHaveBeenCalledWith('/modelos-cultivo/modelo-1', modeloPayload);
+
+    await canteiroService.saveResponsaveis('c-01', ['aluno-1', 'aluno-2']);
+    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-01/responsaveis', {
+      alunoIds: ['aluno-1', 'aluno-2'],
     });
   });
 });

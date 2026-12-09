@@ -54,6 +54,10 @@ jobs:
       - name: Validate Release Metadata
         run: node .github/scripts/validate-release-version.mjs
 
+      # Executa testes unitarios do gate de seguranca do bundle frontend
+      - name: Run Frontend Bundle Security Gate Tests
+        run: node --test .github/scripts/check-frontend-bundle-security.test.mjs
+
       # Executa testes unitarios dos scripts de composicao e integridade de homologacao
       - name: Run Homologation Script Tests
         shell: bash
@@ -119,6 +123,10 @@ jobs:
       - name: Validate Frontend Build
         working-directory: ./frontend
         run: npm run build
+
+      # Impede regressao de contas institucionais, seeds, segredos e regras de autorizacao no bundle publico
+      - name: Verify Frontend Bundle Security
+        run: node .github/scripts/check-frontend-bundle-security.mjs frontend/dist
 
   # ============================================================
   # 2. Build Multi-Arch (amd64/arm64), Varredura Trivy e GHCR

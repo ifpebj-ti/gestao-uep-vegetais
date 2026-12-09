@@ -1429,7 +1429,26 @@ describe('AuthContext - Suíte de Testes Reais do AuthProvider', () => {
       resolveAuthMe = resolve;
     });
 
-    vi.stubGlobal('fetch', vi.fn().mockReturnValue(authMePromise));
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/auth/csrf')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-logout-token' }),
+          });
+        }
+        if (url.includes('/auth/logout')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ message: 'Sessao encerrada com sucesso' }),
+          });
+        }
+        return authMePromise;
+      })
+    );
 
     render(
       <AuthProvider>
@@ -1814,6 +1833,168 @@ describe('AuthContext - Suíte de Testes Reais do AuthProvider', () => {
     expect(screen.queryByText('Área Secreta do Administrador')).not.toBeInTheDocument();
     expect(localStorage.getItem(APP_CONFIG.storageKeys.session)).toBeNull();
     expect(sessionStorage.getItem(APP_CONFIG.storageKeys.session)).toBeNull();
+    expect(authService.getSession()).toBeNull();
+  });
+
+  it('26. refreshSession deve atualizar user.uep via /api/auth/me e tratar sessão ausente', async () => {
+    const tokenInicial = createTestJwt({
+      sub: 'novo@example.test',
+      role: 'ALUNO',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    authService.saveSession({
+      token: tokenInicial,
+      nome: 'Estudante',
+      email: 'novo@example.test',
+      role: 'ALUNO',
+    });
+
+    let chamadaMe = 0;
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/auth/me')) {
+          chamadaMe++;
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              email: 'novo@example.test',
+              nome: 'Estudante',
+              role: 'ALUNO',
+              uep: chamadaMe === 1 ? null : 'fruticultura',
+            }),
+          });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      })
+    );
+
+    const RefreshConsumer: React.FC = () => {
+      const { user, refreshSession, logout } = useAuth();
+      const [uepConfirmada, setUepConfirmada] = React.useState('AGUARDANDO');
+      return (
+        <div>
+          <div data-testid="ctx-uep">{user?.uep ?? 'SEM_UEP'}</div>
+          <div data-testid="refreshed-uep">{uepConfirmada}</div>
+          <button
+            type="button"
+            data-testid="btn-refresh"
+            onClick={async () => {
+              const res = await refreshSession?.();
+              setUepConfirmada(res?.uep ?? 'NULA');
+            }}
+          >
+            Refresh
+          </button>
+          <button type="button" data-testid="btn-logout-refresh" onClick={() => void logout()}>
+            Logout
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <AuthProvider>
+        <RefreshConsumer />
+      </AuthProvider>
+    );
+
+    await waitFor(() => {
+      expect(screen.getByTestId('ctx-uep').textContent).toBe('SEM_UEP');
+    });
+
+    await act(async () => {
+      screen.getByTestId('btn-refresh').click();
+    });
+
+    expect(screen.getByTestId('ctx-uep').textContent).toBe('fruticultura');
+    expect(screen.getByTestId('refreshed-uep').textContent).toBe('fruticultura');
+
+    // Após logout, refreshSession sem sessão deve retornar null com fail-closed
+    await act(async () => {
+      screen.getByTestId('btn-logout-refresh').click();
+    });
+    await act(async () => {
+      screen.getByTestId('btn-refresh').click();
+    });
+    expect(screen.getByTestId('refreshed-uep').textContent).toBe('NULA');
+    expect(screen.getByTestId('ctx-uep').textContent).toBe('SEM_UEP');
+  });
+
+  it('27. loginWithGoogle e useAuth fora de AuthProvider devem respeitar comportamento fail-closed', async () => {
+    const SemAuth: React.FC = () => {
+      useAuth();
+      return null;
+    };
+    expect(() => render(<SemAuth />)).toThrow(/useAuth deve ser utilizado dentro de um <AuthProvider>/i);
+
+    const googleToken = createTestJwt({
+      sub: 'aluno@example.test',
+      role: 'ALUNO',
+      exp: Math.floor(Date.now() / 1000) + 3600,
+    });
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((url: string) => {
+        if (url.includes('/auth/csrf')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-tok' }),
+          });
+        }
+        if (url.includes('/auth/login/google')) {
+          return Promise.resolve({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              token: googleToken,
+              nome: 'Estudante Google',
+              email: 'aluno@example.test',
+              role: 'ALUNO',
+            }),
+          });
+        }
+        if (url.includes('/auth/me')) {
+          return Promise.resolve({ ok: false, status: 401, json: async () => ({}) });
+        }
+        return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+      })
+    );
+
+    const GoogleErrorConsumer: React.FC = () => {
+      const { loginWithGoogle } = useAuth();
+      const [erroMsg, setErroMsg] = React.useState('');
+      return (
+        <div>
+          <div data-testid="google-err">{erroMsg}</div>
+          <button
+            type="button"
+            data-testid="btn-google-fail"
+            onClick={() => {
+              loginWithGoogle('cred').catch((e: Error) => setErroMsg(e.message));
+            }}
+          >
+            Google
+          </button>
+        </div>
+      );
+    };
+
+    render(
+      <AuthProvider>
+        <GoogleErrorConsumer />
+      </AuthProvider>
+    );
+
+    await act(async () => {
+      screen.getByTestId('btn-google-fail').click();
+    });
+
+    await waitFor(() => {
+      expect(screen.getByTestId('google-err').textContent).toMatch(/validar o perfil autoritativo/i);
+    });
     expect(authService.getSession()).toBeNull();
   });
 });

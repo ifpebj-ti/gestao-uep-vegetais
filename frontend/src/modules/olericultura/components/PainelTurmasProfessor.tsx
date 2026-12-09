@@ -1,4 +1,4 @@
-import React, { useState, useContext } from 'react';
+import React, { useState, useEffect, useCallback } from 'react';
 import {
   Users,
   Plus,
@@ -6,11 +6,14 @@ import {
   CheckCircle2,
   X,
   AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { Button } from '../../../components/Button';
-import { Turma, turmaService } from '../../../services/turmaService';
-import { useAuth } from '../../../contexts/AuthContext';
-import { UepContext } from '../../../contexts/UepContext';
+import {
+  Turma,
+  obterAnoSemestreAtual,
+  turmaService,
+} from '../../../services/turmaService';
 
 interface PainelTurmasProfessorProps {
   isOpen: boolean;
@@ -21,21 +24,35 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
   isOpen,
   onClose,
 }) => {
-  const { user } = useAuth();
-  const uepCtx = useContext(UepContext);
-  const selectedUep = uepCtx?.selectedUep || 'olericultura';
-
-  const professorEmail = user?.email || '';
-  const professorNome = user?.nome || 'Professor';
-
-  const [turmas, setTurmas] = useState<Turma[]>(() =>
-    turmaService.listarTurmasPorProfessor(professorEmail)
-  );
-
+  const [turmas, setTurmas] = useState<Turma[]>([]);
+  const [carregando, setCarregando] = useState(false);
   const [modalNovaTurma, setModalNovaTurma] = useState(false);
   const [nomeTurma, setNomeTurma] = useState('');
+  const [anoSemestre, setAnoSemestre] = useState(() => obterAnoSemestreAtual());
+  const [salvando, setSalvando] = useState(false);
   const [copiadoId, setCopiadoId] = useState<string | null>(null);
-  const [erro, setErro] = useState<string | null>(null);
+  const [erroLista, setErroLista] = useState<string | null>(null);
+  const [erroModal, setErroModal] = useState<string | null>(null);
+
+  const carregarTurmas = useCallback(async () => {
+    setCarregando(true);
+    setErroLista(null);
+    try {
+      const lista = await turmaService.listarTurmas();
+      setTurmas(lista);
+    } catch (err: unknown) {
+      setTurmas([]);
+      setErroLista(err instanceof Error && err.message ? err.message : 'Falha ao carregar turmas.');
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
+
+  useEffect(() => {
+    if (isOpen) {
+      void carregarTurmas();
+    }
+  }, [isOpen, carregarTurmas]);
 
   if (!isOpen) return null;
 
@@ -45,28 +62,36 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
     setTimeout(() => setCopiadoId(null), 2500);
   };
 
-  const handleCriarTurma = (e: React.FormEvent) => {
+  const handleCriarTurma = async (e: React.FormEvent) => {
     e.preventDefault();
-    setErro(null);
+    setErroModal(null);
 
     const nome = nomeTurma.trim();
+    const semestre = anoSemestre.trim();
     if (!nome) {
-      setErro('Digite o nome da disciplina/turma.');
+      setErroModal('Digite o nome da disciplina/turma.');
+      return;
+    }
+    if (!semestre) {
+      setErroModal('Informe o ano/semestre.');
       return;
     }
 
+    setSalvando(true);
     try {
-      turmaService.criarTurma({
+      const nova = await turmaService.criarTurma({
         nome,
-        professorEmail,
-        professorNome,
-        uep: selectedUep || 'olericultura',
+        anoSemestre: semestre,
       });
-      setTurmas(turmaService.listarTurmasPorProfessor(professorEmail));
+      setTurmas((prev) => [nova, ...prev]);
+      setErroLista(null);
       setNomeTurma('');
+      setAnoSemestre(obterAnoSemestreAtual());
       setModalNovaTurma(false);
     } catch (err: unknown) {
-      setErro(err instanceof Error ? err.message : 'Falha ao criar turma.');
+      setErroModal(err instanceof Error && err.message ? err.message : 'Falha ao criar turma.');
+    } finally {
+      setSalvando(false);
     }
   };
 
@@ -92,6 +117,8 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
             </div>
           </div>
           <button
+            type="button"
+            aria-label="Fechar painel de turmas"
             onClick={onClose}
             className="rounded-xl p-2 text-slate-400 hover:bg-slate-100 hover:text-slate-600"
           >
@@ -100,12 +127,36 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
         </div>
 
         <div className="py-4 text-xs text-slate-500 shrink-0">
-          Passe o <strong>Código Curto</strong> no quadro da sala de aula. Ao digitar o código, os alunos entram direto na sua UEP e têm seus canteiros liberados!
+          Compartilhe o <strong>código de acesso</strong> da turma em sala. Ao informar o código, os estudantes vinculam sua conta à sua UEP.
         </div>
 
         {/* Lista de Turmas Criadas */}
         <div className="flex-1 overflow-y-auto space-y-3 pr-1">
-          {turmas.length === 0 ? (
+          {carregando ? (
+            <div
+              role="status"
+              className="rounded-2xl border border-stone-200 p-8 text-center text-xs text-slate-500"
+            >
+              Carregando turmas...
+            </div>
+          ) : erroLista ? (
+            <div
+              role="alert"
+              className="rounded-2xl border border-red-200 bg-red-50/70 p-6 text-center space-y-3"
+            >
+              <AlertCircle className="mx-auto h-6 w-6 text-red-600" />
+              <p className="text-xs font-semibold text-red-900">{erroLista}</p>
+              <Button
+                type="button"
+                variant="outline"
+                size="sm"
+                onClick={() => void carregarTurmas()}
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              >
+                Tentar novamente
+              </Button>
+            </div>
+          ) : turmas.length === 0 ? (
             <div className="rounded-2xl border border-dashed border-stone-300 p-8 text-center text-xs text-slate-400">
               Você ainda não tem turmas cadastradas. Clique no botão abaixo para gerar seu primeiro código!
             </div>
@@ -125,8 +176,8 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
                     </span>
                   </div>
                   <p className="mt-1 text-xs text-slate-400">
-                    Criada em {new Date(turma.criadaEm).toLocaleDateString('pt-BR')} &bull;{' '}
-                    {turma.canteirosIds.length} canteiros atribuídos
+                    {turma.anoSemestre} &bull; {turma.quantidadeAlunos} aluno(s) &bull; Criada em{' '}
+                    {new Date(turma.criadaEm).toLocaleDateString('pt-BR')}
                   </p>
                 </div>
 
@@ -171,7 +222,10 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
             type="button"
             variant="primary"
             size="md"
-            onClick={() => setModalNovaTurma(true)}
+            onClick={() => {
+              setErroModal(null);
+              setModalNovaTurma(true);
+            }}
             leftIcon={<Plus className="h-4 w-4" />}
           >
             Criar Nova Turma
@@ -187,26 +241,54 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
               Criar Nova Turma
             </h3>
             <p className="text-xs text-slate-500 mt-1">
-              O sistema irá gerar um código curto aleatório exclusivo para esta turma.
+              O servidor gerará automaticamente um código exclusivo de 8 caracteres para esta turma.
             </p>
 
-            {erro && (
-              <div className="mt-3 flex items-center gap-2 rounded-xl bg-red-50 p-2.5 text-xs text-red-800 border border-red-200">
+            {erroModal && (
+              <div
+                role="alert"
+                className="mt-3 flex items-center gap-2 rounded-xl bg-red-50 p-2.5 text-xs text-red-800 border border-red-200"
+              >
                 <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-                <span>{erro}</span>
+                <span>{erroModal}</span>
               </div>
             )}
 
             <form onSubmit={handleCriarTurma} className="mt-4 space-y-4">
               <div>
-                <label className="block text-xs font-bold uppercase text-slate-600">
+                <label
+                  htmlFor="painel-turma-nome"
+                  className="block text-xs font-bold uppercase text-slate-600"
+                >
                   Nome da Turma / Disciplina
                 </label>
                 <input
+                  id="painel-turma-nome"
                   type="text"
+                  maxLength={120}
                   value={nomeTurma}
                   onChange={(e) => setNomeTurma(e.target.value)}
-                  placeholder="Ex: Olericultura Geral 2026.1"
+                  disabled={salvando}
+                  placeholder="Ex: Olericultura Geral 2026.2"
+                  className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#27633b] focus:bg-white focus:outline-hidden"
+                />
+              </div>
+
+              <div>
+                <label
+                  htmlFor="painel-turma-semestre"
+                  className="block text-xs font-bold uppercase text-slate-600"
+                >
+                  Ano / Semestre
+                </label>
+                <input
+                  id="painel-turma-semestre"
+                  type="text"
+                  maxLength={20}
+                  value={anoSemestre}
+                  onChange={(e) => setAnoSemestre(e.target.value)}
+                  disabled={salvando}
+                  placeholder="Ex: 2026.2"
                   className="mt-1 w-full rounded-xl border border-slate-200 bg-slate-50 px-3.5 py-2.5 text-sm text-slate-900 focus:border-[#27633b] focus:bg-white focus:outline-hidden"
                 />
               </div>
@@ -216,11 +298,12 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
                   type="button"
                   variant="secondary"
                   size="sm"
+                  disabled={salvando}
                   onClick={() => setModalNovaTurma(false)}
                 >
                   Cancelar
                 </Button>
-                <Button type="submit" variant="primary" size="sm">
+                <Button type="submit" variant="primary" size="sm" isLoading={salvando}>
                   Salvar e Gerar Código
                 </Button>
               </div>
@@ -231,4 +314,3 @@ export const PainelTurmasProfessor: React.FC<PainelTurmasProfessorProps> = ({
     </div>
   );
 };
-

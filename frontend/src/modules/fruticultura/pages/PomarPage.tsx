@@ -32,7 +32,7 @@ import { QuadraPomarLayoutCompat } from '../../../types/fruticultura';
 import { ApiError } from '../../../services/apiClient';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
-import { identifyRoleByEmail } from '../../auth/utils/roleIdentifier';
+import { resolveAuthoritativeRole } from '../../auth/utils/roleIdentifier';
 
 interface PomarErrorState {
   status?: number;
@@ -52,7 +52,7 @@ export const PomarPage: React.FC = () => {
   const [selectedQuadraId, setSelectedQuadraId] = useState<string | null>(null);
   const [activePreset, setActivePreset] = useState<'isometric' | 'topdown' | 'ground'>('isometric');
 
-  const role = user ? identifyRoleByEmail(user.email, user.role) : 'ALUNO';
+  const role = resolveAuthoritativeRole(user?.role);
   const isAluno = role === 'ALUNO';
   const isProfessor = role === 'PROFESSOR';
 

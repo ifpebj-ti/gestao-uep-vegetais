@@ -1,6 +1,6 @@
-import { render, screen, fireEvent } from '@testing-library/react';
+import { render, screen, fireEvent, waitFor } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter } from 'react-router-dom';
+import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { PomarMenu } from './PomarMenu';
 import * as AuthContextModule from '../../../contexts/AuthContext';
 
@@ -91,5 +91,53 @@ describe('PomarMenu', () => {
     fireEvent.click(btnFechar);
 
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve navegar para Mapa, Equipamentos, Configurações e aguardar logout revogado antes de ir para /login', async () => {
+    const logoutMock = vi.fn().mockResolvedValue(undefined);
+    const onClose = vi.fn();
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof',
+        nome: 'Docente Fruticultura',
+        email: 'docente@example.test',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: logoutMock,
+    });
+
+    render(
+      <MemoryRouter initialEntries={['/fruticultura/professor/pomar']}>
+        <PomarMenu isOpen={true} onClose={onClose} />
+        <Routes>
+          <Route path="/fruticultura/professor/pomar" element={<div data-testid="rota-pomar" />} />
+          <Route path="/fruticultura/professor/equipamentos" element={<div data-testid="rota-equip" />} />
+          <Route path="/fruticultura/professor/configuracoes" element={<div data-testid="rota-config" />} />
+          <Route path="/login" element={<div data-testid="rota-login" />} />
+        </Routes>
+      </MemoryRouter>
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /mapa do pomar/i }));
+    expect(screen.getByTestId('rota-pomar')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /materiais & equipamentos/i }));
+    expect(screen.getByTestId('rota-equip')).toBeInTheDocument();
+
+    fireEvent.click(screen.getByRole('button', { name: /configurações & layout 3d/i }));
+    expect(screen.getByTestId('rota-config')).toBeInTheDocument();
+    expect(onClose).toHaveBeenCalledTimes(3);
+
+    fireEvent.click(screen.getByRole('button', { name: /sair da conta/i }));
+    await waitFor(() => {
+      expect(logoutMock).toHaveBeenCalledTimes(1);
+      expect(screen.getByTestId('rota-login')).toBeInTheDocument();
+    });
   });
 });

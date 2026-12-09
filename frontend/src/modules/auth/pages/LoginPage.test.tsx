@@ -29,6 +29,7 @@ describe('LoginPage', () => {
                 <Route path="/fruticultura/aluno/equipamentos" element={<div data-testid="dest-frut-aluno-equip" />} />
                 <Route path="/olericultura/professor/mapa" element={<div data-testid="dest-oleri-prof-mapa" />} />
                 <Route path="/olericultura/aluno/mapa" element={<div data-testid="dest-oleri-aluno-mapa" />} />
+                <Route path="/aluno/entrar-turma" element={<div data-testid="dest-aluno-onboarding" />} />
                 <Route path="/admin" element={<div data-testid="dest-admin" />} />
               </Routes>
             </GoogleOAuthProvider>
@@ -270,7 +271,7 @@ describe('LoginPage', () => {
     expect(await screen.findByTestId('dest-oleri-aluno-mapa')).toBeInTheDocument();
   });
 
-  it('não deve confiar em fromPath de Fruticultura quando user.uep não estiver confirmada', async () => {
+  it('não deve confiar em fromPath de Fruticultura quando user.uep não estiver confirmada e deve direcionar ALUNO para onboarding', async () => {
     mockSuccessfulLogin({
       token: 'mock-aluno-sem-uep',
       nome: 'Estudante Sem UEP',
@@ -282,7 +283,8 @@ describe('LoginPage', () => {
     renderLoginPage({ from: { pathname: '/fruticultura/aluno/pomar' } });
     submitCredentials('novo@discente.ifpe.edu.br');
 
-    expect(await screen.findByTestId('dest-oleri-aluno-mapa')).toBeInTheDocument();
+    expect(await screen.findByTestId('dest-aluno-onboarding')).toBeInTheDocument();
     expect(screen.queryByTestId('dest-frut-aluno-pomar')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dest-oleri-aluno-mapa')).not.toBeInTheDocument();
   });
 });

@@ -61,11 +61,55 @@ describe('authService', () => {
     expect(authService.isAuthenticated()).toBe(false);
   });
 
-  it('deve limpar o storage ao executar logout', () => {
+  it('deve revogar a sessão no servidor via POST /api/auth/logout com CSRF e limpar o storage em finally', async () => {
     authService.saveSession(mockSession);
     expect(authService.isAuthenticated()).toBe(true);
 
-    authService.logout();
+    let tokenPresenteDuranteLogout = false;
+    const fetchMock = vi.fn().mockImplementation((url: string) => {
+      if (url.includes('/auth/csrf')) {
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-logout-token' }),
+        });
+      }
+      if (url.includes('/auth/logout')) {
+        tokenPresenteDuranteLogout = Boolean(sessionStorage.getItem(APP_CONFIG.storageKeys.session));
+        return Promise.resolve({
+          ok: true,
+          status: 200,
+          json: async () => ({ message: 'Sessao encerrada com sucesso' }),
+        });
+      }
+      return Promise.resolve({ ok: true, status: 200, json: async () => ({}) });
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    await authService.logout();
+
+    expect(tokenPresenteDuranteLogout).toBe(true);
+    expect(fetchMock).toHaveBeenCalledWith(
+      expect.stringContaining('/auth/logout'),
+      expect.objectContaining({
+        method: 'POST',
+        credentials: 'include',
+      })
+    );
+    const logoutCall = fetchMock.mock.calls.find(([url]) => String(url).includes('/auth/logout'));
+    const logoutHeaders = new Headers(logoutCall?.[1]?.headers);
+    expect(logoutHeaders.get('Authorization')).toBe(`Bearer ${mockSession.token}`);
+    expect(logoutHeaders.get('X-XSRF-TOKEN')).toBe('csrf-logout-token');
+    expect(authService.getSession()).toBeNull();
+    expect(authService.isAuthenticated()).toBe(false);
+  });
+
+  it('deve concluir o logout local em finally mesmo quando POST /api/auth/logout falhar por rede', async () => {
+    authService.saveSession(mockSession);
+    vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('Failed to fetch')));
+
+    await authService.logout();
+
     expect(authService.getSession()).toBeNull();
     expect(authService.isAuthenticated()).toBe(false);
   });
@@ -300,6 +344,270 @@ describe('authService', () => {
       expect(session).toBeNull();
     });
 
+    it('SEGURANÇA: logout deve limpar todo o storage local mesmo quando /auth/logout retornar HTTP 500 ou /auth/csrf falhar', async () => {
+      authService.saveSession(mockSession, true);
+      localStorage.setItem('terrarium_admin_professores', '[]');
+      localStorage.setItem('terrarium_turmas', '[]');
+      localStorage.setItem('terrarium_selected_uep', 'fruticultura');
+      localStorage.setItem('terrarium_canteiro_layout', '{"canteiros":[]}');
+      sessionStorage.setItem('temp_flag', '1');
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockImplementation((url: string) => {
+          if (url.includes('/auth/csrf')) {
+            return Promise.resolve({
+              ok: true,
+              status: 200,
+              json: async () => ({ headerName: 'X-XSRF-TOKEN', token: 'csrf-500' }),
+            });
+          }
+          return Promise.resolve({
+            ok: false,
+            status: 500,
+            json: async () => ({ erro: 'Erro interno' }),
+          });
+        })
+      );
+
+      await authService.logout();
+
+      expect(authService.getSession()).toBeNull();
+      expect(localStorage.getItem('terrarium_admin_professores')).toBeNull();
+      expect(localStorage.getItem('terrarium_turmas')).toBeNull();
+      expect(localStorage.getItem('terrarium_selected_uep')).toBeNull();
+      expect(sessionStorage.getItem('temp_flag')).toBeNull();
+      expect(localStorage.getItem('terrarium_canteiro_layout')).toBe('{"canteiros":[]}');
+
+      authService.saveSession(mockSession);
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({ ok: false, status: 503, json: async () => ({}) })
+      );
+
+      await authService.logout();
+      expect(authService.getSession()).toBeNull();
+    });
+
+    it('logout sem token ou com storage corrompido não deve chamar /auth/logout e deve limpar chaves residuais', async () => {
+      localStorage.setItem(APP_CONFIG.storageKeys.session, '{json-corrompido');
+      const fetchSpy = vi.fn();
+      vi.stubGlobal('fetch', fetchSpy);
+
+      await authService.logout();
+
+      expect(fetchSpy).not.toHaveBeenCalled();
+      expect(localStorage.getItem(APP_CONFIG.storageKeys.session)).toBeNull();
+    });
+
+    it('SEGURANÇA: getSession deve sobrepor uep adulterada em storage pela claim do JWT', () => {
+      const header = btoa(JSON.stringify({ alg: 'HS256', typ: 'JWT' }));
+      const payload = btoa(
+        JSON.stringify({
+          sub: 'estudante@example.test',
+          role: 'ALUNO',
+          uep: 'olericultura',
+          nome: 'Estudante',
+          exp: Math.floor(Date.now() / 1000) + 3600,
+        })
+      );
+      const jwt = `${header}.${payload}.sig`;
+      localStorage.setItem(
+        APP_CONFIG.storageKeys.session,
+        JSON.stringify({
+          token: jwt,
+          nome: 'Estudante',
+          email: 'estudante@example.test',
+          role: 'ADMIN',
+          uep: 'fruticultura',
+        })
+      );
+
+      const session = authService.getSession();
+      expect(session?.role).toBe('ALUNO');
+      expect(session?.uep).toBe('olericultura');
+    });
+
+    it('saveSession deve rejeitar token vazio, JWT malformado/expirado ou JWT sem papel válido', () => {
+      expect(() => authService.saveSession({ token: '   ', nome: 'A', email: 'a@test' })).toThrow(
+        /sessão inválida/i
+      );
+      expect(() =>
+        authService.saveSession({
+          token: 'invalido.jwt.aqui',
+          nome: 'A',
+          email: 'a@test',
+          role: 'ALUNO',
+        })
+      ).toThrow(/expirado ou malformado/i);
+
+      const noRoleJwt = buildMockJwt('a@test', 'SUPERADMIN');
+      expect(() =>
+        authService.saveSession({ token: noRoleJwt, nome: 'A', email: 'a@test' })
+      ).toThrow(/sessão inválida/i);
+    });
+
+    it('login, loginWithGoogle, register, confirmEmail e resendConfirmation devem tratar erros HTTP e de rede', async () => {
+      // Rede offline em login e Google
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValue(new TypeError('offline')));
+      await expect(authService.login({ email: 'a@b.c', senha: '123' })).rejects.toThrow(
+        /conectar ao servidor/i
+      );
+      await expect(authService.loginWithGoogle('cred')).rejects.toThrow(/conectar ao servidor/i);
+      await expect(
+        authService.register({ nome: 'N', email: 'a@b.c', senha: '123' })
+      ).rejects.toThrow(/conectar ao servidor/i);
+      await expect(authService.confirmEmail('tok')).rejects.toThrow(/conectar ao servidor/i);
+      await expect(authService.resendConfirmation('a@b.c')).rejects.toThrow(/conectar ao servidor/i);
+
+      // EMAIL_NAO_VERIFICADO no login
+      stubPostFetch({
+        ok: false,
+        status: 403,
+        json: async () => ({ codigo: 'EMAIL_NAO_VERIFICADO' }),
+      });
+      await expect(authService.login({ email: 'a@b.c', senha: '123' })).rejects.toThrow(
+        /confirme seu e-mail institucional/i
+      );
+
+      // Google 401 e 500
+      stubPostFetch({ ok: false, status: 401, json: async () => ({}) });
+      await expect(authService.loginWithGoogle('cred')).rejects.toThrow(
+        /validar sua conta google/i
+      );
+
+      stubPostFetch({ ok: false, status: 500, json: async () => ({ erro: 'Falha Google' }) });
+      await expect(authService.loginWithGoogle('cred')).rejects.toThrow('Falha Google');
+
+      // Resend confirmation HTTP 503
+      stubPostFetch({
+        ok: false,
+        status: 503,
+        json: async () => ({ erro: 'SMTP indisponível' }),
+      });
+      await expect(authService.resendConfirmation('a@b.c')).rejects.toThrow('SMTP indisponível');
+    });
+
+    it('validarSessaoAtiva deve preservar localStorage ao persistir, expurgar respostas inválidas e propagar AbortError', async () => {
+      const jwt = buildMockJwt('docente@example.test', 'PROFESSOR');
+      authService.saveSession(
+        { token: jwt, nome: 'Docente', email: 'docente@example.test', role: 'PROFESSOR' },
+        true
+      );
+
+      // 200 OK com JSON válido atualizando para olericultura e preservando localStorage
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            nome: 'Docente Oficial',
+            email: 'docente@example.test',
+            role: 'PROFESSOR',
+            uep: 'olericultura',
+          }),
+        })
+      );
+      const valid = await authService.validarSessaoAtiva(authService.getSession(), { persist: true });
+      expect(valid?.uep).toBe('olericultura');
+      expect(localStorage.getItem(APP_CONFIG.storageKeys.session)).not.toBeNull();
+
+      // 200 OK com papel inválido -> fail-closed e expurga
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            nome: 'X',
+            email: 'docente@example.test',
+            role: 'DESCONHECIDO',
+          }),
+        })
+      );
+      expect(
+        await authService.validarSessaoAtiva({
+          token: jwt,
+          nome: 'Docente',
+          email: 'docente@example.test',
+          role: 'PROFESSOR',
+        })
+      ).toBeNull();
+
+      // 500 -> clearLocalSession
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValueOnce({ ok: false, status: 500, json: async () => ({}) })
+      );
+      expect(
+        await authService.validarSessaoAtiva({
+          token: jwt,
+          nome: 'Docente',
+          email: 'docente@example.test',
+          role: 'PROFESSOR',
+        })
+      ).toBeNull();
+
+      // AbortError deve ser relançado
+      const abortErr = new Error('Aborted');
+      abortErr.name = 'AbortError';
+      vi.stubGlobal('fetch', vi.fn().mockRejectedValueOnce(abortErr));
+      await expect(
+        authService.validarSessaoAtiva({
+          token: jwt,
+          nome: 'Docente',
+          email: 'docente@example.test',
+          role: 'PROFESSOR',
+        })
+      ).rejects.toThrow('Aborted');
+    });
+
+    it.each([
+      ['e-mail ausente', undefined],
+      ['e-mail vazio', ''],
+      ['e-mail sem arroba', 'docente.example.test'],
+    ])(
+      'deve rejeitar perfil com %s retornado pelo backend e limpar a sessão',
+      async (_cenario, email) => {
+        const jwt = buildMockJwt('docente@example.test', 'PROFESSOR');
+
+        authService.saveSession(
+          {
+            token: jwt,
+            nome: 'Docente',
+            email: 'docente@example.test',
+            role: 'PROFESSOR',
+          },
+          true
+        );
+
+        expect(localStorage.getItem(APP_CONFIG.storageKeys.session)).not.toBeNull();
+
+        vi.stubGlobal(
+          'fetch',
+          vi.fn().mockResolvedValueOnce({
+            ok: true,
+            status: 200,
+            json: async () => ({
+              nome: 'Docente',
+              role: 'PROFESSOR',
+              email,
+              uep: 'olericultura',
+            }),
+          })
+        );
+
+        const result = await authService.validarSessaoAtiva(
+          authService.getSession()
+        );
+
+        expect(result).toBeNull();
+        expect(localStorage.getItem(APP_CONFIG.storageKeys.session)).toBeNull();
+        expect(sessionStorage.getItem(APP_CONFIG.storageKeys.session)).toBeNull();
+      }
+    );
+
+
   });
 });
-

@@ -94,7 +94,7 @@ export const CanteiroDetailPage: React.FC = () => {
   }, []);
 
   const handleDarVisto = (tarefaId: string) => {
-    turmaService.darVistoProfessor(tarefaId, user?.nome || 'Prof. George Henrique');
+    turmaService.darVistoProfessor(tarefaId, user?.nome || 'Professor');
     if (id) {
       setTarefasAlunos(turmaService.listarTarefas(id));
       setHistoricoAlunos(turmaService.listarHistorico(id));
@@ -283,11 +283,7 @@ export const CanteiroDetailPage: React.FC = () => {
   const culturaExibida = modeloExibido?.cultura?.trim() || fichaInicial?.cultura?.trim() || canteiro.cultura;
   const nomeCientificoExibido = modeloExibido?.variedade?.trim() || fichaInicial?.variedade?.trim() || canteiro.variedade;
   const setorExibido = obterSetorPorCultura(culturaExibida, canteiro.setor);
-  const equipeExibida: AlunoResumo[] = responsaveis.length > 0
-    ? responsaveis
-    : canteiro.estudanteLider
-      ? [{ id: `fallback-${canteiro.id}`, nome: canteiro.estudanteLider, email: '' }]
-      : [];
+  const equipeExibida: AlunoResumo[] = responsaveis;
 
   return (
     <div className="min-h-screen bg-[#f5f8f3] text-slate-800 pb-16 font-sans print:min-h-0 print:bg-white print:p-0 print:m-0">
@@ -493,7 +489,7 @@ export const CanteiroDetailPage: React.FC = () => {
             </button>
           </div>
 
-          {/* Aba 1: Ficha de Campo Oficial do Professor George Guimarães */}
+          {/* Aba 1: Ficha de Campo Oficial */}
           {activeTab === 'ficha' && (
             <FichaCampoOlericultura
               canteiro={canteiro}

@@ -42,7 +42,7 @@ describe('CanteiroDetailPage', () => {
     expect(screen.getByRole('button', { name: /^voltar$/i })).toBeInTheDocument();
   });
 
-  it('deve exibir o botão de menu, o botão de voltar no topo e o card da equipe responsável no hero', () => {
+  it('deve exibir o botão de menu, o botão de voltar no topo e o card da equipe responsável no hero sem fallback fictício', () => {
     renderCanteiroPage('c-01');
 
     // Botões de topo
@@ -51,22 +51,22 @@ describe('CanteiroDetailPage', () => {
     expect(btnMenu).toBeInTheDocument();
     expect(btnVoltar).toBeInTheDocument();
 
-    // Grupo Responsável e Turma no hero
+    // Grupo Responsável e Turma no hero (sem nomes pessoais hardcoded)
     expect(screen.getByText(/Grupo Responsável:/i)).toBeInTheDocument();
-    expect(screen.getAllByText('Ana Beatriz Souza').length).toBeGreaterThan(0);
+    expect(screen.queryByText('Ana Beatriz Souza')).not.toBeInTheDocument();
     expect(screen.getByText(/^Turma:$/i)).toBeInTheDocument();
-    expect(screen.getAllByText(/Agronomia 3º Período - Turma A/i).length).toBeGreaterThan(0);
 
     // Abrir o menu lateral
     fireEvent.click(btnMenu);
     expect(screen.getByText(/Módulos do Terrarium/i)).toBeInTheDocument();
   });
 
-  it('deve exibir a Ficha de Campo de Olericultura com cabeçalho do Prof. George Guimarães e todos os campos do papel', () => {
+  it('deve exibir a Ficha de Campo de Olericultura com cabeçalho neutro e todos os campos do papel', () => {
     renderCanteiroPage('c-01');
 
-    // Cabeçalho oficial do papel
-    expect(screen.getByText(/OLERICULTURA – George Guimarães/i)).toBeInTheDocument();
+    // Cabeçalho oficial sem nome pessoal hardcoded
+    expect(screen.getByText(/OLERICULTURA — Ficha de Campo/i)).toBeInTheDocument();
+    expect(screen.queryByText(/George Guimarães/i)).not.toBeInTheDocument();
 
     // Campos de identificação
     expect(screen.getByText(/^Grupo:$/i)).toBeInTheDocument();
@@ -104,14 +104,14 @@ describe('CanteiroDetailPage', () => {
     expect(screen.getByText('Módulo 2')).toBeInTheDocument();
   });
 
-  it('deve exibir o cronograma específico de Daniela Gusmão para o canteiro C18 (Alface Roxa)', () => {
+  it('deve exibir o cronograma específico do canteiro C18 (Alface Roxa) sem nomes pessoais hardcoded', () => {
     renderCanteiroPage('c-18');
 
     const btnCronograma = screen.getByRole('button', { name: /cronograma semanal/i });
     fireEvent.click(btnCronograma);
 
     expect(screen.getAllByText('Alface Roxa').length).toBeGreaterThan(0);
-    expect(screen.getAllByText(/Daniela Gusmão/i).length).toBeGreaterThan(0);
+    expect(screen.queryByText(/Daniela Gusmão/i)).not.toBeInTheDocument();
     expect(screen.getByText('Módulo 1')).toBeInTheDocument();
     expect(screen.getByText('Módulo 2')).toBeInTheDocument();
   });

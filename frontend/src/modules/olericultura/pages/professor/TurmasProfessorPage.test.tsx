@@ -3,9 +3,21 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { TurmasProfessorPage } from './TurmasProfessorPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
-import * as UepContextModule from '../../../../contexts/UepContext';
+import { turmaService, Turma } from '../../../../services/turmaService';
 
-describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () => {
+const turmaExistente: Turma = {
+  id: 'turma-uuid-01',
+  codigo: 'AB12CD34',
+  nome: 'Agronomia 2026.2 - Olericultura',
+  professorId: 'prof-uuid-01',
+  professorNome: 'Docente Olericultura',
+  uep: 'olericultura',
+  anoSemestre: '2026.2',
+  quantidadeAlunos: 3,
+  criadaEm: '2026-12-08T10:00:00Z',
+};
+
+describe('TurmasProfessorPage - Gestão de Turmas via API /api/turmas', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
@@ -14,9 +26,10 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
         token: 'token-prof',
-        nome: 'Prof. George Henrique',
-        email: 'george@belojardim.ifpe.edu.br',
+        nome: 'Docente Olericultura',
+        email: 'docente@example.test',
         role: 'PROFESSOR',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
@@ -25,11 +38,7 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
       logout: vi.fn(),
     });
 
-    vi.spyOn(UepContextModule, 'useUep').mockReturnValue({
-      selectedUep: 'olericultura',
-      setSelectedUep: vi.fn(),
-      clearSelectedUep: vi.fn(),
-    });
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turmaExistente]);
   });
 
   const renderComponent = () =>
@@ -39,68 +48,80 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
       </MemoryRouter>
     );
 
-  it('deve renderizar o título da página, botão do menu, botão voltar e lista inicial de turmas', () => {
+  it('deve carregar e renderizar turmas do servidor sem seeds locais', async () => {
     renderComponent();
 
     expect(screen.getByRole('heading', { name: /minhas turmas & códigos de acesso/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /abrir menu do sistema/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /voltar/i })).toBeInTheDocument();
-    expect(screen.getByText(/como funciona o acesso dos alunos aos canteiros/i)).toBeInTheDocument();
-    expect(screen.getAllByText('AGRO-459')[0]).toBeInTheDocument();
+    expect(await screen.findByText('AB12CD34')).toBeInTheDocument();
+    expect(screen.getByText('Agronomia 2026.2 - Olericultura')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ver detalhes \(3 alunos\)/i })).toBeInTheDocument();
   });
 
-  it('não deve exibir botão duplicado Nova Turma quando não houver turmas cadastradas', () => {
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-prof-sem-turma',
-        nome: 'Profa. Sem Turmas',
-        email: 'sem.turma@belojardim.ifpe.edu.br',
-        role: 'PROFESSOR',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      logout: vi.fn(),
-    });
+  it('não deve exibir botão duplicado Nova Turma quando não houver turmas cadastradas', async () => {
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
 
     renderComponent();
 
-    expect(screen.getByText(/nenhuma turma cadastrada no momento/i)).toBeInTheDocument();
-    expect(screen.queryByRole('button', { name: /nova turma/i })).not.toBeInTheDocument();
+    expect(await screen.findByText(/nenhuma turma cadastrada no momento/i)).toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /^nova turma$/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /criar turma agora/i })).toBeInTheDocument();
   });
 
-  it('deve abrir o menu lateral ao clicar no botão de menu', () => {
+  it('deve abrir o menu lateral ao clicar no botão de menu', async () => {
     renderComponent();
+    await screen.findByText('AB12CD34');
 
-    const btnMenu = screen.getByRole('button', { name: /abrir menu do sistema/i });
-    fireEvent.click(btnMenu);
+    fireEvent.click(screen.getByRole('button', { name: /abrir menu do sistema/i }));
 
     expect(screen.getByText(/módulos do terrarium/i)).toBeInTheDocument();
   });
 
-  it('deve permitir abrir o modal de cadastro e criar uma nova turma com código gerado', async () => {
+  it('deve criar uma nova turma via POST /api/turmas sem depender de UepContext local', async () => {
+    sessionStorage.setItem('terrarium_selected_uep', 'fruticultura');
+
+    const criarSpy = vi.spyOn(turmaService, 'criarTurma').mockResolvedValue({
+      id: 'turma-uuid-02',
+      codigo: 'ZX98CV76',
+      nome: 'Turma Prática Vespertino',
+      professorId: 'prof-uuid-01',
+      professorNome: 'Docente Olericultura',
+      uep: 'olericultura',
+      anoSemestre: '2026.2',
+      quantidadeAlunos: 0,
+      criadaEm: '2026-12-08T12:00:00Z',
+    });
+
     renderComponent();
+    await screen.findByText('AB12CD34');
 
-    const btnNova = screen.getByRole('button', { name: /nova turma/i });
-    fireEvent.click(btnNova);
-
+    fireEvent.click(screen.getByRole('button', { name: /nova turma/i }));
     expect(screen.getByRole('heading', { name: /cadastrar nova turma/i })).toBeInTheDocument();
 
-    const inputNome = screen.getByPlaceholderText(/ex: agronomia 2026.1/i);
-    fireEvent.change(inputNome, { target: { value: 'Turma Prática Vespertino' } });
+    fireEvent.change(screen.getByLabelText(/nome da turma/i), {
+      target: { value: 'Turma Prática Vespertino' },
+    });
+    fireEvent.change(screen.getByLabelText(/ano \/ semestre/i), {
+      target: { value: '2026.2' },
+    });
 
-    const btnSalvar = screen.getByRole('button', { name: /salvar e gerar código/i });
-    fireEvent.click(btnSalvar);
+    fireEvent.click(screen.getByRole('button', { name: /salvar e gerar código/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Turma Prática Vespertino')).toBeInTheDocument();
+      expect(criarSpy).toHaveBeenCalledWith({
+        nome: 'Turma Prática Vespertino',
+        anoSemestre: '2026.2',
+      });
     });
+
+    expect(await screen.findByText('Turma Prática Vespertino')).toBeInTheDocument();
+    expect(screen.getByText('ZX98CV76')).toBeInTheDocument();
   });
 
-  it('deve copiar o código da turma para o clipboard ao clicar em Copiar', async () => {
+  it('deve copiar o código oficial da turma para o clipboard ao clicar em Copiar', async () => {
     renderComponent();
+    await screen.findByText('AB12CD34');
 
     const writeTextSpy = vi.fn().mockResolvedValue(undefined);
     Object.assign(navigator, {
@@ -109,34 +130,9 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
       },
     });
 
-    const btnCopiar = screen.getAllByRole('button', { name: /copiar/i })[0];
-    fireEvent.click(btnCopiar);
+    fireEvent.click(screen.getAllByRole('button', { name: /copiar/i })[0]);
 
-    expect(writeTextSpy).toHaveBeenCalledWith('AGRO-459');
+    expect(writeTextSpy).toHaveBeenCalledWith('AB12CD34');
     expect(await screen.findByText('Copiado!')).toBeInTheDocument();
   });
-
-  it('deve abrir o modal de confirmação e permitir excluir uma turma', async () => {
-    renderComponent();
-
-    const btnExcluir = screen.getAllByLabelText(/excluir turma/i)[0];
-    fireEvent.click(btnExcluir);
-
-    expect(screen.getByRole('heading', { name: /excluir turma\?/i })).toBeInTheDocument();
-
-    const btnConfirmar = screen.getByRole('button', { name: /sim, excluir turma/i });
-    fireEvent.click(btnConfirmar);
-
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: /excluir turma\?/i })).not.toBeInTheDocument();
-    });
-  });
-
-  it('deve exibir o botão Ver Alunos com a contagem de discentes vinculados', () => {
-    renderComponent();
-
-    const btnsVerAlunos = screen.getAllByRole('button', { name: /ver alunos/i });
-    expect(btnsVerAlunos.length).toBeGreaterThan(0);
-  });
 });
-

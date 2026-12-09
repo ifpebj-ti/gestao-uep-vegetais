@@ -84,7 +84,26 @@ export interface AlunoResumo {
   email: string;
 }
 
+export interface CanteiroResumoApi {
+  id: string;
+  codigo: string;
+  nome: string;
+  cultura: string | null;
+  categoria: string | null;
+  turma: string | null;
+  dataPlantio: string | null;
+  cicloDias: number | null;
+  diasPlantio: number | null;
+  progressoCiclo: number | null;
+  statusCiclo: string | null;
+  responsaveis: AlunoResumo[];
+}
+
 export const canteiroService = {
+  getCanteiros(): Promise<CanteiroResumoApi[]> {
+    return apiClient.get<CanteiroResumoApi[]>('/canteiros');
+  },
+
   getHistorico(canteiroId: string): Promise<HistoricoFichaCampoApi[]> {
     return apiClient.get<HistoricoFichaCampoApi[]>(`/canteiros/${canteiroId}/historico`);
   },
