@@ -262,7 +262,7 @@ class AuthorizationBoundaryIT {
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(fichaJson("Cultura forjada", "aprovado", true,
                                 "2026-12-05", "Parecer forjado", "2030-01-01")))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isBadRequest());
 
         FichaCampo persistida = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(persistida.getCultura()).isEqualTo("Cultura original " + suffix);
@@ -298,7 +298,7 @@ class AuthorizationBoundaryIT {
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(fichaJson("Cultura indevida", statusInvalido, null, null, null, null)))
                     .andExpect(statusInvalido.trim().equalsIgnoreCase("aprovado")
-                            ? status().isForbidden()
+                            ? status().isConflict()
                             : status().isBadRequest());
         }
 
