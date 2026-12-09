@@ -26,11 +26,13 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.Timestamp;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.awaitility.Awaitility.await;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.verifyNoInteractions;
@@ -103,9 +105,10 @@ class AuditoriaPersistenceIT {
                 String.class, parametros)).isEqualTo("SUCESSO");
         assertThat(jdbc.queryForObject("SELECT resultado" + filtro + "AND acao = 'professor.convite.emitido'",
                 String.class, parametros)).isEqualTo("SOLICITADO");
-        assertThat(jdbc.queryForObject("SELECT resultado" + filtro
-                + "AND acao = 'professor.convite.envio' AND antes IS NULL AND depois IS NULL",
-                String.class, parametros)).isEqualTo(smtpDisponivel ? "SUCESSO" : "FALHA");
+        await().atMost(Duration.ofSeconds(5)).untilAsserted(() -> assertThat(jdbc.queryForObject(
+                "SELECT resultado" + filtro
+                        + "AND acao = 'professor.convite.envio' AND antes IS NULL AND depois IS NULL",
+                String.class, parametros)).isEqualTo(smtpDisponivel ? "SUCESSO" : "FALHA"));
     }
 
     @Test
