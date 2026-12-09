@@ -231,6 +231,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     vi.mocked(canteiroService.getModelosCultivo).mockResolvedValue([
       {
         id: 'modelo-cenoura',
+        versao: 0,
         cultura: 'Cenoura Baby',
         variedade: 'Daucus carota subsp. sativus',
         espacamentoLinhasM: 0.2,
