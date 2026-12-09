@@ -399,6 +399,347 @@ class FruticulturaServiceTest {
         assertThat(equipamento.isAtivo()).isFalse();
     }
 
+    // =========================================================================
+    // Etapa 1 — listarPlantas e buscarQuadra
+    // =========================================================================
+
+    @Test
+    void listarPlantasRetornaPlantasAtivasEListaVaziaQuandoQuadraSemPlantas() {
+        PlantaPomar ativa = new PlantaPomar(quadra, "P-01", "Banana", 0, 0, EstadoPlantaPomar.ATIVA);
+        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(plantaRepository.findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(
+                "banana", EstadoPlantaPomar.REMOVIDA))
+                .thenReturn(List.of(ativa))
+                .thenReturn(List.of());
+
+        var comPlantas = service.listarPlantas("banana", professor);
+        assertThat(comPlantas).hasSize(1);
+        assertThat(comPlantas.getFirst().codigo()).isEqualTo("P-01");
+        assertThat(comPlantas.getFirst().estado()).isEqualTo(EstadoPlantaPomar.ATIVA);
+
+        var semPlantas = service.listarPlantas("banana", professor);
+        assertThat(semPlantas).isEmpty();
+
+        verify(plantaRepository, times(2))
+                .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc("banana", EstadoPlantaPomar.REMOVIDA);
+    }
+
+    @Test
+    void listarPlantasRejeitaQuadraInexistenteOuUsuarioSemAutorizacao() {
+        when(quadraRepository.findAtivaComCulturasById("inexistente")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.listarPlantas("inexistente", professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        assertThatThrownBy(() -> service.listarPlantas("banana", aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void buscarQuadraRetornaPlantasResponsaveisEPermissaoParaProfessorEAlunoAutorizado() {
+        PlantaPomar planta = new PlantaPomar(quadra, "P-01", "Banana", 0, 0, EstadoPlantaPomar.ATIVA);
+        QuadraPomarResponsavel vinculo = new QuadraPomarResponsavel(quadra, aluno);
+
+        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(plantaRepository.findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(
+                "banana", EstadoPlantaPomar.REMOVIDA)).thenReturn(List.of(planta));
+        when(responsavelRepository.findAllByQuadraIdWithUsuarioOrderByUsuarioNome("banana"))
+                .thenReturn(List.of(vinculo));
+
+        var dtoProf = service.buscarQuadra("banana", professor);
+        assertThat(dtoProf.id()).isEqualTo("banana");
+        assertThat(dtoProf.plantas()).hasSize(1);
+        assertThat(dtoProf.responsaveis()).extracting("id").containsExactly(aluno.getId());
+        assertThat(dtoProf.podeEditar()).isTrue();
+
+        when(responsavelRepository.existsByUsuarioIdAndQuadraAtivoTrue(aluno.getId())).thenReturn(true);
+        when(responsavelRepository.existsByQuadraIdAndUsuarioIdAndQuadraAtivoTrue("banana", aluno.getId()))
+                .thenReturn(true);
+        var dtoAluno = service.buscarQuadra("banana", aluno);
+        assertThat(dtoAluno.id()).isEqualTo("banana");
+        assertThat(dtoAluno.podeEditar()).isFalse();
+        assertThat(dtoAluno.responsaveis()).extracting("id").containsExactly(aluno.getId());
+    }
+
+    @Test
+    void buscarQuadraRejeitaInexistenteEAlunoSemVinculo() {
+        when(quadraRepository.findAtivaComCulturasById("nao-existe")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.buscarQuadra("nao-existe", professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        assertThatThrownBy(() -> service.buscarQuadra("banana", aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    // =========================================================================
+    // Etapa 2 — criarPlanta e atualizarPlanta
+    // =========================================================================
+
+    @Test
+    void criarPlantaCadastraValidaERejeitaEstadoRemovidaCodigoDuplicadoLimitesEPermissao() {
+        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(plantaRepository.existsByQuadraIdAndCodigoIgnoreCaseAndEstadoNot(
+                "banana", "P-01", EstadoPlantaPomar.REMOVIDA)).thenReturn(false);
+        when(plantaRepository.existsByQuadraIdAndColunaAndLinhaAndEstadoNot(
+                "banana", 1, 1, EstadoPlantaPomar.REMOVIDA)).thenReturn(false);
+        when(plantaRepository.saveAndFlush(any(PlantaPomar.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        var criada = service.criarPlanta("banana", plantaInput(null), professor);
+        assertThat(criada.codigo()).isEqualTo("P-01");
+        assertThat(criada.cultura()).isEqualTo("Banana");
+
+        PlantaPomarInputDTO removida = new PlantaPomarInputDTO("P-02", "Banana", 0, 0, EstadoPlantaPomar.REMOVIDA, null);
+        assertThatThrownBy(() -> service.criarPlanta("banana", removida, professor))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("ja removida");
+
+        when(plantaRepository.existsByQuadraIdAndCodigoIgnoreCaseAndEstadoNot(
+                "banana", "P-01", EstadoPlantaPomar.REMOVIDA)).thenReturn(true);
+        assertThatThrownBy(() -> service.criarPlanta("banana", plantaInput(null), professor))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_DUPLICADO);
+
+        assertThatThrownBy(() -> service.criarPlanta("banana", null, professor))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.criarPlanta("banana",
+                new PlantaPomarInputDTO(" ", "Banana", 0, 0, EstadoPlantaPomar.ATIVA, null), professor))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.criarPlanta("banana",
+                new PlantaPomarInputDTO("P-03", "Banana", 4, 0, EstadoPlantaPomar.ATIVA, null), professor))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("coordenadas");
+        assertThatThrownBy(() -> service.criarPlanta("banana",
+                new PlantaPomarInputDTO("P-03", "Banana", -1, 0, EstadoPlantaPomar.ATIVA, null), professor))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        when(quadraRepository.findAtivaComCulturasById("inexistente")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.criarPlanta("inexistente", plantaInput(null), professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        assertThatThrownBy(() -> service.criarPlanta("banana", plantaInput(null), aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void atualizarPlantaValidaConflitosEstadoRemovidaInexistenteEPermissao() {
+        UUID plantaId = UUID.randomUUID();
+        PlantaPomar existente = new PlantaPomar(quadra, "P-01", "Banana", 1, 1, EstadoPlantaPomar.ATIVA);
+        when(plantaRepository.findByIdWithQuadra(plantaId)).thenReturn(Optional.of(existente));
+        when(plantaRepository.existsByQuadraIdAndColunaAndLinhaAndEstadoNotAndIdNot(
+                "banana", 2, 1, EstadoPlantaPomar.REMOVIDA, plantaId)).thenReturn(false);
+        when(plantaRepository.saveAndFlush(any(PlantaPomar.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        PlantaPomarInputDTO atualizacao = new PlantaPomarInputDTO(
+                "P-01", "Banana Prata", 2, 1, EstadoPlantaPomar.INATIVA, 0L);
+        var atualizada = service.atualizarPlanta(plantaId, atualizacao, professor);
+        assertThat(atualizada.cultura()).isEqualTo("Banana Prata");
+        assertThat(atualizada.estado()).isEqualTo(EstadoPlantaPomar.INATIVA);
+
+        assertThatThrownBy(() -> service.atualizarPlanta(plantaId, plantaInput(null), professor))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_CONFLITO_VERSAO);
+
+        when(plantaRepository.existsByQuadraIdAndCodigoIgnoreCaseAndEstadoNotAndIdNot(
+                "banana", "P-DUP", EstadoPlantaPomar.REMOVIDA, plantaId)).thenReturn(true);
+        assertThatThrownBy(() -> service.atualizarPlanta(plantaId,
+                new PlantaPomarInputDTO("P-DUP", "Banana", 2, 1, EstadoPlantaPomar.ATIVA, 0L), professor))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_DUPLICADO);
+
+        when(plantaRepository.existsByQuadraIdAndColunaAndLinhaAndEstadoNotAndIdNot(
+                "banana", 0, 0, EstadoPlantaPomar.REMOVIDA, plantaId)).thenReturn(true);
+        assertThatThrownBy(() -> service.atualizarPlanta(plantaId,
+                new PlantaPomarInputDTO("P-01", "Banana", 0, 0, EstadoPlantaPomar.ATIVA, 0L), professor))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_POSICAO_OCUPADA);
+
+        var removida = service.atualizarPlanta(plantaId,
+                new PlantaPomarInputDTO("P-01", "Banana", 2, 1, EstadoPlantaPomar.REMOVIDA, 0L), professor);
+        assertThat(removida.estado()).isEqualTo(EstadoPlantaPomar.REMOVIDA);
+
+        UUID inexistenteId = UUID.randomUUID();
+        when(plantaRepository.findByIdWithQuadra(inexistenteId)).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.atualizarPlanta(inexistenteId, plantaInput(0L), professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        assertThatThrownBy(() -> service.atualizarPlanta(plantaId, plantaInput(0L), aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    // =========================================================================
+    // Etapa 3 — atualizarQuadra
+    // =========================================================================
+
+    @Test
+    void atualizarQuadraValidaAtualizacaoComCodigoMantidoOuAlteradoERejeitaConflitos() {
+        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(plantaRepository.existsPlantaForaDosLimites("banana", EstadoPlantaPomar.REMOVIDA, 4, 2))
+                .thenReturn(false);
+        when(quadraRepository.saveAndFlush(any(QuadraPomar.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(plantaRepository.findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(
+                "banana", EstadoPlantaPomar.REMOVIDA)).thenReturn(List.of());
+        when(responsavelRepository.findAllByQuadraIdWithUsuarioOrderByUsuarioNome("banana"))
+                .thenReturn(List.of());
+
+        var atualizadaMesmoCodigo = service.atualizarQuadra("banana", input(0L), professor);
+        assertThat(atualizadaMesmoCodigo.codigo()).isEqualTo("BA");
+        verify(quadraRepository, never()).existsByCodigoIgnoreCaseAndAtivoTrueAndIdNot(any(), any());
+
+        QuadraPomarInputDTO codigoNovo = new QuadraPomarInputDTO(
+                "BA2", "Banana Atualizada", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
+                List.of("Banana"), 1, 1, 4, 2,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, 0L);
+        when(quadraRepository.existsByCodigoIgnoreCaseAndAtivoTrueAndIdNot("BA2", "banana")).thenReturn(true);
+        assertThatThrownBy(() -> service.atualizarQuadra("banana", codigoNovo, professor))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_DUPLICADO);
+
+        assertThatThrownBy(() -> service.atualizarQuadra("banana", input(null), professor))
+                .isInstanceOf(FruticulturaConflictException.class)
+                .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
+                .isEqualTo(FruticulturaConflictException.CODIGO_CONFLITO_VERSAO);
+
+        when(plantaRepository.existsPlantaForaDosLimites("banana", EstadoPlantaPomar.REMOVIDA, 2, 1))
+                .thenReturn(true);
+        QuadraPomarInputDTO reduzida = new QuadraPomarInputDTO(
+                "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
+                List.of("Banana"), 1, 1, 2, 1,
+                BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, 0L);
+        assertThatThrownBy(() -> service.atualizarQuadra("banana", reduzida, professor))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("reduzir as dimensoes");
+
+        when(quadraRepository.findAtivaComCulturasById("inexistente")).thenReturn(Optional.empty());
+        assertThatThrownBy(() -> service.atualizarQuadra("inexistente", input(0L), professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        assertThatThrownBy(() -> service.atualizarQuadra("banana", input(0L), aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    // =========================================================================
+    // Etapa 4 — Validações de quadra e equipamentos
+    // =========================================================================
+
+    @Test
+    void validarQuadraRejeitaEntradasInvalidasEAceitaPassoZeroComDimensaoUm() {
+        assertThatThrownBy(() -> service.criarQuadra(null, professor))
+                .isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                " ", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class);
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of(" "),
+                0, 0, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("culturas");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.EQUIPAMENTO, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("consistentes");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                -1, 0, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("origem");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 201, 1, BigDecimal.ONE, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("entre 1 e 200");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 1, 1, new BigDecimal("-1"), BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("negativo");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 2, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("maior que zero");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 1, 1, new BigDecimal("10000000"), BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("limite");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ZERO, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("larguraPx");
+
+        assertThatThrownBy(() -> service.criarQuadra(new QuadraPomarInputDTO(
+                "Q1", "Nome", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA, List.of("Banana"),
+                0, 0, 1, 1, BigDecimal.ZERO, BigDecimal.ZERO, BigDecimal.ONE, BigDecimal.ONE, new BigDecimal("361"), null
+        ), professor)).isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("rotacao");
+    }
+
+    @Test
+    void equipamentosRejeitamDadosInvalidosVersaoNulaInexistenteInativoESemPermissao() {
+        assertThatThrownBy(() -> service.criarEquipamento(null, professor))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.criarEquipamento(new EquipamentoPomarInputDTO(
+                "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 0, 0, "un",
+                EstadoEquipamentoPomar.BOM, "Armario", null, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.criarEquipamento(new EquipamentoPomarInputDTO(
+                "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 2, -1, "un",
+                EstadoEquipamentoPomar.BOM, "Armario", null, null
+        ), professor)).isInstanceOf(IllegalArgumentException.class);
+
+        UUID idInexistente = UUID.randomUUID();
+        EquipamentoPomarInputDTO valido = new EquipamentoPomarInputDTO(
+                "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 2, 1, "un",
+                EstadoEquipamentoPomar.BOM, "Armario", null, 0L);
+        when(equipamentoRepository.findById(idInexistente)).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.atualizarEquipamento(idInexistente, valido, professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+        assertThatThrownBy(() -> service.removerEquipamento(idInexistente, professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        UUID idAtivo = UUID.randomUUID();
+        EquipamentoPomar ativo = new EquipamentoPomar(
+                "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 2, 1, "un",
+                EstadoEquipamentoPomar.BOM, "Armario", null, professor);
+        when(equipamentoRepository.findById(idAtivo)).thenReturn(Optional.of(ativo));
+        EquipamentoPomarInputDTO semVersao = new EquipamentoPomarInputDTO(
+                "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 2, 1, "un",
+                EstadoEquipamentoPomar.BOM, "Armario", null, null);
+        assertThatThrownBy(() -> service.atualizarEquipamento(idAtivo, semVersao, professor))
+                .isInstanceOf(FruticulturaConflictException.class);
+
+        ativo.remover(professor);
+        assertThatThrownBy(() -> service.atualizarEquipamento(idAtivo, valido, professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+        assertThatThrownBy(() -> service.removerEquipamento(idAtivo, professor))
+                .isInstanceOf(FruticulturaNotFoundException.class);
+
+        assertThatThrownBy(() -> service.criarEquipamento(valido, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.atualizarEquipamento(idAtivo, valido, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.removerEquipamento(idAtivo, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
     private QuadraPomarInputDTO input(Long versao) {
         return new QuadraPomarInputDTO(
                 "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,

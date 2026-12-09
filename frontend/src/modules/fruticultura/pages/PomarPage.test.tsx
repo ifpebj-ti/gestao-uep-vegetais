@@ -147,7 +147,11 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
     expect(screen.getByText(/1 quadras • 40 plantas/i)).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar banana experimental/i }));
-    expect(screen.getByRole('button', { name: /editar esta quadra & plantio/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /ver mais/i })).toBeInTheDocument();
+
+    fireEvent.click(screen.getByText(/planta baixa \(2d\)/i));
+    fireEvent.click(screen.getByText(/nível do solo/i));
+    fireEvent.click(screen.getByText(/resetar/i));
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar sala de equipamento/i }));
     const btnMateriais = screen.getByRole('button', { name: /ver materiais disponíveis/i });
@@ -169,7 +173,7 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
     expect(await screen.findByTestId('pomar-map-mock')).toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar banana experimental/i }));
-    expect(screen.queryByRole('button', { name: /editar esta quadra & plantio/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ver mais/i })).not.toBeInTheDocument();
 
     fireEvent.click(screen.getByRole('button', { name: /selecionar sala de equipamento/i }));
     expect(screen.getByText(/depósito central de materiais/i)).toBeInTheDocument();
@@ -186,7 +190,7 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
 
     expect(await screen.findByTestId('pomar-map-mock')).toBeInTheDocument();
     fireEvent.click(screen.getByRole('button', { name: /selecionar banana experimental/i }));
-    expect(screen.queryByRole('button', { name: /editar esta quadra & plantio/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /ver mais/i })).not.toBeInTheDocument();
   });
 
   it('deve exibir estado vazio sem recorrer a seeds ou localStorage quando API retorna []', async () => {

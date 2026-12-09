@@ -1,5 +1,11 @@
-import { describe, it, expect, beforeEach } from 'vitest';
-import { turmaService } from './turmaService';
+import { describe, it, expect, beforeEach, vi } from 'vitest';
+import {
+  isCodigoTurmaValido,
+  normalizarCodigoTurma,
+  obterAnoSemestreAtual,
+  turmaService,
+} from './turmaService';
+import { apiClient } from './apiClient';
 
 describe('turmaService - Gestão de Turmas e Tarefas de Alunos', () => {
   beforeEach(() => {
@@ -127,6 +133,78 @@ describe('turmaService - Gestão de Turmas e Tarefas de Alunos', () => {
 
     // A turma não deve ter sido removida
     expect(turmaService.buscarTurmaPorId(turmaProfA.id)).not.toBeNull();
+  });
+
+  describe('Integração com API /api/turmas', () => {
+    beforeEach(() => {
+      vi.restoreAllMocks();
+    });
+
+    it('deve validar helpers de código de turma e ano/semestre', () => {
+      expect(normalizarCodigoTurma('  ab12cd34  ')).toBe('AB12CD34');
+      expect(isCodigoTurmaValido('ab12cd34')).toBe(true);
+      expect(isCodigoTurmaValido('CURTO1')).toBe(false);
+      expect(isCodigoTurmaValido('ABCD-1234')).toBe(false);
+      expect(obterAnoSemestreAtual()).toMatch(/^\d{4}\.[12]$/);
+    });
+
+    it('deve listar turmas via GET /turmas e falhar em resposta inválida', async () => {
+      const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce([
+        {
+          id: 't1',
+          codigo: 'FRUT1234',
+          nome: 'Fruticultura Geral',
+          professorId: 'p1',
+          professorNome: 'Docente',
+          uep: 'fruticultura',
+          anoSemestre: '2026.2',
+          quantidadeAlunos: 3,
+          criadaEm: '2026-09-01T10:00:00.000Z',
+        },
+      ]);
+
+      const turmas = await turmaService.listarTurmasApi();
+      expect(getSpy).toHaveBeenCalledWith('/turmas');
+      expect(turmas).toHaveLength(1);
+      expect(turmas[0].codigo).toBe('FRUT1234');
+
+      vi.spyOn(apiClient, 'get').mockResolvedValueOnce({ invalid: true } as unknown as []);
+      await expect(turmaService.listarTurmasApi()).rejects.toThrow(/contrato inválido/i);
+    });
+
+    it('deve validar entrada e chamar POST /turmas e POST /turmas/entrar', async () => {
+      const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({
+        id: 't2',
+        codigo: 'POMAR555',
+        nome: 'Pomar Aplicado',
+        professorId: 'p1',
+        professorNome: 'Docente',
+        uep: 'fruticultura',
+        anoSemestre: '2026.2',
+        quantidadeAlunos: 0,
+        criadaEm: '2026-09-01T10:00:00.000Z',
+      });
+
+      await expect(
+        turmaService.criarTurmaApi({ nome: '   ', anoSemestre: '2026.2' })
+      ).rejects.toThrow(/informe o nome/i);
+      await expect(
+        turmaService.criarTurmaApi({ nome: 'Pomar', anoSemestre: '  ' })
+      ).rejects.toThrow(/informe o ano\/semestre/i);
+
+      await turmaService.criarTurmaApi({ nome: '  Pomar Aplicado  ', anoSemestre: ' 2026.2 ' });
+      expect(postSpy).toHaveBeenCalledWith('/turmas', {
+        nome: 'Pomar Aplicado',
+        anoSemestre: '2026.2',
+      });
+
+      await expect(turmaService.entrarPorCodigoApi('INV')).rejects.toThrow(
+        /código de turma válido/i
+      );
+
+      await turmaService.entrarPorCodigoApi('  pomar555 ');
+      expect(postSpy).toHaveBeenCalledWith('/turmas/entrar', { codigo: 'POMAR555' });
+    });
   });
 });
 
