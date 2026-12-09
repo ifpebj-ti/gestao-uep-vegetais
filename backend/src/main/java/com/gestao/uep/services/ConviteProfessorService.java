@@ -9,6 +9,9 @@ import com.gestao.uep.domain.usuario.UsuarioRole;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.mail.MailException;
+import org.springframework.beans.factory.annotation.Qualifier;
+import org.springframework.core.task.TaskExecutor;
+import org.springframework.core.task.TaskRejectedException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Propagation;
@@ -32,6 +35,7 @@ public class ConviteProfessorService {
     private final EmailVerificationTokenService verificationTokenService;
     private final EmailService emailService;
     private final AuditoriaService auditoria;
+    private final TaskExecutor auditResultExecutor;
 
     public ConviteProfessorService(
             ConviteProfessorRepository convites,
@@ -39,7 +43,8 @@ public class ConviteProfessorService {
             PasswordEncoder passwordEncoder,
             EmailVerificationTokenService verificationTokenService,
             EmailService emailService,
-            AuditoriaService auditoria
+            AuditoriaService auditoria,
+            @Qualifier("auditResultExecutor") TaskExecutor auditResultExecutor
     ) {
         this.convites = convites;
         this.usuarios = usuarios;
@@ -47,6 +52,7 @@ public class ConviteProfessorService {
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
         this.auditoria = auditoria;
+        this.auditResultExecutor = auditResultExecutor;
     }
 
     public boolean convitePendente(Usuario usuario) {
@@ -159,16 +165,26 @@ public class ConviteProfessorService {
                 } catch (MailException exception) {
                     // O reenvio pode emitir um novo token.
                 }
+                boolean envioConcluido = resultado.enviado;
                 try {
-                    auditoria.registrarResultadoEnvio(solicitacao, acao, resultado.enviado);
-                } catch (RuntimeException falhaAuditoria) {
-                    // A operação já foi confirmada. Evite expor dados do transporte ou induzir um novo envio.
+                    auditResultExecutor.execute(() -> registrarResultadoEnvio(solicitacao, acao, envioConcluido));
+                } catch (TaskRejectedException falhaAgendamento) {
                     log.atError().addKeyValue("requestId", solicitacao.getRequestId())
-                            .addKeyValue("action", acao).log("Falha ao gravar resultado de envio");
+                            .addKeyValue("action", acao).log("Falha ao agendar resultado de envio");
                 }
             }
         });
         return resultado;
+    }
+
+    private void registrarResultadoEnvio(EventoAuditoria solicitacao, String acao, boolean enviado) {
+        try {
+            auditoria.registrarResultadoEnvio(solicitacao, acao, enviado);
+        } catch (RuntimeException falhaAuditoria) {
+            // A operação já foi confirmada. Evite expor dados do transporte ou induzir um novo envio.
+            log.atError().addKeyValue("requestId", solicitacao.getRequestId())
+                    .addKeyValue("action", acao).log("Falha ao gravar resultado de envio");
+        }
     }
 
     public static final class EnvioEmail {

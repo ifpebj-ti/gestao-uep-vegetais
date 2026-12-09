@@ -41,6 +41,7 @@ import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
 import org.springframework.web.server.ResponseStatusException;
 
@@ -105,7 +106,8 @@ class AuthControllerTest {
                 verificationTokenService,
                 emailService,
                 googleIdentityService,
-                auditoria
+                auditoria,
+                TransactionOperations.withoutTransaction()
         );
 
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
