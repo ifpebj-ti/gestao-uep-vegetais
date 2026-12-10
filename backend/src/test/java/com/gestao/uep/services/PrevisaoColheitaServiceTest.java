@@ -248,11 +248,6 @@ class PrevisaoColheitaServiceTest {
                 null,
                 null,
                 null,
-                null,
-                null,
-                null,
-                null,
-                null,
                 modeloId,
                 valor(area),
                 valor(plantasPorCanteiro)

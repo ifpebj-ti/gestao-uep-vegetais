@@ -7,10 +7,6 @@ on:
       - edited
       - reopened
       - synchronize
-    branches:
-      - main
-      - master
-      - develop
 
 permissions:
   contents: read

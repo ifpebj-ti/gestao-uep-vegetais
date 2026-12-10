@@ -1,10 +1,11 @@
-import { fireEvent, render, screen, within } from '@testing-library/react';
+import { fireEvent, render, screen, waitFor, within } from '@testing-library/react';
 import { describe, expect, it, vi, beforeEach } from 'vitest';
 import {
   calcularPlantasDoCanteiro,
   formatarEspacamento,
   normalizarEspacamento,
   FichaCampoOlericultura,
+  getValoresPadrao,
 } from './FichaCampoOlericultura';
 import { ModeloCultivoApi } from '../../../services/canteiroService';
 import { CANTEIROS_DATA } from '../data/horticulturaData';
@@ -58,6 +59,7 @@ describe('calcularPlantasDoCanteiro', () => {
       <FichaCampoOlericultura
         canteiro={CANTEIROS_DATA[0]}
         podeEditar
+        fichaInicial={{ ...getValoresPadrao(CANTEIROS_DATA[0]), statusEntrega: 'pendente' }}
         modelosCultivo={[modeloBatata]}
         onSalvar={vi.fn()}
       />
@@ -76,6 +78,7 @@ describe('calcularPlantasDoCanteiro', () => {
       <FichaCampoOlericultura
         canteiro={{ ...CANTEIROS_DATA[0], areaM2: 7.2 }}
         podeEditar
+        fichaInicial={{ ...getValoresPadrao({ ...CANTEIROS_DATA[0], areaM2: 7.2 }), statusEntrega: 'pendente' }}
         modelosCultivo={[modeloBase]}
         onSalvar={vi.fn()}
       />
@@ -105,6 +108,191 @@ describe('calcularPlantasDoCanteiro', () => {
     expect(secaoPrevisao).not.toBeNull();
     expect(within(secaoPrevisao!).getByText('—')).toBeInTheDocument();
     expect(within(secaoPrevisao!).queryByText(/Plantas estimadas:/i)).not.toBeInTheDocument();
+  });
+
+  it('usa o callback de aprovação separado quando a ficha foi entregue', async () => {
+    const onAprovar = vi.fn().mockResolvedValue(undefined);
+    const ficha = { ...getValoresPadrao(CANTEIROS_DATA[0]), statusEntrega: 'entregue' as const };
+
+    render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="professor"
+        podeEditar
+        podeAprovar
+        fichaInicial={ficha}
+        onSalvar={vi.fn()}
+        onAprovar={onAprovar}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/comentário ou feedback/i), {
+      target: { value: 'Boa condução' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /aprovar ficha/i }));
+
+    await waitFor(() => expect(onAprovar).toHaveBeenCalledWith('Boa condução'));
+  });
+
+  it('usa o callback de entrega separado quando a ficha do aluno está pendente', async () => {
+    const onEntregar = vi.fn().mockResolvedValue(undefined);
+    const ficha = { ...getValoresPadrao(CANTEIROS_DATA[0]), statusEntrega: 'pendente' as const };
+
+    render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="aluno"
+        podeEditar
+        fichaInicial={ficha}
+        onSalvar={vi.fn()}
+        onEntregar={onEntregar}
+      />
+    );
+
+    fireEvent.click(screen.getByRole('button', { name: /entregar ficha/i }));
+
+    await waitFor(() => expect(onEntregar).toHaveBeenCalledTimes(1));
+  });
+
+  it('bloqueia edição na interface quando a ficha já está aprovada', () => {
+    const ficha = {
+      ...getValoresPadrao(CANTEIROS_DATA[0]),
+      statusEntrega: 'aprovado' as const,
+      vistoProfessor: { assinado: true, dataVisto: '2026-12-09', parecer: 'Aprovado' },
+    };
+
+    render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="aluno"
+        podeEditar
+        fichaInicial={ficha}
+        onSalvar={vi.fn()}
+        onEntregar={vi.fn()}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /salvar ficha/i })).not.toBeInTheDocument();
+    expect(screen.queryByRole('button', { name: /entregar ficha/i })).not.toBeInTheDocument();
+  });
+
+  it('bloqueia edição quando a ficha está entregue e permite devolução pelo professor', async () => {
+    const onDevolver = vi.fn().mockResolvedValue(undefined);
+    const ficha = { ...getValoresPadrao(CANTEIROS_DATA[0]), statusEntrega: 'entregue' as const };
+
+    render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="professor"
+        podeEditar
+        podeDevolver
+        fichaInicial={ficha}
+        onSalvar={vi.fn()}
+        onDevolver={onDevolver}
+      />
+    );
+
+    expect(screen.queryByRole('button', { name: /salvar ficha/i })).not.toBeInTheDocument();
+    fireEvent.change(screen.getByPlaceholderText(/justificativa para devolução/i), {
+      target: { value: 'Corrigir data de plantio' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /devolver ficha/i }));
+
+    await waitFor(() => expect(onDevolver).toHaveBeenCalledWith('Corrigir data de plantio'));
+  });
+
+  it('permite reabertura pelo professor quando a ficha está aprovada', async () => {
+    const onReabrir = vi.fn().mockResolvedValue(undefined);
+    const ficha = {
+      ...getValoresPadrao(CANTEIROS_DATA[0]),
+      statusEntrega: 'aprovado' as const,
+      vistoProfessor: { assinado: true, dataVisto: '2026-12-09', parecer: 'Aprovado' },
+    };
+
+    render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="professor"
+        podeEditar
+        podeReabrir
+        fichaInicial={ficha}
+        onSalvar={vi.fn()}
+        onReabrir={onReabrir}
+      />
+    );
+
+    fireEvent.change(screen.getByPlaceholderText(/justificativa para reabrir/i), {
+      target: { value: 'Iniciar ciclo 2' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /reabrir ficha/i }));
+
+    await waitFor(() => expect(onReabrir).toHaveBeenCalledWith('Iniciar ciclo 2'));
+  });
+
+  it('exibe ciclo atual, justificativa de devolução, justificativa de reabertura e ciclos arquivados', () => {
+    const fichaDevolvida = {
+      ...getValoresPadrao(CANTEIROS_DATA[0]),
+      statusEntrega: 'devolvida' as const,
+      cicloProducao: 2,
+      justificativaDevolucao: 'Faltou informar adubação orgânica',
+      dataDevolucao: '2026-12-09',
+    };
+
+    const { rerender } = render(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="aluno"
+        podeEditar
+        fichaInicial={fichaDevolvida}
+        ciclosArquivados={[
+          {
+            id: 'ciclo-1',
+            canteiroId: 'c-01',
+            cicloProducao: 1,
+            cultura: 'Alface Crespa',
+            grupo: 'Grupo A',
+            statusEntrega: 'aprovado',
+            dataEntrega: '2026-11-20',
+            vistoAssinado: true,
+            dataVisto: '2026-11-22',
+            parecer: 'Excelente condução',
+            produzidoPor: 'aluno@discente.ifpe.edu.br',
+            entreguePor: 'aluno@discente.ifpe.edu.br',
+            aprovadoPor: 'prof@ifpe.edu.br',
+            responsaveisSnapshot: 'aluno@discente.ifpe.edu.br',
+            reabertoPor: 'prof@ifpe.edu.br',
+            dataReabertura: '2026-12-01',
+            justificativaReabertura: 'Novo plantio de verão',
+            arquivadoEm: '2026-12-01T12:00:00Z',
+          },
+        ]}
+        onSalvar={vi.fn()}
+        onEntregar={vi.fn()}
+      />
+    );
+
+    expect(screen.getByLabelText(/ciclo de produção atual/i)).toHaveTextContent('Ciclo 2');
+    expect(screen.getByText(/Faltou informar adubação orgânica/)).toBeInTheDocument();
+    expect(screen.getByRole('region', { name: /ciclos arquivados/i })).toHaveTextContent('Alface Crespa');
+    expect(screen.getByRole('region', { name: /ciclos arquivados/i })).toHaveTextContent('Excelente condução');
+
+    rerender(
+      <FichaCampoOlericultura
+        canteiro={CANTEIROS_DATA[0]}
+        perfil="aluno"
+        podeEditar
+        fichaInicial={{
+          ...getValoresPadrao(CANTEIROS_DATA[0]),
+          statusEntrega: 'em_andamento' as const,
+          cicloProducao: 2,
+          justificativaReabertura: 'Novo plantio de verão',
+          dataReabertura: '2026-12-01',
+        }}
+        onSalvar={vi.fn()}
+      />
+    );
+
+    expect(screen.getByText(/Novo plantio de verão/)).toBeInTheDocument();
   });
 
   it('exibe a colheita única do canteiro e permite editar o peso colhido', () => {
