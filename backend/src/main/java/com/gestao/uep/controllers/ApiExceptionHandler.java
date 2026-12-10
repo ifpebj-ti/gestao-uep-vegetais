@@ -96,7 +96,7 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, String>> corpoInvalido(HttpMessageNotReadableException exception) {
+    public ResponseEntity<Map<String, String>> corpoInvalido() {
         return ResponseEntity.badRequest()
                 .body(Map.of("erro", "Payload invalido ou contem campos nao permitidos"));
     }
