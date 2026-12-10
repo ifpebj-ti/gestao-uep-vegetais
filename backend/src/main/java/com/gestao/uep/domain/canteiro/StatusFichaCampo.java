@@ -5,7 +5,9 @@ import java.util.Locale;
 
 public enum StatusFichaCampo {
     PENDENTE("pendente"),
+    EM_ANDAMENTO("em_andamento"),
     ENTREGUE("entregue"),
+    DEVOLVIDA("devolvida"),
     APROVADO("aprovado");
 
     private final String valor;
@@ -16,6 +18,14 @@ public enum StatusFichaCampo {
 
     public String valor() {
         return valor;
+    }
+
+    public boolean podeEditarProducao() {
+        return this == PENDENTE || this == EM_ANDAMENTO || this == DEVOLVIDA;
+    }
+
+    public boolean podeEntregar() {
+        return this == PENDENTE || this == EM_ANDAMENTO || this == DEVOLVIDA;
     }
 
     public static StatusFichaCampo from(String valor) {

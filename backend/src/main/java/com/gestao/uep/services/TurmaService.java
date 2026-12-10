@@ -46,16 +46,14 @@ public class TurmaService {
     public List<TurmaDTO> listar(Usuario usuario) {
         if (usuario == null) throw new AccessDeniedException("Usuário não autenticado");
         List<Turma> turmas;
-        if (usuario.getRole() == UsuarioRole.ADMIN) {
-            turmas = turmaRepository.findAllByOrderByCriadaEmDesc();
-        } else if (usuario.getRole() == UsuarioRole.PROFESSOR) {
+        if (usuario.getRole() == UsuarioRole.PROFESSOR) {
             turmas = Uep.valida(usuario.getUep())
                     ? turmaRepository.findAllByProfessorIdAndUepOrderByCriadaEmDesc(usuario.getId(), usuario.getUep())
                     : List.of();
         } else if (usuario.getRole() == UsuarioRole.ALUNO) {
             turmas = turmaRepository.findAllByAlunos_IdOrderByCriadaEmDesc(usuario.getId());
         } else {
-            throw new AccessDeniedException("Acesso restrito a professores, alunos e administradores");
+            throw new AccessDeniedException("Acesso restrito a professores e alunos");
         }
         return turmas.stream().map(TurmaDTO::from).toList();
     }

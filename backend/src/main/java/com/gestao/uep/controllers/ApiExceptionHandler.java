@@ -7,6 +7,7 @@ import org.springframework.dao.DataIntegrityViolationException;
 import com.gestao.uep.services.RecursoNaoEncontradoException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
@@ -92,6 +93,12 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> argumentoInvalido(IllegalArgumentException exception) {
         return ResponseEntity.badRequest()
                 .body(Map.of("erro", mensagemSegura(exception, "Parametro invalido")));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> corpoInvalido(HttpMessageNotReadableException exception) {
+        return ResponseEntity.badRequest()
+                .body(Map.of("erro", "Payload invalido ou contem campos nao permitidos"));
     }
 
     private String mensagemSegura(Throwable exception, String padrao) {

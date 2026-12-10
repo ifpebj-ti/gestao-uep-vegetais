@@ -14,7 +14,7 @@ import {
   Trash2,
   Calendar,
 } from 'lucide-react';
-import { ModeloCultivoApi, PrevisaoColheitaApi } from '../../../services/canteiroService';
+import { FichaCampoCicloApi, ModeloCultivoApi, PrevisaoColheitaApi } from '../../../services/canteiroService';
 import {
   RegistroColheitaItem,
   obterColheitasDoCanteiro,
@@ -36,15 +36,22 @@ export interface FichaCampoData {
   controlePragas: string;
   limpaCapina: string;
   obs: string;
-  statusEntrega: 'pendente' | 'entregue' | 'aprovado';
+  statusEntrega: 'pendente' | 'em_andamento' | 'entregue' | 'devolvida' | 'aprovado';
   dataEntrega?: string;
   vistoProfessor?: {
     assinado: boolean;
     dataVisto?: string;
     parecer?: string;
   };
+  cicloProducao?: number;
+  justificativaDevolucao?: string | null;
+  dataDevolucao?: string | null;
+  justificativaReabertura?: string | null;
+  dataReabertura?: string | null;
   persistida?: boolean;
   podeAprovar?: boolean;
+  podeDevolver?: boolean;
+  podeReabrir?: boolean;
   updatedAt?: string | null;
   updatedBy?: string | null;
   modeloCultivoId?: string | null;
@@ -99,9 +106,15 @@ interface FichaCampoOlericulturaProps {
   perfil?: 'professor' | 'aluno';
   podeEditar?: boolean;
   podeAprovar?: boolean;
+  podeDevolver?: boolean;
+  podeReabrir?: boolean;
   fichaInicial?: FichaCampoData | null;
+  ciclosArquivados?: FichaCampoCicloApi[];
   onSalvar?: (ficha: FichaCampoData) => void | FichaCampoData | Promise<void | FichaCampoData>;
+  onEntregar?: () => void | FichaCampoData | Promise<void | FichaCampoData>;
+  onDevolver?: (justificativa: string) => Promise<void>;
   onAprovar?: (parecer: string) => Promise<void>;
+  onReabrir?: (justificativa: string) => Promise<void>;
   modelosCultivo?: ModeloCultivoApi[];
   onSalvarModelo?: (modelo: ModeloCultivoApi) => void | Promise<void>;
   onModeloSelecionado?: (modelo: ModeloCultivoApi | null) => void;
@@ -190,18 +203,36 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
   perfil = 'professor',
   podeEditar: podeEditarProp,
   podeAprovar: podeAprovarProp,
+  podeDevolver: podeDevolverProp,
+  podeReabrir: podeReabrirProp,
   fichaInicial,
+  ciclosArquivados = [],
   onSalvar,
+  onEntregar,
+  onDevolver,
   onAprovar,
+  onReabrir,
   modelosCultivo = [],
   onSalvarModelo,
   onModeloSelecionado,
 }) => {
   const podeEditar = podeEditarProp ?? perfil === 'professor';
   const podeAprovar = podeAprovarProp ?? perfil === 'professor';
+  const podeDevolver = podeDevolverProp ?? false;
+  const podeReabrir = podeReabrirProp ?? false;
   const [ficha, setFicha] = useState<FichaCampoData>(
     () => fichaInicial || getValoresPadrao(canteiro)
   );
+  const podeEditarProducao = podeEditar
+    && ficha.statusEntrega !== 'entregue'
+    && ficha.statusEntrega !== 'aprovado';
+  const podeEntregarAgora = perfil === 'aluno'
+    && podeEditarProducao
+    && (ficha.statusEntrega === 'pendente'
+      || ficha.statusEntrega === 'em_andamento'
+      || ficha.statusEntrega === 'devolvida')
+    && Boolean(onEntregar);
+  const [justificativaInput, setJustificativaInput] = useState('');
 
   const [mensagemSucesso, setMensagemSucesso] = useState('');
   const [parecerInput, setParecerInput] = useState(ficha.vistoProfessor?.parecer || '');
@@ -217,7 +248,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
   const [mostrarFormColheita, setMostrarFormColheita] = useState(false);
   const [pesoNovaColheita, setPesoNovaColheita] = useState('');
   const [dataNovaColheita, setDataNovaColheita] = useState(() =>
-    new Date().toLocaleDateString('pt-BR')
+    new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Recife' })
   );
   const [destinoNovaColheita, setDestinoNovaColheita] = useState('Refeitório Estudantil IFPE');
   const [obsNovaColheita, setObsNovaColheita] = useState('');
@@ -263,7 +294,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
       setObsNovaColheita(colheitaUnica.observacao || '');
     } else {
       setPesoNovaColheita('');
-      setDataNovaColheita(new Date().toLocaleDateString('pt-BR'));
+      setDataNovaColheita(new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Recife' }));
       setDestinoNovaColheita('Refeitório Estudantil IFPE');
       setObsNovaColheita('');
     }
@@ -287,7 +318,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
       variedade: ficha.variedade || canteiro.variedade || 'Hortaliça UEP',
       turma: canteiro.turmaResponsavel || 'Turma Olericultura',
       responsavel: ficha.grupo || canteiro.estudanteLider || 'Grupo Responsável',
-      dataColheita: dataNovaColheita.trim() || new Date().toLocaleDateString('pt-BR'),
+      dataColheita: dataNovaColheita.trim() || new Date().toLocaleDateString('pt-BR', { timeZone: 'America/Recife' }),
       kgProduzidos: kgNum,
       kgPrevistos: previsaoEstimada,
       destino: destinoNovaColheita,
@@ -332,7 +363,7 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
   };
 
   const persistir = async (fichaParaSalvar: FichaCampoData, mensagem: string) => {
-    if (!onSalvar || !podeEditar) return;
+    if (!onSalvar || !podeEditarProducao) return;
 
     setSalvando(true);
     setMensagemErro('');
@@ -352,6 +383,57 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
   };
 
   const handleSalvar = () => persistir(ficha, 'Ficha salva no servidor com sucesso.');
+
+  const handleEntregar = async () => {
+    if (!onEntregar || !podeEntregarAgora) return;
+    setSalvando(true);
+    setMensagemErro('');
+    try {
+      const fichaCanonica = await onEntregar();
+      if (fichaCanonica) {
+        setFicha(fichaCanonica);
+        setParecerInput(fichaCanonica.vistoProfessor?.parecer || '');
+      }
+      setMensagemSucesso('Ficha entregue com sucesso para avaliação docente.');
+      window.setTimeout(() => setMensagemSucesso(''), 4000);
+    } catch (erro) {
+      setMensagemErro(erro instanceof Error ? erro.message : 'Não foi possível entregar a ficha.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const handleDevolver = async () => {
+    if (!onDevolver || ficha.statusEntrega !== 'entregue' || !justificativaInput.trim()) return;
+    setSalvando(true);
+    setMensagemErro('');
+    try {
+      await onDevolver(justificativaInput.trim());
+      setJustificativaInput('');
+      setMensagemSucesso('Ficha devolvida para correção do aluno.');
+      window.setTimeout(() => setMensagemSucesso(''), 4000);
+    } catch (erro) {
+      setMensagemErro(erro instanceof Error ? erro.message : 'Não foi possível devolver a ficha.');
+    } finally {
+      setSalvando(false);
+    }
+  };
+
+  const handleReabrir = async () => {
+    if (!onReabrir || ficha.statusEntrega !== 'aprovado' || !justificativaInput.trim()) return;
+    setSalvando(true);
+    setMensagemErro('');
+    try {
+      await onReabrir(justificativaInput.trim());
+      setJustificativaInput('');
+      setMensagemSucesso('Novo ciclo de produção iniciado com sucesso.');
+      window.setTimeout(() => setMensagemSucesso(''), 4000);
+    } catch (erro) {
+      setMensagemErro(erro instanceof Error ? erro.message : 'Não foi possível reabrir a ficha.');
+    } finally {
+      setSalvando(false);
+    }
+  };
 
   const handleConcederVisto = async () => {
     if (!onAprovar || ficha.statusEntrega !== 'entregue') return;
@@ -436,14 +518,22 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
             <FileText className="h-5 w-5" />
           </div>
           <div>
-            <h2 className="text-sm font-bold text-slate-800">
-              Ficha de Campo Oficial do Canteiro
-            </h2>
+            <div className="flex items-center gap-2">
+              <h2 className="text-sm font-bold text-slate-800">
+                Ficha de Campo Oficial do Canteiro
+              </h2>
+              <span
+                aria-label="ciclo de produção atual"
+                className="rounded-full bg-emerald-100 px-2.5 py-0.5 text-[11px] font-bold text-emerald-800"
+              >
+                Ciclo {ficha.cicloProducao ?? 1}
+              </span>
+            </div>
           </div>
         </div>
 
         <div className="flex items-center gap-2">
-          {podeEditar && (
+          {podeEditarProducao && (
             <button
               onClick={handleSalvar}
               disabled={salvando}
@@ -451,6 +541,17 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
             >
               <CheckCircle2 className="h-3.5 w-3.5" />
               <span>{salvando ? 'Salvando...' : 'Salvar ficha'}</span>
+            </button>
+          )}
+          {podeEntregarAgora && (
+            <button
+              type="button"
+              onClick={handleEntregar}
+              disabled={salvando}
+              className="flex items-center gap-1.5 rounded-xl border border-emerald-700 bg-white px-3.5 py-2 text-xs font-semibold text-[#27633b] hover:bg-emerald-50 disabled:cursor-wait disabled:opacity-60 transition shadow-sm"
+            >
+              <CheckCircle2 className="h-3.5 w-3.5" />
+              <span>Entregar ficha</span>
             </button>
           )}
           <button
@@ -478,28 +579,47 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
         </div>
       )}
 
-      {podeEditar && (
+      {ficha.statusEntrega === 'devolvida' && ficha.justificativaDevolucao && (
+        <div role="status" className="rounded-xl border border-amber-300 bg-amber-50 p-3 text-xs text-amber-950 shadow-sm print:hidden">
+          <p className="font-bold">Ficha devolvida para correção (Ciclo {ficha.cicloProducao ?? 1})</p>
+          <p className="mt-1">
+            <strong>Justificativa da devolução:</strong> {ficha.justificativaDevolucao}
+            {ficha.dataDevolucao ? ` (${ficha.dataDevolucao})` : ''}
+          </p>
+        </div>
+      )}
+
+      {ficha.statusEntrega === 'em_andamento' && (ficha.cicloProducao ?? 1) > 1 && ficha.justificativaReabertura && (
+        <div role="status" className="rounded-xl border border-blue-200 bg-blue-50 p-3 text-xs text-blue-950 shadow-sm print:hidden">
+          <p className="font-bold">Novo ciclo iniciado (Ciclo {ficha.cicloProducao})</p>
+          <p className="mt-1">
+            <strong>Justificativa da reabertura:</strong> {ficha.justificativaReabertura}
+            {ficha.dataReabertura ? ` (${ficha.dataReabertura})` : ''}
+          </p>
+        </div>
+      )}
+
+      {podeEditarProducao && (
         <section className="rounded-2xl border border-emerald-200 bg-emerald-50/50 p-4 shadow-sm print:hidden">
           <div className="mb-3 flex items-center justify-between gap-3">
             <div>
               <h3 className="text-sm font-bold text-slate-900">Editar ficha do canteiro</h3>
               <p className="text-xs text-slate-600">As alterações ficam pendentes até você salvar no servidor.</p>
             </div>
-            {perfil === 'aluno' && ficha.statusEntrega !== 'aprovado' ? (
-              <select
-                aria-label="status da ficha"
-                value={ficha.statusEntrega}
-                onChange={(evento) => atualizarCampo('statusEntrega', evento.target.value as FichaCampoData['statusEntrega'])}
-                className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700"
-              >
-                <option value="pendente" disabled={ficha.statusEntrega === 'entregue'}>Pendente</option>
-                <option value="entregue">Entregue</option>
-              </select>
-            ) : (
-              <span className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700">
-                {ficha.statusEntrega === 'aprovado' ? 'Aprovado' : ficha.statusEntrega === 'entregue' ? 'Entregue' : 'Pendente'}
-              </span>
-            )}
+            <span
+              aria-label="status da ficha"
+              className="rounded-lg border border-emerald-200 bg-white px-2 py-1.5 text-xs font-semibold text-slate-700"
+            >
+              {ficha.statusEntrega === 'aprovado'
+                ? 'Aprovado'
+                : ficha.statusEntrega === 'entregue'
+                ? 'Entregue'
+                : ficha.statusEntrega === 'devolvida'
+                ? 'Devolvida'
+                : ficha.statusEntrega === 'em_andamento'
+                ? 'Em andamento'
+                : 'Pendente'}
+            </span>
           </div>
           <div className="mb-3 rounded-xl border border-emerald-200 bg-white p-3">
             <label className="text-xs font-semibold text-slate-700">
@@ -1017,8 +1137,48 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
                       ? 'Ficha já aprovada.'
                       : ficha.statusEntrega === 'entregue'
                       ? 'Outro professor deve aprovar a ficha enviada por você.'
+                      : ficha.statusEntrega === 'devolvida'
+                      ? 'Ficha devolvida ao aluno para correção.'
                       : 'A ficha poderá ser aprovada depois de entregue.'}
                   </p>
+                )}
+                {podeDevolver && onDevolver && ficha.statusEntrega === 'entregue' && (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-emerald-100 print:hidden">
+                    <input
+                      type="text"
+                      value={justificativaInput}
+                      onChange={(e) => setJustificativaInput(e.target.value)}
+                      placeholder="Justificativa para devolução ao aluno..."
+                      className="flex-1 rounded-xl border border-amber-300 px-3 py-2 text-xs text-slate-800 focus:border-amber-600 focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleDevolver}
+                      disabled={salvando || !justificativaInput.trim()}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-amber-600 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-amber-700 transition shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span>Devolver ficha</span>
+                    </button>
+                  </div>
+                )}
+                {podeReabrir && onReabrir && ficha.statusEntrega === 'aprovado' && (
+                  <div className="flex flex-col sm:flex-row gap-2 pt-2 border-t border-emerald-100 print:hidden">
+                    <input
+                      type="text"
+                      value={justificativaInput}
+                      onChange={(e) => setJustificativaInput(e.target.value)}
+                      placeholder="Justificativa para reabrir e iniciar novo ciclo..."
+                      className="flex-1 rounded-xl border border-slate-300 px-3 py-2 text-xs text-slate-800 focus:border-[#27633b] focus:outline-none"
+                    />
+                    <button
+                      type="button"
+                      onClick={handleReabrir}
+                      disabled={salvando || !justificativaInput.trim()}
+                      className="flex items-center justify-center gap-1.5 rounded-xl bg-slate-700 px-4 py-2 text-xs font-bold text-white shadow-sm hover:bg-slate-800 transition shrink-0 disabled:cursor-not-allowed disabled:opacity-50"
+                    >
+                      <span>Reabrir ficha</span>
+                    </button>
+                  </div>
                 )}
                 {/* Texto impresso do parecer caso o professor esteja visualizando */}
                 <div className="hidden print:block text-xs">
@@ -1038,6 +1198,41 @@ export const FichaCampoOlericultura: React.FC<FichaCampoOlericulturaProps> = ({
             )}
           </div>
         </div>
+
+        {ciclosArquivados.length > 0 && (
+          <section aria-label="Ciclos arquivados" className="mt-6 rounded-2xl border border-slate-200 bg-slate-50/70 p-4 print:hidden">
+            <h4 className="text-xs font-bold uppercase tracking-wider text-slate-800">
+              Histórico de ciclos arquivados
+            </h4>
+            <ol className="mt-3 space-y-2.5 text-xs">
+              {ciclosArquivados.map((ciclo) => (
+                <li key={ciclo.id} className="rounded-xl border border-slate-200 bg-white p-3">
+                  <div className="flex flex-wrap items-center justify-between gap-2">
+                    <span className="font-bold text-slate-900">
+                      Ciclo {ciclo.cicloProducao} — {ciclo.cultura || 'Sem cultura informada'}
+                    </span>
+                    {ciclo.dataVisto && (
+                      <span className="text-[11px] text-emerald-700 font-semibold">
+                        Aprovado em {ciclo.dataVisto}
+                      </span>
+                    )}
+                  </div>
+                  {ciclo.parecer && (
+                    <p className="mt-1 text-slate-700">
+                      <strong>Parecer:</strong> {ciclo.parecer}
+                    </p>
+                  )}
+                  {ciclo.justificativaReabertura && (
+                    <p className="mt-1 text-slate-600">
+                      <strong>Reabertura:</strong> {ciclo.justificativaReabertura}
+                      {ciclo.dataReabertura ? ` (${ciclo.dataReabertura})` : ''}
+                    </p>
+                  )}
+                </li>
+              ))}
+            </ol>
+          </section>
+        )}
 
       </div>
     </div>
