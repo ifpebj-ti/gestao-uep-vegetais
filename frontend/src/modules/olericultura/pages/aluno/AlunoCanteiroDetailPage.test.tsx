@@ -20,7 +20,7 @@ const fichaApi = (overrides: Partial<FichaCampoApi> = {}): FichaCampoApi => ({
   controlePragas: 'Controle API',
   limpaCapina: 'Capina API',
   obs: 'Observação API',
-  statusEntrega: 'entregue',
+  statusEntrega: 'pendente',
   dataEntrega: '2026-10-11',
   vistoAssinado: true,
   dataVisto: '2026-10-12',
@@ -171,7 +171,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     expect(await screen.findByText(/ficha de campo oficial do canteiro/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue('Grupo API')).toBeInTheDocument();
     expect(screen.getByDisplayValue('10/12/2026')).toBeInTheDocument();
-    expect(screen.getByLabelText(/status da ficha/i)).toHaveValue('entregue');
+    expect(screen.getByLabelText(/status da ficha/i)).toHaveTextContent('Pendente');
     expect(canteiroService.getFicha).toHaveBeenCalledWith('c-01');
   });
 
@@ -222,8 +222,8 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
       modeloCultivoId: 'modelo-api',
       areaCanteiroM2: 8.5,
       previsaoKg: fichaApi().previsaoKg,
-      statusEntrega: 'entregue',
-    }), true);
+      statusEntrega: 'pendente',
+    }));
     expect(localStorage.getItem('terrarium_ficha_c-01')).toBeNull();
   });
 

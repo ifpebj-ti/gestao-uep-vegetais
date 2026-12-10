@@ -161,11 +161,12 @@ class AuthorizationBoundaryIT {
 
     @Test
     void professoresPodemEditarRecursosDaPropriaUep() throws Exception {
+        fichaOlericultura.setStatusEntrega("pendente");
+        fichaRepository.saveAndFlush(fichaOlericultura);
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura atualizada por Olericultura", null,
-                                null, null, null, null)))
+                        .content(fichaJson("Cultura atualizada por Olericultura")))
                 .andExpect(status().isOk());
         assertThat(fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow().getCultura())
                 .isEqualTo("Cultura atualizada por Olericultura");
@@ -207,20 +208,41 @@ class AuthorizationBoundaryIT {
     }
 
     @Test
-    void professorFruticulturaNaoEditaFichaDeOlericulturaEAdminMantemAcessoTransversal() throws Exception {
+    void professorFruticulturaNaoEditaFichaDeOlericulturaEAdminRecebe403EmRotasPedagogicas() throws Exception {
         String original = fichaOlericultura.getObs();
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(professorFruticultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Tentativa cross-UEP", "entregue", false, null, null, "2026-12-01")))
+                        .content(fichaJson("Tentativa cross-UEP")))
                 .andExpect(status().isForbidden());
         assertThat(fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow().getObs())
                 .isEqualTo(original);
 
+        // ADMIN e restrito ao gerenciamento de professores e nao possui acesso pedagogico
+        mockMvc.perform(get("/api/canteiros").with(bearer(admin)))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/canteiros/{id}/ficha", canteiroFruticultura.getId()).with(bearer(admin)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/canteiros/{id}/historico", canteiroOlericultura.getId()).with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fichaJson("Tentativa admin")))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(put("/api/canteiros/{id}/responsaveis", canteiroOlericultura.getId())
+                        .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"alunoIds\":[]}"))
+                .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/fruticultura/quadras/{id}", quadraFruticultura.getId()).with(bearer(admin)))
-                .andExpect(status().isOk());
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/modelos-cultivo").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/turmas").with(bearer(admin)))
+                .andExpect(status().isForbidden());
+
+        // ADMIN preserva acesso ao gerenciamento de professores
         mockMvc.perform(get("/api/admin/professores").with(bearer(admin)))
                 .andExpect(status().isOk());
     }
@@ -260,9 +282,17 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura forjada", "aprovado", true,
+                        .content(fichaJsonComExtras("Cultura forjada", "aprovado", true,
                                 "2026-12-05", "Parecer forjado", "2030-01-01")))
                 .andExpect(status().isBadRequest());
+
+        for (String statusInvalido : List.of(" aprovado ", "forjado", "   ")) {
+            mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                            .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(fichaJsonComExtras("Cultura indevida", statusInvalido, null, null, null, null)))
+                    .andExpect(status().isBadRequest());
+        }
 
         FichaCampo persistida = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(persistida.getCultura()).isEqualTo("Cultura original " + suffix);
@@ -279,7 +309,7 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
                         .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura original " + suffix, "entregue", false,
+                        .content(fichaJsonComExtras("Cultura original " + suffix, "entregue", false,
                                 null, null, "2030-01-01")))
                 .andExpect(status().isBadRequest());
 
@@ -289,33 +319,35 @@ class AuthorizationBoundaryIT {
     }
 
     @Test
-    void alunoNaoPodeEnviarStatusComEspacosOuValorForjadoEProfessorEAdminPodemAvaliar() throws Exception {
-        long historicosAntes = jdbcCount("historico_fichas_campo", canteiroOlericultura.getId());
+    void separacaoDeEntregaEAprovacaoBloqueiaAdminEPreservaFichaAprovada() throws Exception {
+        // Admin nao pode aprovar ficha de campo (403)
+        mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
+                        .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
+                                        "Tentativa administrativa"))))
+                .andExpect(status().isForbidden());
 
-        for (String statusInvalido : List.of(" aprovado ", "forjado", "   ")) {
-            mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
-                            .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
-                            .contentType(MediaType.APPLICATION_JSON)
-                            .content(fichaJsonComStatusBruto("Cultura indevida", statusInvalido)))
-                    .andExpect(statusInvalido.trim().equalsIgnoreCase("aprovado")
-                            ? status().isConflict()
-                            : status().isBadRequest());
-        }
-
-        FichaCampo aposRejeicoes = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
-        assertThat(aposRejeicoes.getCultura()).isEqualTo("Cultura original " + suffix);
-        assertThat(aposRejeicoes.getStatusEntrega()).isEqualTo("entregue");
-        assertThat(aposRejeicoes.isVistoAssinado()).isFalse();
-        assertThat(jdbcCount("historico_fichas_campo", canteiroOlericultura.getId())).isEqualTo(historicosAntes);
-
-        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+        // Aluno nao pode aprovar ficha (403)
+        mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
                         .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura pendente", null, null, null, null, null)))
-                .andExpect(status().isOk());
-        assertThat(fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow().getStatusEntrega())
-                .isEqualTo("entregue");
+                        .content(objectMapper.writeValueAsString(
+                                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
+                                        "Tentativa discente"))))
+                .andExpect(status().isForbidden());
 
+        // Professor de outra UEP nao pode aprovar (403)
+        mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
+                        .with(bearer(professorFruticultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
+                                        "Tentativa outra UEP"))))
+                .andExpect(status().isForbidden());
+
+        // Professor da UEP correta aprova a ficha entregue
         mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
@@ -323,62 +355,324 @@ class AuthorizationBoundaryIT {
                                 new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
                                         "Parecer docente legitimo"))))
                 .andExpect(status().isOk());
-        FichaCampo avaliadaProfessor = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
-        assertThat(avaliadaProfessor.getStatusEntrega()).isEqualTo("aprovado");
-        assertThat(avaliadaProfessor.isVistoAssinado()).isTrue();
-        assertThat(avaliadaProfessor.getParecer()).isEqualTo("Parecer docente legitimo");
 
-        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
-                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura após aprovação", null, null, null, null, null)))
-                .andExpect(status().isOk());
+        FichaCampo aprovada = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
+        assertThat(aprovada.getStatusEntrega()).isEqualTo("aprovado");
+        assertThat(aprovada.isVistoAssinado()).isTrue();
+        assertThat(aprovada.getParecer()).isEqualTo("Parecer docente legitimo");
+        assertThat(aprovada.getAprovadoPor().getId()).isEqualTo(professorOlericultura.getId());
 
+        // Aprovacao duplicada retorna 409
         mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroOlericultura.getId())
-                        .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 new com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO(
-                                        "Parecer administrativo legitimo"))))
+                                        "Parecer duplicado"))))
+                .andExpect(status().isConflict());
+
+        // Aluno e professor nao podem editar ficha ja aprovada pelo fluxo comum (409)
+        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fichaJson("Cultura apos aprovacao")))
+                .andExpect(status().isConflict());
+
+        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(fichaJson("Cultura docente apos aprovacao")))
+                .andExpect(status().isConflict());
+
+        // Alterar responsaveis apos aprovacao tambem e bloqueado (409)
+        mockMvc.perform(put("/api/canteiros/{id}/responsaveis", canteiroOlericultura.getId())
+                        .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"alunoIds\":[]}"))
+                .andExpect(status().isConflict());
+
+        FichaCampo preservada = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
+        assertThat(preservada.getStatusEntrega()).isEqualTo("aprovado");
+        assertThat(preservada.isVistoAssinado()).isTrue();
+        assertThat(preservada.getParecer()).isEqualTo("Parecer docente legitimo");
+        assertThat(preservada.getDataVisto()).isNotBlank();
+
+        // Jackson estrito e escopado: login com campo extra continua aceito (401 credencial, nao 400)
+        mockMvc.perform(post("/api/auth/login")
+                        .with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"email\":\"naoexiste@ifpe.edu.br\",\"senha\":\"errada\",\"campoExtra\":1}"))
+                .andExpect(status().isUnauthorized());
+
+        // Chaves duplicadas e payload vazio sao rejeitados nos contratos sensiveis (400)
+        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cultura\":\"A\",\"cultura\":\"B\"}"))
+                .andExpect(status().isBadRequest());
+        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{}"))
+                .andExpect(status().isBadRequest());
+
+        // Endpoint de ciclos respeita UEP e bloqueia ADMIN (antes dos testes de trigger que abortam a transacao)
+        mockMvc.perform(get("/api/canteiros/{id}/ciclos", canteiroOlericultura.getId())
+                        .with(bearer(professorOlericultura)))
                 .andExpect(status().isOk());
-        FichaCampo avaliadaAdmin = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
-        assertThat(avaliadaAdmin.getStatusEntrega()).isEqualTo("aprovado");
-        assertThat(avaliadaAdmin.isVistoAssinado()).isTrue();
-        assertThat(avaliadaAdmin.getParecer()).isEqualTo("Parecer administrativo legitimo");
+        mockMvc.perform(get("/api/canteiros/{id}/ciclos", canteiroOlericultura.getId())
+                        .with(bearer(professorFruticultura)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/canteiros/{id}/ciclos", canteiroOlericultura.getId())
+                        .with(bearer(admin)))
+                .andExpect(status().isForbidden());
+
+        // Historico e protegido por trigger no banco contra UPDATE (sempre) e DELETE (padrao)
+        org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                jdbcTemplate.update("UPDATE historico_fichas_campo SET autor_nome = 'Adulterado' WHERE canteiro_id = ?",
+                        canteiroOlericultura.getId()))
+                .isInstanceOf(org.springframework.dao.DataAccessException.class);
     }
 
     @Test
-    void alunoPodeSalvarConteudoDoProprioCanteiroMasAlteracaoInvalidaVistoAnterior() throws Exception {
-        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
-                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura do aluno", null, null, null, null, null)))
-                .andExpect(status().isOk());
+    @Transactional(propagation = org.springframework.transaction.annotation.Propagation.NOT_SUPPORTED)
+    void alunoEntregaPeloEndpointDedicadoEAprovacoesConcorrentesPreservamIntegridade() throws Exception {
+        // Sem @Transactional no metodo para que as transacoes concorrentes enxerguem os dados no PostgreSQL
+        String concSuffix = UUID.randomUUID().toString().substring(0, 8);
+        Usuario alunoConc = salvarUsuario("Aluno Conc " + concSuffix, UsuarioRole.ALUNO, null);
+        Usuario profConc1 = salvarUsuario("Prof Conc 1 " + concSuffix, UsuarioRole.PROFESSOR, "olericultura");
+        Usuario profConc2 = salvarUsuario("Prof Conc 2 " + concSuffix, UsuarioRole.PROFESSOR, "olericultura");
+        Canteiro canteiroConcorrencia = canteiroRepository.saveAndFlush(
+                new Canteiro("authz-conc-" + concSuffix, "AC" + concSuffix, "Canteiro Concorrencia", "olericultura"));
+        canteiroResponsavelRepository.saveAndFlush(
+                new CanteiroResponsavel(canteiroConcorrencia, alunoConc, (short) 1));
 
-        FichaCampo depoisDoAluno = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
-        assertThat(depoisDoAluno.getCultura()).isEqualTo("Cultura do aluno");
-        assertThat(depoisDoAluno.getStatusEntrega()).isEqualTo("entregue");
-        assertThat(depoisDoAluno.isVistoAssinado()).isFalse();
+        var executor = java.util.concurrent.Executors.newFixedThreadPool(2);
+        try {
+            // 1. Criacao simultanea da primeira ficha (CyclicBarrier sincroniza as duas threads)
+            var barreira1 = new java.util.concurrent.CyclicBarrier(2);
+            var f1 = executor.submit(() -> {
+                barreira1.await();
+                return mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fichaJson("Alface concorrente 1")))
+                        .andReturn().getResponse().getStatus();
+            });
+            var f2 = executor.submit(() -> {
+                barreira1.await();
+                return mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fichaJson("Alface concorrente 2")))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertThat(List.of(f1.get(), f2.get())).allMatch(code -> code == 200);
 
-        depoisDoAluno.setStatusEntrega("aprovado");
-        depoisDoAluno.setVistoAssinado(true);
-        depoisDoAluno.setDataVisto("2026-12-05");
-        depoisDoAluno.setParecer("Aprovado pelo professor");
-        fichaRepository.saveAndFlush(depoisDoAluno);
+            // 2. Entrega concorrente com edicao: serializavel (200+200 ou 200+409), termina entregue
+            var barreira2 = new java.util.concurrent.CyclicBarrier(2);
+            var e1 = executor.submit(() -> {
+                barreira2.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/entrega", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                        .andReturn().getResponse().getStatus();
+            });
+            var e2 = executor.submit(() -> {
+                barreira2.await();
+                return mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fichaJson("Alface durante entrega")))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertThat(e1.get()).isEqualTo(200);
+            assertThat(e2.get()).isIn(200, 409);
 
-        mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
-                        .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
-                        .contentType(MediaType.APPLICATION_JSON)
-                        .content(fichaJson("Cultura alterada após visto", null, null,
-                                null, null, null)))
-                .andExpect(status().isOk());
+            // Apos entrega, edicao e bloqueada (409) e entrega duplicada retorna 409
+            mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroConcorrencia.getId())
+                            .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(fichaJson("Tentativa pos entrega")))
+                    .andExpect(status().isConflict());
+            mockMvc.perform(post("/api/canteiros/{id}/ficha/entrega", canteiroConcorrencia.getId())
+                            .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                    .andExpect(status().isConflict());
 
-        FichaCampo reaberta = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
-        assertThat(reaberta.getCultura()).isEqualTo("Cultura alterada após visto");
-        assertThat(reaberta.getStatusEntrega()).isEqualTo("entregue");
-        assertThat(reaberta.isVistoAssinado()).isFalse();
-        assertThat(reaberta.getDataVisto()).isNull();
-        assertThat(reaberta.getParecer()).isNull();
+            // 3. Devolucao concorrente com aprovacao: exatamente uma 200 e uma 409
+            var barreira3 = new java.util.concurrent.CyclicBarrier(2);
+            var d1 = executor.submit(() -> {
+                barreira3.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/devolucao", canteiroConcorrencia.getId())
+                                .with(bearer(profConc1)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"justificativa\":\"Ajustar dados\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            var d2 = executor.submit(() -> {
+                barreira3.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroConcorrencia.getId())
+                                .with(bearer(profConc2)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"parecer\":\"Aprovacao concorrente\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertThat(List.of(d1.get(), d2.get())).containsExactlyInAnyOrder(200, 409);
+
+            // Se devolucao venceu, aluno corrige e reentrega no ciclo 1 e testamos duas aprovacoes concorrentes;
+            // se aprovacao venceu, reabrimos para ciclo 2, aluno entrega e testamos duas aprovacoes concorrentes.
+            FichaCampo aposBarreira3 = fichaRepository.findByCanteiroId(canteiroConcorrencia.getId()).orElseThrow();
+            if ("devolvida".equals(aposBarreira3.getStatusEntrega())) {
+                assertThat(aposBarreira3.getCicloProducao()).isEqualTo(1);
+                mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fichaJson("Alface corrigida")))
+                        .andExpect(status().isOk());
+                mockMvc.perform(post("/api/canteiros/{id}/ficha/entrega", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                        .andExpect(status().isOk());
+            } else {
+                // Reabertura concorrente ja a partir de APROVADO
+                var barreiraReab = new java.util.concurrent.CyclicBarrier(2);
+                var r1 = executor.submit(() -> {
+                    barreiraReab.await();
+                    return mockMvc.perform(post("/api/canteiros/{id}/ficha/reabertura", canteiroConcorrencia.getId())
+                                    .with(bearer(profConc1)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"justificativa\":\"Novo ciclo 2\"}"))
+                            .andReturn().getResponse().getStatus();
+                });
+                var r2 = executor.submit(() -> {
+                    barreiraReab.await();
+                    return mockMvc.perform(post("/api/canteiros/{id}/ficha/reabertura", canteiroConcorrencia.getId())
+                                    .with(bearer(profConc2)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                    .contentType(MediaType.APPLICATION_JSON)
+                                    .content("{\"justificativa\":\"Novo ciclo duplicado\"}"))
+                            .andReturn().getResponse().getStatus();
+                });
+                assertThat(List.of(r1.get(), r2.get())).containsExactlyInAnyOrder(200, 409);
+                FichaCampo reaberta = fichaRepository.findByCanteiroId(canteiroConcorrencia.getId()).orElseThrow();
+                assertThat(reaberta.getCicloProducao()).isEqualTo(2);
+                assertThat(reaberta.getStatusEntrega()).isEqualTo("em_andamento");
+                assertThat(jdbcCount("fichas_campo_ciclos", canteiroConcorrencia.getId())).isEqualTo(1);
+
+                mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content(fichaJson("Alface ciclo 2")))
+                        .andExpect(status().isOk());
+                mockMvc.perform(post("/api/canteiros/{id}/ficha/entrega", canteiroConcorrencia.getId())
+                                .with(bearer(alunoConc)).with(SecurityMockMvcRequestPostProcessors.csrf()))
+                        .andExpect(status().isOk());
+            }
+
+            long historicosAntesAprovacao = jdbcCount("historico_fichas_campo", canteiroConcorrencia.getId());
+
+            // 4. Duas aprovacoes simultaneas: exatamente uma 200 e uma 409
+            var barreira4 = new java.util.concurrent.CyclicBarrier(2);
+            var a1 = executor.submit(() -> {
+                barreira4.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroConcorrencia.getId())
+                                .with(bearer(profConc1)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"parecer\":\"Aprovacao 1\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            var a2 = executor.submit(() -> {
+                barreira4.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/aprovacao", canteiroConcorrencia.getId())
+                                .with(bearer(profConc2)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"parecer\":\"Aprovacao 2\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertThat(List.of(a1.get(), a2.get())).containsExactlyInAnyOrder(200, 409);
+            assertThat(jdbcCount("historico_fichas_campo", canteiroConcorrencia.getId()))
+                    .isEqualTo(historicosAntesAprovacao + 1);
+
+            FichaCampo aprovadaFinal = fichaRepository.findByCanteiroId(canteiroConcorrencia.getId()).orElseThrow();
+            int cicloAntesReabertura = aprovadaFinal.getCicloProducao();
+
+            // 5. Duas reaberturas simultaneas: exatamente uma 200 e uma 409, ciclo incrementa exatamente +1
+            var barreira5 = new java.util.concurrent.CyclicBarrier(2);
+            var rb1 = executor.submit(() -> {
+                barreira5.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/reabertura", canteiroConcorrencia.getId())
+                                .with(bearer(profConc1)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"justificativa\":\"Reabertura concorrente 1\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            var rb2 = executor.submit(() -> {
+                barreira5.await();
+                return mockMvc.perform(post("/api/canteiros/{id}/ficha/reabertura", canteiroConcorrencia.getId())
+                                .with(bearer(profConc2)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                                .contentType(MediaType.APPLICATION_JSON)
+                                .content("{\"justificativa\":\"Reabertura concorrente 2\"}"))
+                        .andReturn().getResponse().getStatus();
+            });
+            assertThat(List.of(rb1.get(), rb2.get())).containsExactlyInAnyOrder(200, 409);
+            FichaCampo finalFicha = fichaRepository.findByCanteiroId(canteiroConcorrencia.getId()).orElseThrow();
+            assertThat(finalFicha.getStatusEntrega()).isEqualTo("em_andamento");
+            assertThat(finalFicha.getCicloProducao()).isEqualTo(cicloAntesReabertura + 1);
+            // Campos operacionais de producao foram reinicializados para o novo ciclo
+            assertThat(finalFicha.getCultura()).isNull();
+            assertThat(finalFicha.getGrupo()).isNull();
+            assertThat(finalFicha.getObs()).isNull();
+            assertThat(jdbcCount("fichas_campo_ciclos", canteiroConcorrencia.getId()))
+                    .isEqualTo(cicloAntesReabertura);
+
+            // DELETE padrao e UPDATE mesmo com GUC habilitada sao sempre bloqueados pelo trigger
+            org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                    jdbcTemplate.update("DELETE FROM historico_fichas_campo WHERE canteiro_id = ?",
+                            canteiroConcorrencia.getId()))
+                    .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            jdbcTemplate.execute((java.sql.Connection conn) -> {
+                try (var st = conn.createStatement()) {
+                    st.execute("SET app.allow_history_purge = 'true'");
+                }
+                return null;
+            });
+            try {
+                org.assertj.core.api.Assertions.assertThatThrownBy(() ->
+                        jdbcTemplate.update("UPDATE historico_fichas_campo SET autor_nome = 'Bypass' WHERE canteiro_id = ?",
+                                canteiroConcorrencia.getId()))
+                        .isInstanceOf(org.springframework.dao.DataAccessException.class);
+            } finally {
+                jdbcTemplate.execute((java.sql.Connection conn) -> {
+                    try (var st = conn.createStatement()) {
+                        st.execute("RESET app.allow_history_purge");
+                    }
+                    return null;
+                });
+            }
+        } finally {
+            executor.shutdownNow();
+            jdbcTemplate.execute((java.sql.Connection conn) -> {
+                try (var st = conn.createStatement()) {
+                    st.execute("SET app.allow_history_purge = 'true'");
+                }
+                return null;
+            });
+            try {
+                jdbcTemplate.update("DELETE FROM historico_fichas_campo_alteracoes WHERE evento_id IN "
+                        + "(SELECT id FROM historico_fichas_campo WHERE canteiro_id = ?)", canteiroConcorrencia.getId());
+                jdbcTemplate.update("DELETE FROM historico_fichas_campo WHERE canteiro_id = ?", canteiroConcorrencia.getId());
+                jdbcTemplate.update("DELETE FROM fichas_campo_ciclos WHERE canteiro_id = ?", canteiroConcorrencia.getId());
+                jdbcTemplate.update("DELETE FROM fichas_campo WHERE canteiro_id = ?", canteiroConcorrencia.getId());
+                jdbcTemplate.update("DELETE FROM canteiro_responsaveis WHERE canteiro_id = ?", canteiroConcorrencia.getId());
+                jdbcTemplate.update("DELETE FROM canteiros WHERE id = ?", canteiroConcorrencia.getId());
+                jdbcTemplate.update("DELETE FROM usuarios WHERE id IN (?, ?, ?)",
+                        alunoConc.getId(), profConc1.getId(), profConc2.getId());
+            } finally {
+                jdbcTemplate.execute((java.sql.Connection conn) -> {
+                    try (var st = conn.createStatement()) {
+                        st.execute("RESET app.allow_history_purge");
+                    }
+                    return null;
+                });
+            }
+        }
     }
 
     @Test
@@ -440,25 +734,29 @@ class AuthorizationBoundaryIT {
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, null);
     }
 
-    private String fichaJson(String cultura, String status, Boolean visto, String dataVisto,
-                             String parecer, String dataEntrega) {
+    private String fichaJson(String cultura) {
         try {
             return objectMapper.writeValueAsString(new AtualizarFichaCampoDTO(
                     "Grupo de teste", null, null, cultura, "2026-12-01", null, null, null,
-                    null, null, null, "Observação do teste", StatusFichaCampo.from(status), dataEntrega, visto,
-                    dataVisto, parecer, null, null, null));
+                    null, null, null, "Observação do teste", null, null, null));
         } catch (Exception exception) {
             throw new AssertionError("Falha ao serializar payload do teste", exception);
         }
     }
 
-    private String fichaJsonComStatusBruto(String cultura, String status) {
+    private String fichaJsonComExtras(String cultura, String status, Boolean visto, String dataVisto,
+                                      String parecer, String dataEntrega) {
         try {
-            com.fasterxml.jackson.databind.node.ObjectNode payload = objectMapper.valueToTree(new AtualizarFichaCampoDTO(
-                    "Grupo de teste", null, null, cultura, "2026-12-01", null, null, null,
-                    null, null, null, "Observação do teste", null, null, null,
-                    null, null, null, null, null));
-            payload.put("statusEntrega", status);
+            var payload = new java.util.LinkedHashMap<String, Object>();
+            payload.put("grupo", "Grupo de teste");
+            payload.put("cultura", cultura);
+            payload.put("dataPlantio", "2026-12-01");
+            payload.put("obs", "Observação do teste");
+            if (status != null) payload.put("statusEntrega", status);
+            if (visto != null) payload.put("vistoAssinado", visto);
+            if (dataVisto != null) payload.put("dataVisto", dataVisto);
+            if (parecer != null) payload.put("parecer", parecer);
+            if (dataEntrega != null) payload.put("dataEntrega", dataEntrega);
             return objectMapper.writeValueAsString(payload);
         } catch (Exception exception) {
             throw new AssertionError("Falha ao serializar payload do teste", exception);

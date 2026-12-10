@@ -2,11 +2,22 @@ package com.gestao.uep;
 
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
+import org.springframework.context.annotation.Bean;
+
+import java.time.Clock;
+import java.time.ZoneId;
 
 @SpringBootApplication
 public class GestaoUepApplication {
 
+    public static final ZoneId ZONA_PADRAO = ZoneId.of("America/Recife");
+
     public static void main(String[] args) {
         SpringApplication.run(GestaoUepApplication.class, args);
+    }
+
+    @Bean
+    public Clock appClock() {
+        return Clock.system(ZONA_PADRAO);
     }
 }
