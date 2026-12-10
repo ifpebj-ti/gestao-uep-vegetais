@@ -37,6 +37,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.Map;
 import java.util.UUID;
+import java.nio.charset.StandardCharsets;
 
 /**
  * Controller REST para autenticacao e verificacao de usuarios.
@@ -86,6 +87,9 @@ public class AuthController {
 
     @PostMapping("/login")
     public ResponseEntity<LoginResponseDTO> login(@RequestBody @Valid LoginDTO dados) {
+        if (dados.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("A senha deve ter no máximo 72 bytes em UTF-8");
+        }
         var usernamePassword = new UsernamePasswordAuthenticationToken(
                 emailInstitucionalService.normalizar(dados.email()), dados.senha()
         );
@@ -162,6 +166,9 @@ public class AuthController {
 
     @PostMapping("/registrar")
     public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados) {
+        if (dados.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
+            throw new IllegalArgumentException("A senha deve ter no máximo 72 bytes em UTF-8");
+        }
         String email = emailInstitucionalService.normalizar(dados.email());
         var papel = emailInstitucionalService.identificarPapel(email);
 

@@ -1,5 +1,7 @@
 package com.gestao.uep.integration;
 
+
+import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.gestao.uep.domain.canteiro.Canteiro;
@@ -283,6 +285,14 @@ class AuthorizationBoundaryIT {
                         .content(fichaJsonComExtras("Cultura forjada", "aprovado", true,
                                 "2026-12-05", "Parecer forjado", "2030-01-01")))
                 .andExpect(status().isBadRequest());
+
+        for (String statusInvalido : List.of(" aprovado ", "forjado", "   ")) {
+            mockMvc.perform(put("/api/canteiros/{id}/ficha", canteiroOlericultura.getId())
+                            .with(bearer(alunoOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(fichaJsonComExtras("Cultura indevida", statusInvalido, null, null, null, null)))
+                    .andExpect(status().isBadRequest());
+        }
 
         FichaCampo persistida = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
         assertThat(persistida.getCultura()).isEqualTo("Cultura original " + suffix);

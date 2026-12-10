@@ -359,8 +359,22 @@ class AuthControllerTest {
         Validator validator = Validation.buildDefaultValidatorFactory().getValidator();
 
         assertThat(validator.validate(new LoginDTO("", ""))).isNotEmpty();
+        assertThat(validator.validate(new LoginDTO("ana@discente.ifpe.edu.br", "x".repeat(73))))
+                .isNotEmpty();
         assertThat(validator.validate(new RegistroDTO("", "email-invalido", "123")))
                 .isNotEmpty();
+    }
+
+    @Test
+    void cadastroRejeitaSenhaAcimaDoLimiteDeBytesDoBcrypt() {
+        String senhaComCaracteresMultibyte = "😀".repeat(19);
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.registrar(
+                        new RegistroDTO("Ana", "ana@discente.ifpe.edu.br", senhaComCaracteresMultibyte)))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("72 bytes");
+        org.mockito.Mockito.verifyNoInteractions(usuarioRepository, emailInstitucionalService,
+                verificationTokenService, emailService);
     }
 
     @Test

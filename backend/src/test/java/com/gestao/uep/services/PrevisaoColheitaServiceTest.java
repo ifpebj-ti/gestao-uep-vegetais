@@ -44,6 +44,24 @@ class PrevisaoColheitaServiceTest {
     }
 
     @Test
+    void derivaPrevisaoDaDataDePlantioECicloDoModeloIgnorandoValorDoCliente() {
+        UUID modeloId = UUID.randomUUID();
+        ModeloCultivo modelo = modelo("Alface", UnidadeProducao.KG, "1.4", null, "0.8");
+        modelo.setCicloDias(60);
+        when(modeloRepository.findById(modeloId)).thenReturn(Optional.of(modelo));
+        FichaCampo ficha = ficha();
+        ficha.setDataPlantio("2026-01-01");
+        AtualizarFichaCampoDTO entradaComPrevisaoForjada = new AtualizarFichaCampoDTO(
+                null, null, null, null, null, null, null, "2099-12-31",
+                null, null, null, null,
+                modeloId, new BigDecimal("7.2"), null);
+
+        new PrevisaoColheitaService(modeloRepository).aplicar(ficha, entradaComPrevisaoForjada, null);
+
+        assertThat(ficha.getPrevisaoColheita()).isEqualTo("2026-03-02");
+    }
+
+    @Test
     void calculaKgPeloEspacamentoQuandoNaoHaQuantidadeInformada() {
         UUID modeloId = UUID.randomUUID();
         ModeloCultivo modelo = modelo("Cenoura", UnidadeProducao.KG, "0.1", null, "1");

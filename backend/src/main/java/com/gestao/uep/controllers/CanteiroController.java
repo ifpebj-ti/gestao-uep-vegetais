@@ -128,7 +128,7 @@ public class CanteiroController {
     @PutMapping("/{id}/responsaveis")
     public List<AlunoResumoDTO> substituirResponsaveis(
             @PathVariable String id,
-            @RequestBody ResponsaveisDTO dados,
+            @RequestBody @Valid ResponsaveisDTO dados,
             @AuthenticationPrincipal Usuario usuario
     ) {
         return service.substituirResponsaveis(id, dados, usuario).stream()

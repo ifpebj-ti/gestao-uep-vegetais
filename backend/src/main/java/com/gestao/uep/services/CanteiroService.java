@@ -222,7 +222,7 @@ public class CanteiroService {
     public List<HistoricoFichaCampoDTO> buscarHistorico(String id, Usuario usuario) {
         Canteiro canteiro = buscar(id);
         authorizationService.exigirLeitura(canteiro, usuario);
-        return historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc(id).stream()
+        return historicoRepository.findTop100ByCanteiroIdOrderByDataHoraDesc(id).stream()
                 .map(HistoricoFichaCampoDTO::from)
                 .toList();
     }
@@ -252,6 +252,7 @@ public class CanteiroService {
                     HttpStatus.CONFLICT,
                     "Estado atual da ficha não permite edição");
         }
+        String dataPlantio = normalizarDataPlantio(dados.dataPlantio());
 
         Map<String, Object> snapshot = historicoService.snapshot(ficha);
         ficha.setGrupo(dados.grupo());
@@ -260,10 +261,9 @@ public class CanteiroService {
         }
         ficha.setCanteiroCodigo(valorOuPadrao(dados.canteiroCodigo(), canteiro.getCodigo()));
         ficha.setCultura(dados.cultura());
-        ficha.setDataPlantio(dados.dataPlantio());
+        ficha.setDataPlantio(dataPlantio);
         ficha.setEspacamento(dados.espacamento());
         ficha.setPlantasPorCanteiro(dados.plantasPorCanteiro());
-        ficha.setPrevisaoColheita(dados.previsaoColheita());
         ficha.setAdubacao(dados.adubacao());
         ficha.setControlePragas(dados.controlePragas());
         ficha.setLimpaCapina(dados.limpaCapina());
@@ -515,6 +515,25 @@ public class CanteiroService {
                 CAMPOS_AVALIACAO_DOCENTE
         );
         return autores == null ? Set.of() : autores;
+    }
+
+    private String normalizarDataPlantio(String valor) {
+        if (valor == null || valor.isBlank()) return null;
+        LocalDate data;
+        try {
+            data = LocalDate.parse(valor.trim());
+        } catch (java.time.format.DateTimeParseException isoErro) {
+            try {
+                data = LocalDate.parse(valor.trim(), java.time.format.DateTimeFormatter.ofPattern("d/M/uuuu")
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException formatoErro) {
+                throw new IllegalArgumentException("A data de plantio deve usar o formato AAAA-MM-DD ou D/M/AAAA");
+            }
+        }
+        if (data.isBefore(LocalDate.of(1900, 1, 1)) || data.isAfter(LocalDate.now(clock).plusDays(365))) {
+            throw new IllegalArgumentException("A data de plantio está fora do intervalo plausível");
+        }
+        return data.toString();
     }
 
     private Integer cicloAtual(FichaCampo ficha) {

@@ -13,6 +13,8 @@ public interface HistoricoFichaCampoRepository extends JpaRepository<HistoricoFi
 
     List<HistoricoFichaCampo> findAllByCanteiroIdOrderByDataHoraDesc(String canteiroId);
 
+    List<HistoricoFichaCampo> findTop100ByCanteiroIdOrderByDataHoraDesc(String canteiroId);
+
     @Query("""
             select distinct evento.usuario.id
             from HistoricoFichaCampo evento

@@ -1,5 +1,7 @@
 package com.gestao.uep.domain.canteiro;
 
+import com.fasterxml.jackson.annotation.JsonCreator;
+import com.fasterxml.jackson.annotation.JsonValue;
 import java.util.Arrays;
 import java.util.Locale;
 
@@ -16,6 +18,7 @@ public enum StatusFichaCampo {
         this.valor = valor;
     }
 
+    @JsonValue
     public String valor() {
         return valor;
     }
@@ -28,6 +31,7 @@ public enum StatusFichaCampo {
         return this == PENDENTE || this == EM_ANDAMENTO || this == DEVOLVIDA;
     }
 
+    @JsonCreator
     public static StatusFichaCampo from(String valor) {
         if (valor == null) return null;
         String normalizado = valor.trim().toLowerCase(Locale.ROOT);

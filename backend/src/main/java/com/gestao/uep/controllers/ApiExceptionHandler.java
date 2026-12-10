@@ -12,6 +12,7 @@ import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.bind.MethodArgumentNotValidException;
 
 import java.sql.SQLException;
 import java.util.Locale;
@@ -21,6 +22,27 @@ import java.util.Map;
 public class ApiExceptionHandler {
 
     private static final String SQLSTATE_UNIQUE_VIOLATION = "23505";
+
+    @ExceptionHandler(MethodArgumentNotValidException.class)
+    public ResponseEntity<Map<String, String>> dadosInvalidos(MethodArgumentNotValidException exception) {
+        String detalhe = exception.getBindingResult().getFieldErrors().stream()
+                .map(erro -> erro.getField() + ": " + erro.getDefaultMessage())
+                .distinct()
+                .limit(8)
+                .collect(java.util.stream.Collectors.joining("; "));
+        return ResponseEntity.badRequest().body(Map.of(
+                "codigo", "DADOS_INVALIDOS",
+                "erro", detalhe.isBlank() ? "Revise os dados enviados" : detalhe
+        ));
+    }
+
+    @ExceptionHandler(HttpMessageNotReadableException.class)
+    public ResponseEntity<Map<String, String>> requisicaoMalformada() {
+        return ResponseEntity.badRequest().body(Map.of(
+                "codigo", "DADOS_INVALIDOS",
+                "erro", "Payload invalido ou contem campos nao permitidos"
+        ));
+    }
 
     @ExceptionHandler(AccessDeniedException.class)
     public ResponseEntity<Map<String, String>> acessoNegado(AccessDeniedException exception) {
@@ -92,13 +114,10 @@ public class ApiExceptionHandler {
     @ExceptionHandler(IllegalArgumentException.class)
     public ResponseEntity<Map<String, String>> argumentoInvalido(IllegalArgumentException exception) {
         return ResponseEntity.badRequest()
-                .body(Map.of("erro", mensagemSegura(exception, "Parametro invalido")));
-    }
-
-    @ExceptionHandler(HttpMessageNotReadableException.class)
-    public ResponseEntity<Map<String, String>> corpoInvalido() {
-        return ResponseEntity.badRequest()
-                .body(Map.of("erro", "Payload invalido ou contem campos nao permitidos"));
+                .body(Map.of(
+                        "codigo", "DADOS_INVALIDOS",
+                        "erro", mensagemSegura(exception, "Parametro invalido")
+                ));
     }
 
     private String mensagemSegura(Throwable exception, String padrao) {

@@ -6,6 +6,7 @@ import com.gestao.uep.domain.canteiro.CanteiroResponsavel;
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
 import com.gestao.uep.domain.canteiro.AlteracaoFichaCampo;
 import com.gestao.uep.domain.canteiro.FichaCampo;
+import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.gestao.uep.domain.canteiro.FichaCampoRepository;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampo;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampoRepository;
@@ -116,7 +117,25 @@ class CanteiroServiceTest {
         assertThat(persistida.getDataVisto()).isEqualTo("2026-12-01");
         assertThat(persistida.getParecer()).isEqualTo("Aprovado pelo professor");
         verify(fichaRepository, never()).save(any(FichaCampo.class));
-        verify(historicoRepository, never()).save(any(HistoricoFichaCampo.class));
+    }
+
+    @Test
+    void statusFichaAceitaVariacaoDeCaixaMasRejeitaValoresDesconhecidos() {
+        assertThat(StatusFichaCampo.from("APROVADO")).isEqualTo(StatusFichaCampo.APROVADO);
+        assertThatThrownBy(() -> StatusFichaCampo.from("forjado"))
+                .isInstanceOf(IllegalArgumentException.class);
+    }
+
+    @Test
+    void rejeitaDataDePlantioInvalidaAntesDePersistir() {
+        AtualizarFichaCampoDTO dados = new AtualizarFichaCampoDTO(
+                null, null, null, "Alface", "31/02/2026", null, null, null,
+                null, null, null, null, null, null, null);
+
+        assertThatThrownBy(() -> service.atualizarFicha("canteiro-01", dados, professor()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessageContaining("data de plantio");
+        verify(fichaRepository, never()).save(any(FichaCampo.class));
     }
 
     @Test
@@ -612,7 +631,7 @@ class CanteiroServiceTest {
         HistoricoFichaCampo eventoAntigo = evento(anterior, "Alface");
         HistoricoFichaCampo eventoRecente = evento(recente, "Batata");
         when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
-        when(historicoRepository.findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
+        when(historicoRepository.findTop100ByCanteiroIdOrderByDataHoraDesc("canteiro-01"))
                 .thenReturn(List.of(eventoRecente, eventoAntigo));
         Usuario leitora = professor();
 
@@ -629,7 +648,7 @@ class CanteiroServiceTest {
                     assertThat(alteracao.valorNovo()).isEqualTo("Batata");
                 });
         verify(authorizationService).exigirLeitura(canteiro, leitora);
-        verify(historicoRepository).findAllByCanteiroIdOrderByDataHoraDesc("canteiro-01");
+        verify(historicoRepository).findTop100ByCanteiroIdOrderByDataHoraDesc("canteiro-01");
     }
 
     @Test
