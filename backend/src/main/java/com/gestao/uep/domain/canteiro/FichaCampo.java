@@ -147,6 +147,41 @@ public class FichaCampo {
     @JoinColumn(name = "updated_by")
     private Usuario updatedBy;
 
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "produzido_por")
+    private Usuario produzidoPor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "entregue_por")
+    private Usuario entreguePor;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "aprovado_por")
+    private Usuario aprovadoPor;
+
+    @Column(name = "ciclo_producao", nullable = false)
+    private Integer cicloProducao = 1;
+
+    @Column(name = "justificativa_devolucao", columnDefinition = "TEXT")
+    private String justificativaDevolucao;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "devolvido_por")
+    private Usuario devolvidoPor;
+
+    @Column(name = "data_devolucao", length = 32)
+    private String dataDevolucao;
+
+    @Column(name = "justificativa_reabertura", columnDefinition = "TEXT")
+    private String justificativaReabertura;
+
+    @ManyToOne(fetch = FetchType.LAZY)
+    @JoinColumn(name = "reaberto_por")
+    private Usuario reabertoPor;
+
+    @Column(name = "data_reabertura", length = 32)
+    private String dataReabertura;
+
     public FichaCampo(Canteiro canteiro) {
         this.canteiro = canteiro;
         this.canteiroCodigo = canteiro.getCodigo();

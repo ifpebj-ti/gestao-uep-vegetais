@@ -7,12 +7,12 @@ import org.springframework.dao.DataIntegrityViolationException;
 import com.gestao.uep.services.RecursoNaoEncontradoException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
+import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.orm.ObjectOptimisticLockingFailureException;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
 import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.http.converter.HttpMessageNotReadableException;
 
 import java.sql.SQLException;
 import java.util.Locale;
@@ -40,7 +40,7 @@ public class ApiExceptionHandler {
     public ResponseEntity<Map<String, String>> requisicaoMalformada() {
         return ResponseEntity.badRequest().body(Map.of(
                 "codigo", "DADOS_INVALIDOS",
-                "erro", "A requisição contém campos ou valores inválidos"
+                "erro", "Payload invalido ou contem campos nao permitidos"
         ));
     }
 

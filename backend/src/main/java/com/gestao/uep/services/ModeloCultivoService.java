@@ -32,7 +32,7 @@ public class ModeloCultivoService {
     @Transactional(readOnly = true)
     public List<ModeloCultivoDTO> listarAtivos(Usuario usuario) {
         if (authorizationService.eAdmin(usuario)) {
-            return listar(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc());
+            throw new AccessDeniedException("Administrador nao possui acesso pedagogico aos modelos de cultivo");
         }
 
         if (usuario != null && usuario.getRole() == UsuarioRole.PROFESSOR) {
@@ -72,8 +72,7 @@ public class ModeloCultivoService {
     @Transactional
     public ModeloCultivoDTO atualizar(UUID id, AtualizarModeloCultivoDTO dados, Usuario usuario) {
         authorizationService.exigirProfessor(usuario);
-        if (!authorizationService.eAdmin(usuario)
-                && (usuario == null || !Uep.valida(usuario.getUep()))) {
+        if (usuario == null || !Uep.valida(usuario.getUep())) {
             throw new AccessDeniedException("Professor sem UEP persistida");
         }
         ModeloCultivo modelo = repository.findById(id)
