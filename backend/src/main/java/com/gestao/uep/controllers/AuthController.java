@@ -51,6 +51,10 @@ public class AuthController {
 
     private static final String RESPOSTA_REENVIO =
             "Se a conta puder receber confirmacao, um novo e-mail sera enviado.";
+    private static final String RESPOSTA_CADASTRO_PUBLICO =
+            "Use o login institucional com Google para acessar o sistema.";
+    private static final String RESPOSTA_LOGIN_GOOGLE =
+            "Nao foi possivel autenticar com esta conta institucional.";
 
     private final AuthenticationManager authenticationManager;
     private final UsuarioRepository usuarioRepository;
@@ -142,6 +146,9 @@ public class AuthController {
         }
 
         if (usuario == null) {
+            if (papel.get() != UsuarioRole.ALUNO) {
+                return respostaLoginGoogleNegada();
+            }
             usuario = new Usuario(
                     identidade.nome().trim(),
                     email,
@@ -156,13 +163,11 @@ public class AuthController {
             auditarConta(usuario, usuario, "conta.google.criada", null, depois);
         } else {
             if (!usuario.isAtivo() || usuario.isConfirmacaoNovoEmailPendente()) {
-                return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                        .body(Map.of("erro", "Confirme o e-mail institucional ou aceite o convite antes de entrar"));
+                return respostaLoginGoogleNegada();
             }
             if (usuario.getGoogleSubject() != null
                     && !usuario.getGoogleSubject().equals(identidade.subject())) {
-                return ResponseEntity.status(HttpStatus.CONFLICT)
-                        .body(Map.of("erro", "A conta Google nao corresponde ao usuario cadastrado"));
+                return respostaLoginGoogleNegada();
             }
             if (usuario.getGoogleSubject() == null) {
                 usuario.vincularContaGoogle(identidade.subject());
@@ -181,43 +186,7 @@ public class AuthController {
 
     @PostMapping("/registrar")
     public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados) {
-        if (dados.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
-            throw new IllegalArgumentException("A senha deve ter no máximo 72 bytes em UTF-8");
-        }
-        String email = emailInstitucionalService.normalizar(dados.email());
-        var papel = emailInstitucionalService.identificarPapel(email);
-
-        if (papel.isEmpty()) {
-            return ResponseEntity.unprocessableEntity()
-                    .body(Map.of("erro", "Use um e-mail institucional de aluno ou professor"));
-        }
-
-        if (usuarioRepository.findByEmail(email) != null) {
-            return ResponseEntity.status(HttpStatus.CONFLICT)
-                    .body(Map.of("erro", "E-mail ja cadastrado"));
-        }
-
-        Usuario novoUsuario = new Usuario(
-                dados.nome().trim(),
-                email,
-                passwordEncoder.encode(dados.senha()),
-                papel.get(),
-                false
-        );
-        transacoes.executeWithoutResult(status -> {
-            usuarioRepository.save(novoUsuario);
-            auditarConta(null, novoUsuario, "conta.registrada", null, estadoDaConta(novoUsuario));
-        });
-
-        try {
-            String token = verificationTokenService.emitir(novoUsuario);
-            emailService.enviarConfirmacao(email, token);
-        } catch (IllegalStateException | MailException exception) {
-            return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
-        }
-
-        return ResponseEntity.status(HttpStatus.CREATED)
-                .body(Map.of("message", "Conta criada. Verifique seu e-mail institucional."));
+        return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_CADASTRO_PUBLICO));
     }
 
     @GetMapping("/confirmar-email")
@@ -289,6 +258,11 @@ public class AuthController {
     private void auditarConta(Usuario ator, Usuario recurso, String acao,
                              Map<String, Object> antes, Map<String, Object> depois) {
         auditoria.registrar(ator, acao, "conta", recurso.getId().toString(), antes, depois, "SUCESSO");
+    }
+
+    private ResponseEntity<Map<String, String>> respostaLoginGoogleNegada() {
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of("erro", RESPOSTA_LOGIN_GOOGLE));
     }
 
     private static Map<String, Object> estadoDaConta(Usuario usuario) {

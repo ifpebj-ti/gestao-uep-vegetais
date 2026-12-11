@@ -6,8 +6,8 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 
 /**
- * DTO para requisicao de cadastro de novo usuario.
- * O papel e definido pelo backend a partir do dominio institucional.
+ * Payload legado mantido para compatibilidade da rota de cadastro desativada.
+ * Estes dados nao criam conta nem definem papel.
  */
 @JsonIgnoreProperties(ignoreUnknown = true)
 public record RegistroDTO(

@@ -273,6 +273,78 @@ class AuthControllerTest {
     }
 
     @Test
+    void naoCriaProfessorGoogleSemConviteAdministrativo() {
+        String email = "docente@belojardim.ifpe.edu.br";
+        when(googleIdentityService.validar("credencial-valida"))
+                .thenReturn(new GoogleIdentity("google-sub-docente", email, "Docente", "belojardim.ifpe.edu.br"));
+        when(emailInstitucionalService.normalizar(email)).thenReturn(email);
+        when(emailInstitucionalService.identificarPapel(email)).thenReturn(Optional.of(UsuarioRole.PROFESSOR));
+        when(emailInstitucionalService.dominioHospedadoCorresponde(email, "belojardim.ifpe.edu.br"))
+                .thenReturn(true);
+        when(usuarioRepository.findByGoogleSubject("google-sub-docente")).thenReturn(null);
+        when(usuarioRepository.findByEmailForUpdate(email)).thenReturn(null);
+
+        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(Map.of(
+                "erro", "Nao foi possivel autenticar com esta conta institucional."));
+        verify(usuarioRepository).findByGoogleSubject("google-sub-docente");
+        verify(usuarioRepository).findByEmailForUpdate(email);
+        org.mockito.Mockito.verifyNoMoreInteractions(usuarioRepository);
+        verifyNoInteractions(passwordEncoder, tokenService, auditoria);
+    }
+
+    @Test
+    void respostaGoogleParaProfessorSemConviteNaoEnumeraContaPendente() {
+        String email = "docente@belojardim.ifpe.edu.br";
+        Usuario convitePendente = new Usuario(UUID.randomUUID(), "Docente", email,
+                "hash", null, UsuarioRole.PROFESSOR, false);
+        convitePendente.desativar();
+        when(googleIdentityService.validar("sem-conta"))
+                .thenReturn(new GoogleIdentity("subject-sem-conta", email, "Docente", "belojardim.ifpe.edu.br"));
+        when(googleIdentityService.validar("com-convite"))
+                .thenReturn(new GoogleIdentity("subject-com-convite", email, "Docente", "belojardim.ifpe.edu.br"));
+        when(emailInstitucionalService.normalizar(email)).thenReturn(email);
+        when(emailInstitucionalService.identificarPapel(email)).thenReturn(Optional.of(UsuarioRole.PROFESSOR));
+        when(emailInstitucionalService.dominioHospedadoCorresponde(email, "belojardim.ifpe.edu.br"))
+                .thenReturn(true);
+        when(usuarioRepository.findByEmailForUpdate(email)).thenReturn(null, convitePendente);
+
+        var semConta = controller.loginComGoogle(new GoogleLoginDTO("sem-conta"));
+        var conviteNaoAceito = controller.loginComGoogle(new GoogleLoginDTO("com-convite"));
+
+        assertThat(semConta).isEqualTo(conviteNaoAceito);
+        assertThat(semConta.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        verify(usuarioRepository, org.mockito.Mockito.never()).save(any(Usuario.class));
+        verifyNoInteractions(passwordEncoder, tokenService, auditoria);
+    }
+
+    @Test
+    void preservaProfessorLegadoNoEmailDaExcecaoSemReclassificarOPapel() {
+        String email = "ifl1@discente.ifpe.edu.br";
+        Usuario professorLegado = new Usuario(UUID.randomUUID(), "Docente legado", email,
+                "hash", null, UsuarioRole.PROFESSOR, true);
+        when(googleIdentityService.validar("credencial-valida"))
+                .thenReturn(new GoogleIdentity("google-sub-legado", email, "Docente legado", "discente.ifpe.edu.br"));
+        when(emailInstitucionalService.normalizar(email)).thenReturn(email);
+        when(emailInstitucionalService.identificarPapel(email)).thenReturn(Optional.of(UsuarioRole.ALUNO));
+        when(emailInstitucionalService.dominioHospedadoCorresponde(email, "discente.ifpe.edu.br"))
+                .thenReturn(true);
+        when(usuarioRepository.findByGoogleSubject("google-sub-legado")).thenReturn(null);
+        when(usuarioRepository.findByEmailForUpdate(email)).thenReturn(professorLegado);
+        when(tokenService.gerarToken(professorLegado)).thenReturn("jwt-professor-legado");
+
+        var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
+        assertThat(((com.gestao.uep.domain.usuario.dto.LoginResponseDTO) response.getBody()).role())
+                .isEqualTo(UsuarioRole.PROFESSOR);
+        assertThat(professorLegado.getGoogleSubject()).isEqualTo("google-sub-legado");
+        verify(usuarioRepository, org.mockito.Mockito.never()).save(any(Usuario.class));
+    }
+
+    @Test
     void deveRetornarNaoAutorizadoQuandoTokenGoogleForInvalido() {
         when(googleIdentityService.validar("credencial-invalida"))
                 .thenThrow(new GoogleAuthenticationException("ID token Google invalido"));
@@ -294,67 +366,26 @@ class AuthControllerTest {
     }
 
     @Test
-    void deveCadastrarAlunoComSenhaCriptografadaEEnviarConfirmacao() {
-        RegistroDTO dados = new RegistroDTO(
-                "Maria",
-                " Maria@DISCENTE.IFPE.EDU.BR ",
-                "senha-segura"
-        );
-        when(emailInstitucionalService.normalizar(dados.email()))
-                .thenReturn("maria@discente.ifpe.edu.br");
-        when(emailInstitucionalService.identificarPapel("maria@discente.ifpe.edu.br"))
-                .thenReturn(java.util.Optional.of(UsuarioRole.ALUNO));
-        when(usuarioRepository.findByEmail("maria@discente.ifpe.edu.br")).thenReturn(null);
-        when(passwordEncoder.encode(dados.senha())).thenReturn("hash-da-senha");
-        when(verificationTokenService.emitir(any(Usuario.class))).thenReturn("token-bruto");
-        atribuirIdAoSalvarUsuario();
+    void cadastroPublicoRetornaMensagemGenericaSemCriarConta() {
+        RegistroDTO dados = new RegistroDTO("Maria", "maria@discente.ifpe.edu.br", "senha-segura");
 
         var response = controller.registrar(dados);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-
-        ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
-        verify(usuarioRepository).save(captor.capture());
-        assertThat(captor.getValue().getNome()).isEqualTo("Maria");
-        assertThat(captor.getValue().getEmail()).isEqualTo("maria@discente.ifpe.edu.br");
-        assertThat(captor.getValue().getPassword()).isEqualTo("hash-da-senha");
-        assertThat(captor.getValue().getRole()).isEqualTo(UsuarioRole.ALUNO);
-        assertThat(captor.getValue().isEnabled()).isFalse();
-        verify(emailService).enviarConfirmacao("maria@discente.ifpe.edu.br", "token-bruto");
-        verify(auditoria).registrar(null, "conta.registrada", "conta", captor.getValue().getId().toString(),
-                null, Map.of("papel", "ALUNO", "ativo", true, "verificado", false, "confirmacaoPendente", true),
-                "SUCESSO");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        assertThat(response.getBody()).isEqualTo(Map.of(
+                "message", "Use o login institucional com Google para acessar o sistema."));
+        verifyNoInteractions(usuarioRepository, passwordEncoder, verificationTokenService,
+                emailService, auditoria, emailInstitucionalService);
     }
 
     @Test
-    void deveRecusarCadastroComDominioNaoInstitucional() {
-        RegistroDTO dados = new RegistroDTO("Maria", "maria@gmail.com", "senha-segura");
-        when(emailInstitucionalService.normalizar(dados.email())).thenReturn(dados.email());
-        when(emailInstitucionalService.identificarPapel(dados.email()))
-                .thenReturn(java.util.Optional.empty());
+    void cadastroPublicoNaoRevelaSeEmailEstaCadastrado() {
+        RegistroDTO dadosExistentes = new RegistroDTO("Maria", "maria@gmail.com", "senha-segura");
+        RegistroDTO dadosNovos = new RegistroDTO("Maria", "maria@ifpe.edu.br", "senha-segura");
 
-        var response = controller.registrar(dados);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-        verifyNoInteractions(usuarioRepository, passwordEncoder, emailService, auditoria);
-    }
-
-    @Test
-    void deveRecusarCadastroComEmailDuplicado() {
-        RegistroDTO dados = new RegistroDTO(
-                "Maria",
-                "maria@discente.ifpe.edu.br",
-                "senha-segura"
-        );
-        when(emailInstitucionalService.normalizar(dados.email())).thenReturn(dados.email());
-        when(emailInstitucionalService.identificarPapel(dados.email()))
-                .thenReturn(java.util.Optional.of(UsuarioRole.ALUNO));
-        when(usuarioRepository.findByEmail(dados.email())).thenReturn(usuarioComum());
-
-        var response = controller.registrar(dados);
-
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        verifyNoInteractions(passwordEncoder, emailService, auditoria);
+        assertThat(controller.registrar(dadosExistentes)).isEqualTo(controller.registrar(dadosNovos));
+        verifyNoInteractions(usuarioRepository, passwordEncoder, verificationTokenService,
+                emailService, auditoria, emailInstitucionalService);
     }
 
     @Test
@@ -453,15 +484,16 @@ class AuthControllerTest {
     }
 
     @Test
-    void cadastroRejeitaSenhaAcimaDoLimiteDeBytesDoBcrypt() {
+    void cadastroPublicoNaoArmazenaNemProcessaSenhaRecebida() {
         String senhaComCaracteresMultibyte = "😀".repeat(19);
 
-        org.assertj.core.api.Assertions.assertThatThrownBy(() -> controller.registrar(
-                        new RegistroDTO("Ana", "ana@discente.ifpe.edu.br", senhaComCaracteresMultibyte)))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("72 bytes");
+        var response = controller.registrar(
+                new RegistroDTO("Ana", "ana@discente.ifpe.edu.br", senhaComCaracteresMultibyte));
+
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
         org.mockito.Mockito.verifyNoInteractions(usuarioRepository, emailInstitucionalService,
                 verificationTokenService, emailService);
+        verifyNoInteractions(passwordEncoder, auditoria);
     }
 
     @Test

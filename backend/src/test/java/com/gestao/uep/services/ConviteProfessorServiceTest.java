@@ -127,7 +127,10 @@ class ConviteProfessorServiceTest {
 
         assertThat(envio.foiEnviado()).isFalse();
         verify(convites).save(any(ConviteProfessor.class));
-        verify(auditResultExecutor).execute(any(Runnable.class));
+        org.mockito.ArgumentCaptor<Runnable> tarefa = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        verify(auditResultExecutor).execute(tarefa.capture());
+        tarefa.getValue().run();
+        verify(auditoria).registrarResultadoEnvio(solicitacao, "professor.convite.envio", false);
     }
 
     @Test
@@ -148,7 +151,10 @@ class ConviteProfessorServiceTest {
         TransactionSynchronizationManager.getSynchronizations().forEach(TransactionSynchronization::afterCommit);
         assertThat(envio.foiEnviado()).isTrue();
         verify(emailService).enviarConfirmacao("ana.nova@belojardim.ifpe.edu.br", "token-confirmacao");
-        verify(auditResultExecutor).execute(any(Runnable.class));
+        org.mockito.ArgumentCaptor<Runnable> tarefa = org.mockito.ArgumentCaptor.forClass(Runnable.class);
+        verify(auditResultExecutor).execute(tarefa.capture());
+        tarefa.getValue().run();
+        verify(auditoria).registrarResultadoEnvio(solicitacao, "professor.confirmacao.envio", true);
     }
 
     @Test

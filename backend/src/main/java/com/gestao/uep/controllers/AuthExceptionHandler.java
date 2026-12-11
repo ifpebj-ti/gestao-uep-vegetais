@@ -14,11 +14,8 @@ public class AuthExceptionHandler {
 
     @ExceptionHandler(DisabledException.class)
     public ResponseEntity<Map<String, String>> contaNaoVerificada() {
-        return ResponseEntity.status(HttpStatus.FORBIDDEN)
-                .body(Map.of(
-                        "codigo", "EMAIL_NAO_VERIFICADO",
-                        "erro", "Confirme seu e-mail institucional antes de entrar"
-                ));
+        return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
+                .body(Map.of("erro", "E-mail ou senha incorretos"));
     }
 
     @ExceptionHandler(BadCredentialsException.class)
