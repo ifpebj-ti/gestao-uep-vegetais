@@ -67,6 +67,7 @@ public class CanteiroService {
     private final PrevisaoColheitaService previsaoColheitaService;
     private final FichaCampoHistoricoService historicoService;
     private final HistoricoFichaCampoRepository historicoRepository;
+    private final AuditoriaService auditoria;
     private final Clock clock;
 
     @Autowired
@@ -80,7 +81,8 @@ public class CanteiroService {
             PrevisaoColheitaService previsaoColheitaService,
             FichaCampoHistoricoService historicoService,
             HistoricoFichaCampoRepository historicoRepository,
-            Clock clock
+            Clock clock,
+            AuditoriaService auditoria
     ) {
         this.canteiroRepository = canteiroRepository;
         this.responsavelRepository = responsavelRepository;
@@ -92,6 +94,34 @@ public class CanteiroService {
         this.historicoService = historicoService;
         this.historicoRepository = historicoRepository;
         this.clock = clock == null ? Clock.system(ZONA_RECIFE) : clock.withZone(ZONA_RECIFE);
+        this.auditoria = auditoria;
+    }
+
+    public CanteiroService(
+            CanteiroRepository canteiroRepository,
+            CanteiroResponsavelRepository responsavelRepository,
+            FichaCampoRepository fichaRepository,
+            FichaCampoCicloRepository cicloRepository,
+            UsuarioRepository usuarioRepository,
+            CanteiroAuthorizationService authorizationService,
+            PrevisaoColheitaService previsaoColheitaService,
+            FichaCampoHistoricoService historicoService,
+            HistoricoFichaCampoRepository historicoRepository,
+            Clock clock
+    ) {
+        this(
+                canteiroRepository,
+                responsavelRepository,
+                fichaRepository,
+                cicloRepository,
+                usuarioRepository,
+                authorizationService,
+                previsaoColheitaService,
+                historicoService,
+                historicoRepository,
+                clock,
+                null
+        );
     }
 
     public CanteiroService(
@@ -115,7 +145,8 @@ public class CanteiroService {
                 previsaoColheitaService,
                 historicoService,
                 historicoRepository,
-                clock
+                clock,
+                null
         );
     }
 
@@ -127,7 +158,8 @@ public class CanteiroService {
             CanteiroAuthorizationService authorizationService,
             PrevisaoColheitaService previsaoColheitaService,
             FichaCampoHistoricoService historicoService,
-            HistoricoFichaCampoRepository historicoRepository
+            HistoricoFichaCampoRepository historicoRepository,
+            AuditoriaService auditoria
     ) {
         this(
                 canteiroRepository,
@@ -139,7 +171,8 @@ public class CanteiroService {
                 previsaoColheitaService,
                 historicoService,
                 historicoRepository,
-                Clock.system(ZONA_RECIFE)
+                Clock.system(ZONA_RECIFE),
+                auditoria
         );
     }
 
@@ -604,9 +637,9 @@ public class CanteiroService {
                     "A equipe foi alterada por outra sessão; recarregue os dados antes de salvar");
         }
         List<CanteiroResponsavel> atuais = responsavelRepository.findByCanteiroIdOrderByOrdem(id);
+        List<UUID> idsAtuais = atuais.stream().map(v -> v.getUsuario().getId()).toList();
         Set<UUID> novosIds = Set.copyOf(alunoIds);
-        long removidos = atuais.stream().map(v -> v.getUsuario().getId())
-                .filter(idAtual -> !novosIds.contains(idAtual)).count();
+        long removidos = idsAtuais.stream().filter(idAtual -> !novosIds.contains(idAtual)).count();
         if (removidos > 1 && !dados.confirmarRemocao()) {
             throw new IllegalArgumentException("Confirme a remoção de múltiplos responsáveis antes de salvar");
         }
@@ -642,7 +675,6 @@ public class CanteiroService {
         String responsaveisNovos = alunos.stream()
                 .map(Usuario::getEmail)
                 .collect(Collectors.joining(", "));
-        boolean alterouVinculos = !atuais.stream().map(v -> v.getUsuario().getId()).toList().equals(alunoIds);
         responsavelRepository.deleteByCanteiroId(id);
         // Garante que os vínculos antigos sejam removidos antes de inserir
         // novamente os responsáveis, respeitando a restrição única do banco.
@@ -650,7 +682,7 @@ public class CanteiroService {
         for (short ordem = 1; ordem <= alunos.size(); ordem++) {
             responsavelRepository.save(new CanteiroResponsavel(canteiro, alunos.get(ordem - 1), ordem));
         }
-        if (alterouVinculos) {
+        if (!idsAtuais.equals(alunoIds)) {
             canteiro.incrementarVersaoResponsaveis();
             historicoService.registrarAlteracaoManual(
                     canteiro,
@@ -660,6 +692,10 @@ public class CanteiroService {
                     responsaveisAnteriores.isBlank() ? null : responsaveisAnteriores,
                     responsaveisNovos.isBlank() ? null : responsaveisNovos
             );
+            if (auditoria != null) {
+                auditoria.registrar(professor, "canteiro.responsaveis.alterados", "canteiro", id,
+                        Map.of("alunoIds", idsAtuais), Map.of("alunoIds", List.copyOf(alunoIds)), "SUCESSO");
+            }
         }
         return alunos;
     }

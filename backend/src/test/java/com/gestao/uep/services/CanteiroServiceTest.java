@@ -36,6 +36,7 @@ import org.springframework.transaction.support.SimpleTransactionStatus;
 
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -46,6 +47,8 @@ import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -60,6 +63,7 @@ class CanteiroServiceTest {
     @Mock private PrevisaoColheitaService previsaoColheitaService;
     @Mock private FichaCampoHistoricoService historicoService;
     @Mock private HistoricoFichaCampoRepository historicoRepository;
+    @Mock private AuditoriaService auditoria;
 
     private Canteiro canteiro;
     private CanteiroService service;
@@ -69,7 +73,8 @@ class CanteiroServiceTest {
         canteiro = new Canteiro("canteiro-01", "C01", "Canteiro 01");
         service = new CanteiroService(canteiroRepository, responsavelRepository, fichaRepository,
                 cicloRepository, usuarioRepository, authorizationService, previsaoColheitaService,
-                historicoService, historicoRepository, java.time.Clock.system(java.time.ZoneId.of("America/Recife")));
+                historicoService, historicoRepository,
+                java.time.Clock.system(java.time.ZoneId.of("America/Recife")), auditoria);
         lenient().when(canteiroRepository.findById("canteiro-01")).thenReturn(Optional.of(canteiro));
         lenient().when(canteiroRepository.findByIdForUpdate("canteiro-01")).thenReturn(Optional.of(canteiro));
         lenient().when(historicoRepository.findAutoresProducaoByCanteiroIdAndCiclo(any(), any(), any()))
@@ -762,6 +767,35 @@ class CanteiroServiceTest {
         assertThat(canteiro.getResponsaveisVersao()).isEqualTo(1L);
         verify(responsavelRepository).deleteByCanteiroId("canteiro-01");
         verify(responsavelRepository).flush();
+        verify(historicoService).registrarAlteracaoManual(canteiro, 1, professor, "responsaveis", null,
+                primeiro.getEmail() + ", " + segundo.getEmail());
+        verify(auditoria).registrar(professor, "canteiro.responsaveis.alterados", "canteiro", canteiro.getId(),
+                Map.of("alunoIds", List.of()), Map.of("alunoIds", List.of(primeiroId, segundoId)), "SUCESSO");
+    }
+
+    @Test
+    void auditaReordenacaoMasNaoRepeticaoDaEquipe() {
+        Usuario professor = professor();
+        Usuario primeiro = new Usuario(UUID.randomUUID(), "Beto", "beto@uep.br", "hash", null, UsuarioRole.ALUNO, true);
+        Usuario segundo = new Usuario(UUID.randomUUID(), "Caio", "caio@uep.br", "hash", null, UsuarioRole.ALUNO, true);
+        List<CanteiroResponsavel> anteriores = List.of(new CanteiroResponsavel(canteiro, primeiro, (short) 1),
+                new CanteiroResponsavel(canteiro, segundo, (short) 2));
+        when(responsavelRepository.findByCanteiroIdOrderByOrdem(canteiro.getId())).thenReturn(anteriores);
+        when(usuarioRepository.findAllByIdInForUpdate(any())).thenReturn(List.of(primeiro, segundo));
+        when(authorizationService.podeVincularAluno(canteiro, primeiro, professor)).thenReturn(true);
+        when(authorizationService.podeVincularAluno(canteiro, segundo, professor)).thenReturn(true);
+        List<UUID> idsAnteriores = List.of(primeiro.getId(), segundo.getId());
+        List<UUID> idsNovos = List.of(segundo.getId(), primeiro.getId());
+
+        service.substituirResponsaveis(canteiro.getId(), new ResponsaveisDTO(idsAnteriores, 0L, false), professor);
+        assertThat(canteiro.getResponsaveisVersao()).isZero();
+        verifyNoInteractions(historicoService, auditoria);
+
+        service.substituirResponsaveis(canteiro.getId(), new ResponsaveisDTO(idsNovos, 0L, false), professor);
+        assertThat(canteiro.getResponsaveisVersao()).isEqualTo(1L);
+        verify(auditoria).registrar(professor, "canteiro.responsaveis.alterados", "canteiro", canteiro.getId(),
+                Map.of("alunoIds", idsAnteriores), Map.of("alunoIds", idsNovos), "SUCESSO");
+        verifyNoMoreInteractions(auditoria);
     }
 
     @Test
@@ -787,6 +821,7 @@ class CanteiroServiceTest {
                 .hasMessageContaining("equipe foi alterada por outra sessão");
 
         verify(responsavelRepository, never()).deleteByCanteiroId(any());
+        verifyNoInteractions(auditoria);
     }
 
     @Test

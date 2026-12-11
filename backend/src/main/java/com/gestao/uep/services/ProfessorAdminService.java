@@ -14,7 +14,11 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.server.ResponseStatusException;
 
 import java.sql.SQLException;
+import java.util.Collections;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 @Service
@@ -26,17 +30,20 @@ public class ProfessorAdminService {
     private final ConviteProfessorService convites;
     private final EmailInstitucionalService emailInstitucional;
     private final PasswordEncoder passwordEncoder;
+    private final AuditoriaService auditoria;
 
     public ProfessorAdminService(
             UsuarioRepository usuarios,
             ConviteProfessorService convites,
             EmailInstitucionalService emailInstitucional,
-            PasswordEncoder passwordEncoder
+            PasswordEncoder passwordEncoder,
+            AuditoriaService auditoria
     ) {
         this.usuarios = usuarios;
         this.convites = convites;
         this.emailInstitucional = emailInstitucional;
         this.passwordEncoder = passwordEncoder;
+        this.auditoria = auditoria;
     }
 
     @Transactional(readOnly = true)
@@ -47,7 +54,7 @@ public class ProfessorAdminService {
     }
 
     @Transactional
-    public ResultadoAlteracao criar(DadosProfessorDTO dados) {
+    public ResultadoAlteracao criar(Usuario administrador, DadosProfessorDTO dados) {
         String email = validarEmail(dados.email());
         verificarEmailDisponivel(email);
 
@@ -59,63 +66,109 @@ public class ProfessorAdminService {
         usuario.desativar();
         salvarComEmail(usuario);
 
-        EnvioEmail envio = convites.enviarConvite(usuario);
+        EnvioEmail envio = convites.enviarConvite(usuario, administrador, false);
+        auditar(administrador, usuario, "professor.conta.criada", null, Map.of(
+                "uep", usuario.getUep(),
+                "ativo", usuario.isAtivo(),
+                "verificado", usuario.isEmailVerificado(),
+                "convitePendente", true
+        ), "SUCESSO");
         return new ResultadoAlteracao(paraDto(usuario, true), envio);
     }
 
     @Transactional
-    public ResultadoAlteracao atualizar(UUID id, DadosProfessorDTO dados) {
+    public ResultadoAlteracao atualizar(Usuario administrador, UUID id, DadosProfessorDTO dados) {
         Usuario usuario = buscarProfessorComBloqueio(id);
         String email = validarEmail(dados.email());
         boolean convitePendente = convites.convitePendente(usuario);
+        boolean identificacaoAlterada = !Objects.equals(usuario.getNome(), dados.nome());
+        boolean contatoAlterado = !usuario.getEmail().equals(email);
+        Map<String, Object> antes = estadoDoPerfil(usuario, convitePendente);
 
         usuario.alterarNome(dados.nome());
+        String uepAnterior = usuario.getUep();
         usuario.alterarUep(dados.uep());
-        if (usuario.getEmail().equals(email)) {
-            return new ResultadoAlteracao(paraDto(usuario, convitePendente), null);
+
+        EnvioEmail envio = null;
+        if (contatoAlterado) {
+            verificarEmailDisponivel(email);
+            usuario.alterarEmail(email);
+            salvarComEmail(usuario);
+            if (convitePendente) {
+                envio = convites.enviarConvite(usuario, administrador, false);
+            } else {
+                envio = convites.enviarConfirmacaoDeNovoEmail(usuario, administrador);
+            }
         }
-
-        verificarEmailDisponivel(email);
-        usuario.alterarEmail(email);
-        salvarComEmail(usuario);
-
-        EnvioEmail envio = convitePendente
-                ? convites.enviarConvite(usuario)
-                : convites.enviarConfirmacaoDeNovoEmail(usuario);
+        if (identificacaoAlterada || contatoAlterado) {
+            Map<String, Object> depois = new LinkedHashMap<>(estadoDoPerfil(usuario, convitePendente));
+            depois.put("identificacaoAlterada", identificacaoAlterada);
+            depois.put("contatoAlterado", contatoAlterado);
+            auditar(administrador, usuario, "professor.perfil.atualizado", antes, depois, "SUCESSO");
+        }
+        auditarUep(administrador, usuario, uepAnterior);
         return new ResultadoAlteracao(paraDto(usuario, convitePendente), envio);
     }
 
     @Transactional
-    public ProfessorAdminDTO alterarUep(UUID id, String uep) {
+    public ProfessorAdminDTO alterarUep(Usuario administrador, UUID id, String uep) {
         Usuario usuario = buscarProfessorComBloqueio(id);
+        String uepAnterior = usuario.getUep();
         usuario.alterarUep(uep);
+        auditarUep(administrador, usuario, uepAnterior);
         return paraDto(usuario, convites.convitePendente(usuario));
     }
 
     @Transactional
-    public ResultadoAlteracao reenviarConvite(UUID id) {
+    public ResultadoAlteracao reenviarConvite(Usuario administrador, UUID id) {
         Usuario usuario = buscarProfessorComBloqueio(id);
         if (!convites.convitePendente(usuario)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "O professor não tem convite pendente");
         }
 
-        EnvioEmail envio = convites.enviarConvite(usuario);
+        EnvioEmail envio = convites.enviarConvite(usuario, administrador, true);
         return new ResultadoAlteracao(paraDto(usuario, true), envio);
     }
 
     @Transactional
-    public ProfessorAdminDTO alterarStatus(UUID id, boolean ativo) {
+    public ProfessorAdminDTO alterarStatus(Usuario administrador, UUID id, boolean ativo) {
         Usuario usuario = buscarProfessorComBloqueio(id);
         if (convites.convitePendente(usuario)) {
             throw new ResponseStatusException(HttpStatus.CONFLICT, "O professor precisa aceitar o convite primeiro");
         }
 
+        boolean ativoAntes = usuario.isAtivo();
         if (ativo) {
             usuario.ativar();
         } else {
             usuario.desativar();
         }
+        if (ativoAntes != usuario.isAtivo()) {
+            auditar(administrador, usuario, "professor.status.alterado",
+                    Map.of("ativo", ativoAntes), Map.of("ativo", usuario.isAtivo()), "SUCESSO");
+        }
         return paraDto(usuario, false);
+    }
+
+    private void auditarUep(Usuario administrador, Usuario usuario, String uepAnterior) {
+        if (!Objects.equals(uepAnterior, usuario.getUep())) {
+            auditar(administrador, usuario, "professor.uep.alterada",
+                    Collections.singletonMap("uep", uepAnterior),
+                    Map.of("uep", usuario.getUep()), "SUCESSO");
+        }
+    }
+
+    private void auditar(Usuario administrador, Usuario usuario, String acao,
+                         Map<String, Object> antes, Map<String, Object> depois, String resultado) {
+        auditoria.registrar(administrador, acao, "professor", usuario.getId().toString(), antes, depois, resultado);
+    }
+
+    private static Map<String, Object> estadoDoPerfil(Usuario usuario, boolean convitePendente) {
+        return Map.of(
+                "verificado", usuario.isEmailVerificado(),
+                "reconfirmacaoPendente", usuario.isConfirmacaoNovoEmailPendente(),
+                "convitePendente", convitePendente
+        );
     }
 
     private Usuario buscarProfessorComBloqueio(UUID id) {

@@ -3,6 +3,7 @@ package com.gestao.uep;
 import org.springframework.boot.SpringApplication;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
+import org.springframework.context.annotation.Primary;
 
 import java.time.Clock;
 import java.time.ZoneId;
@@ -17,6 +18,7 @@ public class GestaoUepApplication {
     }
 
     @Bean
+    @Primary
     public Clock appClock() {
         return Clock.system(ZONA_PADRAO);
     }
