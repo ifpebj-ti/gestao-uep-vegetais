@@ -4,8 +4,10 @@ import com.gestao.uep.domain.usuario.EmailVerificationToken;
 import com.gestao.uep.domain.usuario.EmailVerificationTokenRepository;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
+import org.springframework.http.HttpStatus;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -62,12 +64,12 @@ public class EmailVerificationTokenService {
                 .forEach(token -> token.invalidar(agora));
         repository.flush();
 
-        String tokenBruto = TokenEmail.gerar();
+        String tokenBruto = TokenEmail.gerarConfirmacao();
         repository.save(new EmailVerificationToken(
                 usuario,
                 TokenEmail.hash(tokenBruto),
                 agora,
-                agora.plus(TokenEmail.VALIDADE)
+                agora.plus(TokenEmail.VALIDADE_CONFIRMAR_EMAIL)
         ));
         return tokenBruto;
     }
@@ -96,6 +98,15 @@ public class EmailVerificationTokenService {
         auditoria.registrar(usuario, "conta.confirmacao.concluida", "conta", usuario.getId().toString(),
                 antes, estadoDaConfirmacao(usuario), "SUCESSO");
         return usuario;
+    }
+
+    @Transactional
+    public Usuario confirmarLegado(String tokenBruto) {
+        if (!TokenEmail.ehLegadoConfirmacao(tokenBruto)) {
+            throw new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED,
+                    "A confirmação deve ser enviada por POST");
+        }
+        return confirmar(tokenBruto);
     }
 
     private static Map<String, Object> estadoDaConfirmacao(Usuario usuario) {

@@ -6,8 +6,11 @@ import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
+import com.gestao.uep.domain.usuario.dto.ConfirmacaoEmailDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
 import com.gestao.uep.domain.usuario.dto.ReenvioConfirmacaoDTO;
+import com.gestao.uep.infra.auditoria.RequestId;
+import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.AuditoriaService;
 import com.gestao.uep.services.EmailInstitucionalService;
 import com.gestao.uep.services.EmailService;
@@ -21,6 +24,7 @@ import jakarta.validation.Validator;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.slf4j.MDC;
 import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
@@ -39,6 +43,7 @@ import org.springframework.test.web.servlet.setup.MockMvcBuilders;
 import org.springframework.test.util.ReflectionTestUtils;
 import org.springframework.transaction.support.TransactionOperations;
 import org.springframework.validation.beanvalidation.LocalValidatorFactoryBean;
+import org.springframework.web.server.ResponseStatusException;
 
 import java.util.Map;
 import java.util.Optional;
@@ -49,7 +54,11 @@ import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
+import static org.springframework.test.json.JsonCompareMode.STRICT;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -104,8 +113,104 @@ class AuthControllerTest {
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
         validator.afterPropertiesSet();
         mockMvc = MockMvcBuilders.standaloneSetup(controller)
+                .setControllerAdvice(new ApiExceptionHandler())
+                .addFilters(new RequestIdFilter())
                 .setValidator(validator)
                 .build();
+    }
+
+    @Test
+    void getSemTokenLegadoRetorna405ComEnvelopeComum() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(verificationTokenService.confirmarLegado(null))
+                .thenThrow(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED));
+
+        mockMvc.perform(get("/api/auth/confirmar-email").header(RequestId.HEADER, requestId))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(content().json("""
+                        {"codigo":"METODO_NAO_SUPORTADO","erro":"Método HTTP não suportado","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+
+        verify(verificationTokenService).confirmarLegado(null);
+    }
+
+    @Test
+    void confirmaTokenPorPostJson() throws Exception {
+        String token = "ce2_token-novo";
+        when(verificationTokenService.confirmar(token)).thenReturn(usuarioComum());
+
+        mockMvc.perform(post("/api/auth/confirmar-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"%s"}
+                                """.formatted(token)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("E-mail confirmado com sucesso"));
+
+        verify(verificationTokenService).confirmar(token);
+    }
+
+    @Test
+    void postAceitaTokenLegadoDuranteValidadeArmazenada() throws Exception {
+        when(verificationTokenService.confirmar("token-legado")).thenReturn(usuarioComum());
+
+        mockMvc.perform(post("/api/auth/confirmar-email")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"token-legado"}
+                                """))
+                .andExpect(status().isOk());
+
+        verify(verificationTokenService).confirmar("token-legado");
+    }
+
+    @Test
+    void getComTokenNovoRetorna405SemConsumirToken() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(verificationTokenService.confirmarLegado("ce2_token-novo"))
+                .thenThrow(new ResponseStatusException(HttpStatus.METHOD_NOT_ALLOWED));
+
+        mockMvc.perform(get("/api/auth/confirmar-email")
+                        .queryParam("token", "ce2_token-novo")
+                        .header(RequestId.HEADER, requestId))
+                .andExpect(status().isMethodNotAllowed())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"METODO_NAO_SUPORTADO","erro":"Método HTTP não suportado","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+
+        verify(verificationTokenService).confirmarLegado("ce2_token-novo");
+    }
+
+    @Test
+    void getComTokenLegadoAindaPodeConfirmarConta() throws Exception {
+        when(verificationTokenService.confirmarLegado("token-legado")).thenReturn(usuarioComum());
+
+        mockMvc.perform(get("/api/auth/confirmar-email").queryParam("token", "token-legado"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.message").value("E-mail confirmado com sucesso"));
+
+        verify(verificationTokenService).confirmarLegado("token-legado");
+    }
+
+    @Test
+    void postComTokenInvalidoNaoExpoeDetalhesDoServico() throws Exception {
+        when(verificationTokenService.confirmar("ce2_invalido"))
+                .thenThrow(new IllegalArgumentException("token secreto inválido"));
+        String requestId = "00000000-0000-0000-0000-000000000245";
+
+        mockMvc.perform(post("/api/auth/confirmar-email")
+                        .header(RequestId.HEADER, requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"token":"ce2_invalido"}
+                                """))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().json("""
+                        {"codigo":"DADOS_INVALIDOS","erro":"Revise os dados enviados","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
     }
 
     @Test
@@ -287,8 +392,8 @@ class AuthControllerTest {
         var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
-        assertThat(response.getBody()).isEqualTo(Map.of(
-                "erro", "Nao foi possivel autenticar com esta conta institucional."));
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "CREDENCIAIS_INVALIDAS", "Nao foi possivel autenticar com esta conta institucional.", null));
         verify(usuarioRepository).findByGoogleSubject("google-sub-docente");
         verify(usuarioRepository).findByEmailForUpdate(email);
         org.mockito.Mockito.verifyNoMoreInteractions(usuarioRepository);
@@ -347,12 +452,54 @@ class AuthControllerTest {
     @Test
     void deveRetornarNaoAutorizadoQuandoTokenGoogleForInvalido() {
         when(googleIdentityService.validar("credencial-invalida"))
-                .thenThrow(new GoogleAuthenticationException("ID token Google invalido"));
+                .thenThrow(new GoogleAuthenticationException("detalhe privado do token"));
 
         var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-invalida"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "CREDENCIAIS_INVALIDAS", "Não foi possível autenticar com credenciais Google", null));
         verifyNoInteractions(usuarioRepository, passwordEncoder, tokenService, auditoria);
+    }
+
+    @Test
+    void loginGoogleRetornaErroDeTokenComRequestIdSemDetalhePrivado() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(googleIdentityService.validar("credencial-invalida"))
+                .thenThrow(new GoogleAuthenticationException("segredo de credencial"));
+
+        mockMvc.perform(post("/api/auth/login/google")
+                        .header(RequestId.HEADER, requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"credential":"credencial-invalida"}
+                                """))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"CREDENCIAIS_INVALIDAS","erro":"Não foi possível autenticar com credenciais Google","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
+    }
+
+    @Test
+    void loginGoogleRetornaEnvelopeComRequestIdParaDominioNaoInstitucional() throws Exception {
+        String requestId = "00000000-0000-0000-0000-000000000245";
+        when(googleIdentityService.validar("credencial-pessoal"))
+                .thenReturn(new GoogleIdentity("google-sub-pessoal", "ana@gmail.com", "Ana", "gmail.com"));
+        when(emailInstitucionalService.normalizar("ana@gmail.com")).thenReturn("ana@gmail.com");
+        when(emailInstitucionalService.identificarPapel("ana@gmail.com")).thenReturn(Optional.empty());
+
+        mockMvc.perform(post("/api/auth/login/google")
+                        .header(RequestId.HEADER, requestId)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("""
+                                {"credential":"credencial-pessoal"}
+                                """))
+                .andExpect(status().isUnprocessableContent())
+                .andExpect(header().string(RequestId.HEADER, requestId))
+                .andExpect(content().json("""
+                        {"codigo":"REGRA_NEGOCIO","erro":"Use uma conta Google institucional de aluno ou professor","requestId":"%s"}
+                        """.formatted(requestId), STRICT));
     }
 
     @Test
@@ -392,7 +539,7 @@ class AuthControllerTest {
     void deveConfirmarEmailComTokenValido() {
         when(verificationTokenService.confirmar("token-valido")).thenReturn(usuarioComum());
 
-        var response = controller.confirmarEmail("token-valido");
+        var response = controller.confirmarEmail(new ConfirmacaoEmailDTO("token-valido"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(verificationTokenService).confirmar("token-valido");
@@ -515,10 +662,14 @@ class AuthControllerTest {
 
     @Test
     void deveRetornar401EmMeQuandoUsuarioNaoAutenticado() {
+        MDC.put(RequestId.MDC_KEY, "req-245");
         var response = controller.me(null);
+        MDC.remove(RequestId.MDC_KEY);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "AUTENTICACAO_NECESSARIA", "Autenticação necessária", "req-245"));
     }
 
     @Test
@@ -530,7 +681,7 @@ class AuthControllerTest {
         var response = controller.logout(usuario);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsEntry("message", "Sessao encerrada com sucesso");
+        assertThat(response.getBody()).isEqualTo(Map.of("message", "Sessao encerrada com sucesso"));
         assertThat(usuario.getVersaoSessao()).isEqualTo(versaoInicial + 1);
         verify(auditoria).registrar(usuario, "conta.sessao.revogada", "conta", usuario.getId().toString(),
                 Map.of("versaoSessao", versaoInicial), Map.of("versaoSessao", versaoInicial + 1), "SUCESSO");
@@ -538,10 +689,14 @@ class AuthControllerTest {
 
     @Test
     void deveRetornar401EmLogoutQuandoUsuarioNaoAutenticado() {
+        MDC.put(RequestId.MDC_KEY, "req-245");
         var response = controller.logout(null);
+        MDC.remove(RequestId.MDC_KEY);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNAUTHORIZED);
         assertThat(response.getHeaders().getFirst(HttpHeaders.WWW_AUTHENTICATE)).isEqualTo("Bearer");
+        assertThat(response.getBody()).isEqualTo(new ApiErrorResponse(
+                "AUTENTICACAO_NECESSARIA", "Autenticação necessária", "req-245"));
         verifyNoInteractions(auditoria);
     }
 

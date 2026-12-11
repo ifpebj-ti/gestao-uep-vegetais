@@ -76,7 +76,8 @@ public class ConviteProfessorService {
         convites.flush();
 
         String token = TokenEmail.gerar();
-        convites.save(new ConviteProfessor(usuario, TokenEmail.hash(token), agora, agora.plus(TokenEmail.VALIDADE)));
+        convites.save(new ConviteProfessor(
+                usuario, TokenEmail.hash(token), agora, agora.plus(TokenEmail.VALIDADE_CONVITE)));
 
         String email = usuario.getEmail();
         String acao = reenvio ? "professor.convite.reenvio.solicitado" : "professor.convite.emitido";

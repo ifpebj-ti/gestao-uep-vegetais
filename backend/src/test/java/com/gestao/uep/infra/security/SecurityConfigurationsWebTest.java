@@ -1,6 +1,8 @@
 package com.gestao.uep.infra.security;
 
 import com.gestao.uep.domain.usuario.UsuarioRepository;
+import com.gestao.uep.infra.auditoria.RequestId;
+import com.gestao.uep.infra.auditoria.RequestIdFilter;
 import com.gestao.uep.services.TokenService;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.BeforeEach;
@@ -9,6 +11,7 @@ import org.springframework.boot.test.context.TestConfiguration;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Import;
 import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.security.test.context.support.WithMockUser;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.web.context.WebApplicationContext;
@@ -24,7 +27,9 @@ import static org.springframework.security.test.web.servlet.request.SecurityMock
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 import static org.springframework.test.web.servlet.setup.MockMvcBuilders.webAppContextSetup;
 
@@ -32,10 +37,14 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.test.web.servlet.MockMvc;
 
 @WebMvcTest(controllers = SecurityConfigurationsWebTest.SecurityProbeController.class)
-@Import({SecurityConfigurations.class, SecurityConfigurationsWebTest.SecurityProbeController.class,
+@Import({SecurityConfigurations.class, ApiSecurityErrorHandler.class,
+        com.gestao.uep.controllers.ConfirmacaoEmailPageController.class,
+        SecurityConfigurationsWebTest.SecurityProbeController.class,
         SecurityConfigurationsWebTest.SecurityTestBeans.class})
 @TestPropertySource(properties = "app.cors.allowed-origins=http://localhost:5173")
 class SecurityConfigurationsWebTest {
+
+    private static final String REQUEST_ID = "00000000-0000-0000-0000-000000000245";
 
     @Autowired
     private WebApplicationContext webApplicationContext;
@@ -48,21 +57,30 @@ class SecurityConfigurationsWebTest {
     @BeforeEach
     void configuraMockMvcComSuporteDoSpringSecurityTest() {
         mockMvc = webAppContextSetup(webApplicationContext)
+                .addFilters(new RequestIdFilter())
                 .apply(springSecurity())
                 .build();
     }
 
     @Test
     void rejeitaRotaPrivadaSemAutenticacao() throws Exception {
-        mockMvc.perform(get("/api/private"))
-                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/private").header(RequestId.HEADER, REQUEST_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string(RequestId.HEADER, REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
     }
 
     @Test
     void responde401ComBearerParaRotaAdministrativaSemAutenticacao() throws Exception {
-        mockMvc.perform(get("/api/admin/probe"))
+        mockMvc.perform(get("/api/admin/probe").header(RequestId.HEADER, REQUEST_ID))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"));
+                .andExpect(header().string(HttpHeaders.WWW_AUTHENTICATE, "Bearer"))
+                .andExpect(header().string(RequestId.HEADER, REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("AUTENTICACAO_NECESSARIA"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
     }
 
     @Test
@@ -81,8 +99,12 @@ class SecurityConfigurationsWebTest {
         mockMvc.perform(get("/api/private"))
                 .andExpect(status().isOk());
 
-        mockMvc.perform(get("/api/admin/probe"))
-                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/admin/probe").header(RequestId.HEADER, REQUEST_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string(RequestId.HEADER, REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
     }
 
     @Test
@@ -107,6 +129,25 @@ class SecurityConfigurationsWebTest {
     }
 
     @Test
+    void permitePaginaEJavascriptPublicosDeConfirmacao() throws Exception {
+        mockMvc.perform(get("/api/auth/confirmacao"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.TEXT_HTML));
+
+        mockMvc.perform(get("/api/auth/confirmacao-script"))
+                .andExpect(status().isOk())
+                .andExpect(content().contentTypeCompatibleWith("application/javascript"));
+    }
+
+    @Test
+    void exigeCsrfParaPostDeConfirmacaoDeEmail() throws Exception {
+        mockMvc.perform(post("/api/auth/confirmar-email").content("{}"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+    }
+
+    @Test
     @WithMockUser(roles = "USUARIO")
     void permiteEndpointMeParaUsuarioAutenticado() throws Exception {
         mockMvc.perform(get("/api/auth/me"))
@@ -123,8 +164,12 @@ class SecurityConfigurationsWebTest {
     @Test
     @WithMockUser(roles = "USUARIO")
     void exigeCsrfParaOperacaoDeEscritaEmRotaProtegida() throws Exception {
-        mockMvc.perform(post("/api/private"))
-                .andExpect(status().isForbidden());
+        mockMvc.perform(post("/api/private").header(RequestId.HEADER, REQUEST_ID))
+                .andExpect(status().isForbidden())
+                .andExpect(header().string(RequestId.HEADER, REQUEST_ID))
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"))
+                .andExpect(jsonPath("$.requestId").value(REQUEST_ID));
 
         mockMvc.perform(post("/api/private").with(csrf()))
                 .andExpect(status().isOk());

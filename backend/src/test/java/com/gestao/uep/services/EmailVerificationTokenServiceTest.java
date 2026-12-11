@@ -39,7 +39,7 @@ class EmailVerificationTokenServiceTest {
     private AuditoriaService auditoria;
 
     @Test
-    void deveEmitirTokenHashEComValidadeDe24Horas() {
+    void deveEmitirTokenComPrefixoHashEValidadeDeUmaHora() {
         Usuario usuario = usuarioNaoVerificado();
         when(usuarioRepository.findByIdAndEmailForUpdate(usuario.getId(), usuario.getEmail()))
                 .thenReturn(usuario);
@@ -48,7 +48,7 @@ class EmailVerificationTokenServiceTest {
 
         String token = service().emitir(usuario);
 
-        assertThat(token).isNotBlank();
+        assertThat(token).startsWith("ce2_");
         ArgumentCaptor<EmailVerificationToken> captor =
                 ArgumentCaptor.forClass(EmailVerificationToken.class);
         verify(repository).save(captor.capture());
@@ -56,14 +56,21 @@ class EmailVerificationTokenServiceTest {
         EmailVerificationToken salvo = captor.getValue();
         assertThat(salvo.getUsuario()).isSameAs(usuario);
         assertThat(salvo.getTokenHash()).hasSize(64).isNotEqualTo(token);
-        assertThat(salvo.getExpiraEm()).isAfter(salvo.getCriadoEm());
+        assertThat(salvo.getExpiraEm()).isEqualTo(salvo.getCriadoEm().plusSeconds(3600));
         verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void reconheceTokensAntigosSemPrefixoComoLegados() {
+        assertThat(TokenEmail.ehLegadoConfirmacao("token-anterior")).isTrue();
+        assertThat(TokenEmail.ehLegadoConfirmacao("ce2_token-novo")).isFalse();
+        assertThat(TokenEmail.ehLegadoConfirmacao("")).isFalse();
     }
 
     @Test
     void deveConfirmarTokenValidoEAtivarUsuario() throws Exception {
         Usuario usuario = usuarioNaoVerificado();
-        String tokenBruto = "token-valido";
+        String tokenBruto = "ce2_token-valido";
         EmailVerificationToken token = new EmailVerificationToken(
                 usuario,
                 sha256(tokenBruto),
@@ -98,11 +105,46 @@ class EmailVerificationTokenServiceTest {
         when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
         when(repository.findByTokenHash(sha256(tokenBruto))).thenReturn(Optional.of(token));
 
-        assertThatThrownBy(() -> service().confirmar(tokenBruto))
+        assertThatThrownBy(() -> service().confirmarLegado(tokenBruto))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("invalido ou expirado");
         assertThat(usuario.isEnabled()).isFalse();
         verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void rejeitaTokenNovoNoEndpointLegadoSemConsultarBanco() {
+        assertThatThrownBy(() -> service().confirmarLegado("ce2_token-novo"))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .extracting("statusCode")
+                .isEqualTo(org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED);
+
+        verifyNoInteractions(repository, usuarioRepository, auditoria);
+    }
+
+    @Test
+    void rejeitaTokenAusenteNoEndpointLegadoComoMetodoNaoSuportado() {
+        assertThatThrownBy(() -> service().confirmarLegado(null))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .extracting("statusCode")
+                .isEqualTo(org.springframework.http.HttpStatus.METHOD_NOT_ALLOWED);
+
+        verifyNoInteractions(repository, usuarioRepository, auditoria);
+    }
+
+    @Test
+    void deveConfirmarTokenLegadoAindaValido() throws Exception {
+        Usuario usuario = usuarioNaoVerificado();
+        String tokenBruto = "token-anterior";
+        String hash = sha256(tokenBruto);
+        EmailVerificationToken token = new EmailVerificationToken(
+                usuario, hash, Instant.now().minusSeconds(60), Instant.now().plusSeconds(60));
+        when(repository.findUsuarioIdByTokenHash(hash)).thenReturn(Optional.of(usuario.getId()));
+        when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
+        when(repository.findByTokenHash(hash)).thenReturn(Optional.of(token));
+
+        assertThat(service().confirmarLegado(tokenBruto)).isSameAs(usuario);
+        assertThat(token.getUsadoEm()).isNotNull();
     }
 
     @Test
