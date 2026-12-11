@@ -89,7 +89,7 @@ class ModeloCultivoServiceTest {
         ModeloCultivo modelo = modelo();
         Usuario professor = professor();
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
 
         var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor);
 
@@ -117,6 +117,7 @@ class ModeloCultivoServiceTest {
         ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
         ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
         verify(repository, never()).save(any(ModeloCultivo.class));
+        verify(repository, never()).saveAndFlush(any(ModeloCultivo.class));
     }
 
     @Test
@@ -133,6 +134,7 @@ class ModeloCultivoServiceTest {
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("alterado por outra sessão");
         verify(repository, never()).save(any(ModeloCultivo.class));
+        verify(repository, never()).saveAndFlush(any(ModeloCultivo.class));
     }
 
     @Test

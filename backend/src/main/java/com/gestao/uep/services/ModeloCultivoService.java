@@ -86,7 +86,7 @@ public class ModeloCultivoService {
         }
         exigirCategoriaECiclo(dados);
         preencher(modelo, dados, usuario);
-        return ModeloCultivoDTO.from(repository.save(modelo));
+        return ModeloCultivoDTO.from(repository.saveAndFlush(modelo));
     }
 
     private boolean mesmosDadosDeCriacao(ModeloCultivo existente, AtualizarModeloCultivoDTO dados, String uep) {
