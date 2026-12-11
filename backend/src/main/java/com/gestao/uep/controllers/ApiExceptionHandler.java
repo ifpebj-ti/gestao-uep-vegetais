@@ -45,13 +45,13 @@ public class ApiExceptionHandler {
             Pattern.compile("unique constraint (?:\"([^\"]+)\"|([^\\s\"]+))", Pattern.CASE_INSENSITIVE);
 
     @ExceptionHandler(MethodArgumentNotValidException.class)
-    public ResponseEntity<ApiErrorResponse> dadosInvalidos(MethodArgumentNotValidException exception) {
+    public ResponseEntity<ApiErrorResponse> dadosInvalidos() {
         return erroPadrao(HttpStatus.BAD_REQUEST, EMPTY);
     }
 
     @ExceptionHandler({IllegalArgumentException.class, MethodArgumentTypeMismatchException.class,
             MissingServletRequestParameterException.class})
-    public ResponseEntity<ApiErrorResponse> argumentoInvalido(Exception exception) {
+    public ResponseEntity<ApiErrorResponse> argumentoInvalido() {
         return erroPadrao(HttpStatus.BAD_REQUEST, EMPTY);
     }
 
@@ -67,7 +67,7 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler({CanteiroNotFoundException.class, FruticulturaNotFoundException.class,
             RecursoNaoEncontradoException.class, NoResourceFoundException.class, NoHandlerFoundException.class})
-    public ResponseEntity<ApiErrorResponse> recursoNaoEncontrado(Exception exception) {
+    public ResponseEntity<ApiErrorResponse> recursoNaoEncontrado() {
         return erroPadrao(HttpStatus.NOT_FOUND, EMPTY);
     }
 
@@ -103,7 +103,7 @@ public class ApiExceptionHandler {
     }
 
     @ExceptionHandler(Exception.class)
-    public ResponseEntity<ApiErrorResponse> erroInterno(Exception exception) {
+    public ResponseEntity<ApiErrorResponse> erroInterno() {
         return erroPadrao(HttpStatus.INTERNAL_SERVER_ERROR, EMPTY);
     }
 

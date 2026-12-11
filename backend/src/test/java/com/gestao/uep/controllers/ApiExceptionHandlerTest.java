@@ -2,7 +2,6 @@ package com.gestao.uep.controllers;
 
 import com.gestao.uep.infra.auditoria.RequestId;
 import com.gestao.uep.infra.auditoria.RequestIdFilter;
-import com.gestao.uep.services.RecursoNaoEncontradoException;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
@@ -10,11 +9,7 @@ import org.slf4j.MDC;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
-import org.springframework.validation.BindingResult;
-import org.springframework.validation.FieldError;
 import org.springframework.test.web.servlet.setup.MockMvcBuilders;
-import org.springframework.web.bind.MethodArgumentNotValidException;
-import org.springframework.web.bind.MissingServletRequestParameterException;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -26,8 +21,6 @@ import java.sql.SQLException;
 import java.util.List;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.mockito.Mockito.mock;
-import static org.mockito.Mockito.when;
 import static org.springframework.http.MediaType.APPLICATION_JSON;
 import static org.springframework.http.MediaType.TEXT_PLAIN;
 import static org.springframework.test.json.JsonCompareMode.STRICT;
@@ -54,16 +47,10 @@ class ApiExceptionHandlerTest {
 
     @Test
     void retornaMensagemEstaticaParaValidacaoERecursoAusente() {
-        var exception = mock(MethodArgumentNotValidException.class);
-        var bindingResult = mock(BindingResult.class);
-        when(exception.getBindingResult()).thenReturn(bindingResult);
-        when(bindingResult.getFieldErrors()).thenReturn(List.of(
-                new FieldError("dados", "token", "detalhe privado")));
-
-        assertResposta(handler.dadosInvalidos(exception), 400, "DADOS_INVALIDOS", "Revise os dados enviados");
-        assertResposta(handler.recursoNaoEncontrado(new RecursoNaoEncontradoException("detalhe privado")),
+        assertResposta(handler.dadosInvalidos(), 400, "DADOS_INVALIDOS", "Revise os dados enviados");
+        assertResposta(handler.recursoNaoEncontrado(),
                 404, "RECURSO_NAO_ENCONTRADO", "Recurso não encontrado");
-        assertResposta(handler.argumentoInvalido(new MissingServletRequestParameterException("token", "String")),
+        assertResposta(handler.argumentoInvalido(),
                 400, "DADOS_INVALIDOS", "Revise os dados enviados");
     }
 
