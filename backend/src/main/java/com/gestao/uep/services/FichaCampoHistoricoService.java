@@ -6,11 +6,14 @@ import com.gestao.uep.domain.canteiro.FichaCampo;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampo;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampoRepository;
 import com.gestao.uep.domain.usuario.Usuario;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.math.BigDecimal;
+import java.time.Clock;
 import java.time.Instant;
+import java.time.ZoneId;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.Objects;
@@ -18,15 +21,28 @@ import java.util.Objects;
 @Service
 public class FichaCampoHistoricoService {
 
+    private static final ZoneId ZONA_RECIFE = ZoneId.of("America/Recife");
+
     private final HistoricoFichaCampoRepository historicoRepository;
     private final AlteracaoFichaCampoRepository alteracaoRepository;
+    private final Clock clock;
+
+    @Autowired
+    public FichaCampoHistoricoService(
+            HistoricoFichaCampoRepository historicoRepository,
+            AlteracaoFichaCampoRepository alteracaoRepository,
+            Clock clock
+    ) {
+        this.historicoRepository = historicoRepository;
+        this.alteracaoRepository = alteracaoRepository;
+        this.clock = clock == null ? Clock.system(ZONA_RECIFE) : clock.withZone(ZONA_RECIFE);
+    }
 
     public FichaCampoHistoricoService(
             HistoricoFichaCampoRepository historicoRepository,
             AlteracaoFichaCampoRepository alteracaoRepository
     ) {
-        this.historicoRepository = historicoRepository;
-        this.alteracaoRepository = alteracaoRepository;
+        this(historicoRepository, alteracaoRepository, Clock.system(ZONA_RECIFE));
     }
 
     public Map<String, Object> snapshot(FichaCampo ficha) {
@@ -50,6 +66,11 @@ public class FichaCampoHistoricoService {
         snapshot.put("vistoAssinado", ficha.isVistoAssinado());
         snapshot.put("dataVisto", ficha.getDataVisto());
         snapshot.put("parecer", ficha.getParecer());
+        snapshot.put("cicloProducao", ficha.getCicloProducao());
+        snapshot.put("justificativaDevolucao", ficha.getJustificativaDevolucao());
+        snapshot.put("dataDevolucao", ficha.getDataDevolucao());
+        snapshot.put("justificativaReabertura", ficha.getJustificativaReabertura());
+        snapshot.put("dataReabertura", ficha.getDataReabertura());
         snapshot.put("areaCanteiroM2", ficha.getAreaCanteiroM2());
         snapshot.put("plantasPorCanteiroValor", ficha.getPlantasPorCanteiroValor());
         snapshot.put("plantasPorHaValor", ficha.getPlantasPorHaValor());
@@ -69,6 +90,16 @@ public class FichaCampoHistoricoService {
 
     @Transactional
     public void registrarDiferencas(Map<String, Object> snapshot, FichaCampo ficha, Usuario usuario) {
+        registrarDiferencas(snapshot, ficha, usuario, ficha.getCicloProducao());
+    }
+
+    @Transactional
+    public void registrarDiferencas(
+            Map<String, Object> snapshot,
+            FichaCampo ficha,
+            Usuario usuario,
+            Integer cicloEvento
+    ) {
         Map<String, Object> atual = snapshot(ficha);
         var diferencas = snapshot.entrySet().stream()
                 .filter(entry -> !valoresIguais(entry.getValue(), atual.get(entry.getKey())))
@@ -85,7 +116,8 @@ public class FichaCampoHistoricoService {
         evento.setUsuario(usuario);
         evento.setAutorNome(usuario == null ? null : usuario.getNome());
         evento.setAutorPapel(usuario == null || usuario.getRole() == null ? null : usuario.getRole().name());
-        evento.setDataHora(Instant.now());
+        evento.setDataHora(Instant.now(clock));
+        evento.setCicloProducao(cicloEvento);
         historicoRepository.save(evento);
         diferencas.forEach(evento::adicionarAlteracao);
         alteracaoRepository.saveAll(evento.getAlteracoes());
@@ -94,21 +126,25 @@ public class FichaCampoHistoricoService {
     @Transactional
     public void registrarAlteracaoManual(
             com.gestao.uep.domain.canteiro.Canteiro canteiro,
+            Integer cicloProducao,
             Usuario usuario,
             String campo,
             String valorAnterior,
             String valorNovo
     ) {
+        if (Objects.equals(valorAnterior, valorNovo)) {
+            return;
+        }
         HistoricoFichaCampo evento = new HistoricoFichaCampo();
         evento.setCanteiro(canteiro);
         evento.setUsuario(usuario);
         evento.setAutorNome(usuario == null ? null : usuario.getNome());
         evento.setAutorPapel(usuario == null || usuario.getRole() == null ? null : usuario.getRole().name());
-        evento.setDataHora(Instant.now());
+        evento.setDataHora(Instant.now(clock));
+        evento.setCicloProducao(cicloProducao == null || cicloProducao < 1 ? 1 : cicloProducao);
         historicoRepository.save(evento);
-        AlteracaoFichaCampo alteracao = new AlteracaoFichaCampo(campo, valorAnterior, valorNovo);
-        evento.adicionarAlteracao(alteracao);
-        alteracaoRepository.save(alteracao);
+        evento.adicionarAlteracao(new AlteracaoFichaCampo(campo, valorAnterior, valorNovo));
+        alteracaoRepository.saveAll(evento.getAlteracoes());
     }
 
     private String valorComoTexto(Object valor) {

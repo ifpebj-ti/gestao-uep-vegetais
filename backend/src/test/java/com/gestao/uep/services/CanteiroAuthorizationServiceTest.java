@@ -96,13 +96,19 @@ class CanteiroAuthorizationServiceTest {
     }
 
     @Test
-    void adminPodeAcessarQualquerUep() {
+    void adminNaoPossuiAcessoPedagogicoEmCanteiros() {
         Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
         Canteiro canteiro = new Canteiro("c-01", "C01", "Canteiro", "fruticultura");
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThat(service.podeEditar(canteiro, admin)).isTrue();
         assertThat(service.eAdmin(admin)).isTrue();
+        assertThat(service.eProfessor(admin)).isFalse();
+        assertThat(service.podeLer(canteiro, admin)).isFalse();
+        assertThat(service.podeEditar(canteiro, admin)).isFalse();
+        assertThatThrownBy(() -> service.exigirLeitura(canteiro, admin))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirEdicao(canteiro, admin))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     @Test
@@ -138,7 +144,7 @@ class CanteiroAuthorizationServiceTest {
     }
 
     @Test
-    void exigirAdministracaoPermiteAdminTransversalEProfessorDaPropriaUep() {
+    void exigirAdministracaoPermiteApenasProfessorDaPropriaUepENegaAdmin() {
         Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
         Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
         Usuario profFruticultura = usuarioComUep("prof.fr@ifpe.edu.br", UsuarioRole.PROFESSOR, "fruticultura");
@@ -148,11 +154,13 @@ class CanteiroAuthorizationServiceTest {
         Canteiro fruticultura = new Canteiro("p-01", "P01", "Fruticultura", "fruticultura");
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThatCode(() -> service.exigirAdministracao(olericultura, admin)).doesNotThrowAnyException();
-        assertThatCode(() -> service.exigirAdministracao(fruticultura, admin)).doesNotThrowAnyException();
         assertThatCode(() -> service.exigirAdministracao(olericultura, profOlericultura)).doesNotThrowAnyException();
         assertThatCode(() -> service.exigirAdministracao(fruticultura, profFruticultura)).doesNotThrowAnyException();
 
+        assertThatThrownBy(() -> service.exigirAdministracao(olericultura, admin))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAdministracao(fruticultura, admin))
+                .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirAdministracao(fruticultura, profOlericultura))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirAdministracao(olericultura, profFruticultura))
@@ -164,7 +172,7 @@ class CanteiroAuthorizationServiceTest {
     }
 
     @Test
-    void exigirModeloRespeitaIsolamentoPorUepEExcecaoAdmin() {
+    void exigirModeloRespeitaIsolamentoPorUepENegaAdmin() {
         Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
         Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
         Usuario profFruticultura = usuarioComUep("prof.fr@ifpe.edu.br", UsuarioRole.PROFESSOR, "fruticultura");
@@ -175,11 +183,13 @@ class CanteiroAuthorizationServiceTest {
         ModeloCultivo modeloSemUep = modelo(null);
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThatCode(() -> service.exigirModelo(modeloOlericultura, admin)).doesNotThrowAnyException();
-        assertThatCode(() -> service.exigirModelo(modeloFruticultura, admin)).doesNotThrowAnyException();
         assertThatCode(() -> service.exigirModelo(modeloOlericultura, profOlericultura)).doesNotThrowAnyException();
         assertThatCode(() -> service.exigirModelo(modeloFruticultura, profFruticultura)).doesNotThrowAnyException();
 
+        assertThatThrownBy(() -> service.exigirModelo(modeloOlericultura, admin))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirModelo(modeloFruticultura, admin))
+                .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirModelo(modeloFruticultura, profOlericultura))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirModelo(modeloOlericultura, profFruticultura))
@@ -193,19 +203,17 @@ class CanteiroAuthorizationServiceTest {
     }
 
     @Test
-    void uepParaCriacaoExigeUepExplicitaDoAdminEIgnoraPayloadForjadoDoProfessor() {
+    void uepParaCriacaoNegaAdminEIgnoraPayloadForjadoDoProfessor() {
         Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
         Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
         Usuario profSemUep = usuarioSemUep("prof.sem@ifpe.edu.br", UsuarioRole.PROFESSOR);
         Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
         CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
 
-        assertThat(service.uepParaCriacao(admin, "fruticultura")).isEqualTo("fruticultura");
-        assertThat(service.uepParaCriacao(admin, "olericultura")).isEqualTo("olericultura");
-        assertThatThrownBy(() -> service.uepParaCriacao(admin, null))
-                .isInstanceOf(IllegalArgumentException.class);
-        assertThatThrownBy(() -> service.uepParaCriacao(admin, "invalida"))
-                .isInstanceOf(IllegalArgumentException.class);
+        assertThatThrownBy(() -> service.uepParaCriacao(admin, "fruticultura"))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.uepParaCriacao(admin, "olericultura"))
+                .isInstanceOf(AccessDeniedException.class);
 
         assertThat(service.uepParaCriacao(profOlericultura, "fruticultura")).isEqualTo("olericultura");
         assertThat(service.uepParaCriacao(profOlericultura, null)).isEqualTo("olericultura");
@@ -249,6 +257,59 @@ class CanteiroAuthorizationServiceTest {
         assertThatThrownBy(() -> service.exigirLeitura(naoVinculado, aluno))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirEdicao(naoVinculado, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void aprovacaoDocentePermiteApenasProfessorDaMesmaUepENegaAdminAlunoEOutraUep() {
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Usuario profOlericultura = usuarioComUep("prof.ol@ifpe.edu.br", UsuarioRole.PROFESSOR, "olericultura");
+        Usuario profFruticultura = usuarioComUep("prof.fr@ifpe.edu.br", UsuarioRole.PROFESSOR, "fruticultura");
+        Usuario profSemUep = usuarioSemUep("prof.sem@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario profSemId = new Usuario("Sem ID", "semid@ifpe.edu.br", "hash", UsuarioRole.PROFESSOR);
+        profSemId.alterarUep("olericultura");
+        Usuario aluno = usuarioSemUep("aluno@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Canteiro canteiroOlericultura = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeAprovarDocente(canteiroOlericultura, profOlericultura)).isTrue();
+        assertThatCode(() -> service.exigirAprovacaoDocente(canteiroOlericultura, profOlericultura))
+                .doesNotThrowAnyException();
+
+        assertThat(service.podeAprovarDocente(canteiroOlericultura, admin)).isFalse();
+        assertThat(service.podeAprovarDocente(canteiroOlericultura, profFruticultura)).isFalse();
+        assertThat(service.podeAprovarDocente(canteiroOlericultura, profSemUep)).isFalse();
+        assertThat(service.podeAprovarDocente(canteiroOlericultura, profSemId)).isFalse();
+        assertThat(service.podeAprovarDocente(canteiroOlericultura, aluno)).isFalse();
+
+        assertThatThrownBy(() -> service.exigirAprovacaoDocente(canteiroOlericultura, admin))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAprovacaoDocente(canteiroOlericultura, profFruticultura))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAprovacaoDocente(canteiroOlericultura, aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void entregaPermiteApenasAlunoResponsavel() {
+        Usuario alunoResp = usuarioSemUep("aluno1@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Usuario alunoOutro = usuarioSemUep("aluno2@discente.ifpe.edu.br", UsuarioRole.ALUNO);
+        Usuario professor = usuario("prof@ifpe.edu.br", UsuarioRole.PROFESSOR);
+        Usuario admin = usuarioSemUep("admin@ifpe.edu.br", UsuarioRole.ADMIN);
+        Canteiro canteiro = new Canteiro("c-01", "C01", "Olericultura", "olericultura");
+        when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-01", alunoResp.getId())).thenReturn(true);
+        when(responsavelRepository.existsByCanteiroIdAndUsuarioId("c-01", alunoOutro.getId())).thenReturn(false);
+        CanteiroAuthorizationService service = new CanteiroAuthorizationService(responsavelRepository);
+
+        assertThat(service.podeEntregar(canteiro, alunoResp)).isTrue();
+        assertThatCode(() -> service.exigirEntrega(canteiro, alunoResp)).doesNotThrowAnyException();
+
+        assertThat(service.podeEntregar(canteiro, alunoOutro)).isFalse();
+        assertThat(service.podeEntregar(canteiro, professor)).isFalse();
+        assertThat(service.podeEntregar(canteiro, admin)).isFalse();
+        assertThatThrownBy(() -> service.exigirEntrega(canteiro, professor))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirEntrega(canteiro, admin))
                 .isInstanceOf(AccessDeniedException.class);
     }
 

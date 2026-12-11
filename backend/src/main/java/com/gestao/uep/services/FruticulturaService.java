@@ -78,7 +78,7 @@ public class FruticulturaService {
 
     @Transactional(readOnly = true)
     public List<QuadraPomarDTO> listarQuadras(Usuario usuario) {
-        boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
+        boolean gestor = authorization.eProfessorFruticultura(usuario);
         List<QuadraPomar> quadras;
         if (gestor) {
             quadras = quadraRepository.findAllAtivasComCulturas();
@@ -519,7 +519,7 @@ public class FruticulturaService {
         List<PlantaPomarDTO> plantas = plantaRepository
                 .findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc(quadra.getId(), EstadoPlantaPomar.REMOVIDA)
                 .stream().map(PlantaPomarDTO::from).toList();
-        boolean gestor = authorization.eAdmin(usuario) || authorization.eProfessorFruticultura(usuario);
+        boolean gestor = authorization.eProfessorFruticultura(usuario);
         List<AlunoResumoDTO> responsaveis = gestor
                 ? responsavelRepository.findAllByQuadraIdWithUsuarioOrderByUsuarioNome(quadra.getId())
                         .stream().map(QuadraPomarResponsavel::getUsuario).map(AlunoResumoDTO::from).toList()

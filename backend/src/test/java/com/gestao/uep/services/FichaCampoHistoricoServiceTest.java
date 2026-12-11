@@ -101,6 +101,20 @@ class FichaCampoHistoricoServiceTest {
         verifyNoInteractions(historicoRepository, alteracaoRepository);
     }
 
+    @Test
+    void utilizaClockInjetadoParaRegistrarDataHoraDoHistorico() {
+        Instant instanteFixo = Instant.parse("2026-12-10T01:30:00Z");
+        var relogio = java.time.Clock.fixed(instanteFixo, java.time.ZoneId.of("America/Recife"));
+        FichaCampoHistoricoService serviceComRelogio =
+                new FichaCampoHistoricoService(historicoRepository, alteracaoRepository, relogio);
+
+        serviceComRelogio.registrarDiferencas(serviceComRelogio.snapshot(ficha(null)), ficha("Rucula"), null);
+
+        ArgumentCaptor<HistoricoFichaCampo> eventoCaptor = ArgumentCaptor.forClass(HistoricoFichaCampo.class);
+        verify(historicoRepository).save(eventoCaptor.capture());
+        assertThat(eventoCaptor.getValue().getDataHora()).isEqualTo(instanteFixo);
+    }
+
     private FichaCampoHistoricoService service() {
         return new FichaCampoHistoricoService(historicoRepository, alteracaoRepository);
     }

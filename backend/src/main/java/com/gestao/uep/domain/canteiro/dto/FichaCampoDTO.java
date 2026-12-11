@@ -28,19 +28,40 @@ public record FichaCampoDTO(
         String parecer,
         String updatedAt,
         String updatedBy,
+        String produzidoPor,
+        String entreguePor,
+        String aprovadoPor,
+        Integer cicloProducao,
+        String justificativaDevolucao,
+        String devolvidoPor,
+        String dataDevolucao,
+        String justificativaReabertura,
+        String reabertoPor,
+        String dataReabertura,
         boolean persistida,
         UUID modeloCultivoId,
         BigDecimal areaCanteiroM2,
         BigDecimal plantasPorCanteiroValor,
         PrevisaoColheitaDTO previsaoKg,
-        boolean podeAprovar
+        boolean podeAprovar,
+        boolean podeDevolver,
+        boolean podeReabrir
 ) {
 
     public static FichaCampoDTO from(FichaCampo ficha) {
-        return from(ficha, false);
+        return from(ficha, false, false, false);
     }
 
     public static FichaCampoDTO from(FichaCampo ficha, boolean podeAprovar) {
+        return from(ficha, podeAprovar, false, false);
+    }
+
+    public static FichaCampoDTO from(
+            FichaCampo ficha,
+            boolean podeAprovar,
+            boolean podeDevolver,
+            boolean podeReabrir
+    ) {
         return new FichaCampoDTO(
                 ficha.getCanteiro().getId(),
                 ficha.getGrupo(),
@@ -63,12 +84,24 @@ public record FichaCampoDTO(
                 ficha.getParecer(),
                 ficha.getUpdatedAt() == null ? null : ficha.getUpdatedAt().toString(),
                 ficha.getUpdatedBy() == null ? null : ficha.getUpdatedBy().getEmail(),
+                ficha.getProduzidoPor() == null ? null : ficha.getProduzidoPor().getEmail(),
+                ficha.getEntreguePor() == null ? null : ficha.getEntreguePor().getEmail(),
+                ficha.getAprovadoPor() == null ? null : ficha.getAprovadoPor().getEmail(),
+                ficha.getCicloProducao() == null || ficha.getCicloProducao() < 1 ? 1 : ficha.getCicloProducao(),
+                ficha.getJustificativaDevolucao(),
+                ficha.getDevolvidoPor() == null ? null : ficha.getDevolvidoPor().getEmail(),
+                ficha.getDataDevolucao(),
+                ficha.getJustificativaReabertura(),
+                ficha.getReabertoPor() == null ? null : ficha.getReabertoPor().getEmail(),
+                ficha.getDataReabertura(),
                 true,
                 ficha.getModeloCultivo() == null ? null : ficha.getModeloCultivo().getId(),
                 ficha.getAreaCanteiroM2(),
                 ficha.getPlantasPorCanteiroValor(),
                 PrevisaoColheitaDTO.from(ficha),
-                podeAprovar
+                podeAprovar,
+                podeDevolver,
+                podeReabrir
         );
     }
 }
