@@ -1,13 +1,15 @@
 package com.gestao.uep.domain.canteiro.dto;
 
+import com.fasterxml.jackson.annotation.JsonIgnoreProperties;
+
 import java.math.BigDecimal;
 import java.util.UUID;
-import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import jakarta.validation.constraints.DecimalMax;
 import jakarta.validation.constraints.DecimalMin;
 import jakarta.validation.constraints.Size;
 
+@JsonIgnoreProperties(ignoreUnknown = false)
 public record AtualizarFichaCampoDTO(
         @Size(max = 120) String grupo,
         @Size(max = 180) String turma,
@@ -21,14 +23,26 @@ public record AtualizarFichaCampoDTO(
         @Size(max = 4000) String controlePragas,
         @Size(max = 4000) String limpaCapina,
         @Size(max = 4000) String obs,
-        StatusFichaCampo statusEntrega,
-        @Size(max = 10) String dataEntrega,
-        Boolean vistoAssinado,
-        @Size(max = 10) String dataVisto,
-        @Size(max = 2000) String parecer,
         UUID modeloCultivoId,
         @DecimalMin(value = "0.01") @DecimalMax(value = "100000.00") BigDecimal areaCanteiroM2,
         @JsonProperty(access = JsonProperty.Access.READ_ONLY)
         @DecimalMin(value = "0.00") @DecimalMax(value = "100000000.00") BigDecimal plantasPorCanteiroValor
 ) {
+    public boolean estaVazio() {
+        return grupo == null
+                && turma == null
+                && canteiroCodigo == null
+                && cultura == null
+                && dataPlantio == null
+                && espacamento == null
+                && plantasPorCanteiro == null
+                && previsaoColheita == null
+                && adubacao == null
+                && controlePragas == null
+                && limpaCapina == null
+                && obs == null
+                && modeloCultivoId == null
+                && areaCanteiroM2 == null
+                && plantasPorCanteiroValor == null;
+    }
 }

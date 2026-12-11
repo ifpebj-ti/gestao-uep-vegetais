@@ -5,6 +5,8 @@ import com.gestao.uep.services.FruticulturaConflictException;
 import com.gestao.uep.services.FruticulturaNotFoundException;
 import com.gestao.uep.services.RecursoNaoEncontradoException;
 import org.hibernate.exception.ConstraintViolationException;
+import org.springframework.core.Ordered;
+import org.springframework.core.annotation.Order;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -35,6 +37,7 @@ import static com.gestao.uep.services.FruticulturaConflictException.CODIGO_POSIC
 import static org.springframework.http.HttpHeaders.EMPTY;
 
 @RestControllerAdvice
+@Order(Ordered.LOWEST_PRECEDENCE)
 public class ApiExceptionHandler {
 
     private static final String SQLSTATE_UNIQUE_VIOLATION = "23505";

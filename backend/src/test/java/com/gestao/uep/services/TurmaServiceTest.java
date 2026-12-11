@@ -131,14 +131,13 @@ class TurmaServiceTest {
     }
 
     @Test
-    void adminCanListAllClasses() {
+    void adminCannotListClasses() {
         Usuario admin = new Usuario(UUID.fromString("60000000-0000-0000-0000-000000000009"),
                 "Admin", "admin@example.com", "hash", null, UsuarioRole.ADMIN, true);
-        Turma turma = turma("60000000-0000-0000-0000-000000000010", admin, "olericultura");
-        when(turmaRepository.findAllByOrderByCriadaEmDesc()).thenReturn(java.util.List.of(turma));
 
-        assertThat(service.listar(admin)).extracting(TurmaDTO::id).containsExactly(turma.getId());
-        verify(turmaRepository).findAllByOrderByCriadaEmDesc();
+        assertThatThrownBy(() -> service.listar(admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
+        verify(turmaRepository, never()).findAllByOrderByCriadaEmDesc();
     }
 
     private Turma turma(String id, Usuario professor, String uep) {
