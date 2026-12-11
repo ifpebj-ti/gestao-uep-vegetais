@@ -53,7 +53,7 @@ class PrevisaoColheitaServiceTest {
         ficha.setDataPlantio("2026-01-01");
         AtualizarFichaCampoDTO entradaComPrevisaoForjada = new AtualizarFichaCampoDTO(
                 null, null, null, null, null, null, null, "2099-12-31",
-                null, null, null, null, null, null, null, null, null,
+                null, null, null, null,
                 modeloId, new BigDecimal("7.2"), null);
 
         new PrevisaoColheitaService(modeloRepository).aplicar(ficha, entradaComPrevisaoForjada, null);
@@ -257,11 +257,6 @@ class PrevisaoColheitaServiceTest {
                 null,
                 null,
                 "C01",
-                null,
-                null,
-                null,
-                null,
-                null,
                 null,
                 null,
                 null,

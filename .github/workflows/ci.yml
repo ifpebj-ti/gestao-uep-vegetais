@@ -120,12 +120,113 @@ jobs:
         run: npm run build
 
   # ============================================================
-  # 2. Build Multi-Arch (amd64/arm64), Varredura Trivy e GHCR
+  # 2. Portao de Seguranca (Semgrep SAST + CodeQL no SHA exato)
+  # Nota de politica: OWASP ZAP DAST (security-scans.yml) atua como
+  # gate complementar em ambiente Docker Compose isolado, bloqueando
+  # merges via branch protection sem criar dependencia circular com
+  # o build/publicacao de imagens no GHCR.
+  # ============================================================
+  security-gate:
+    name: Security Gate (Semgrep & CodeQL)
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      checks: read
+      security-events: read
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run Semgrep SAST Gate
+        run: |
+          set -euo pipefail
+          output_dir="${GITHUB_WORKSPACE}/ci-security-gate"
+          mkdir -p "$output_dir"
+          docker run --rm \
+            --user 0:0 \
+            -v "${GITHUB_WORKSPACE}:/src:ro" \
+            semgrep/semgrep:1.163.0 \
+            semgrep scan \
+            --config p/default \
+            --json \
+            --metrics=off \
+            --exclude .git \
+            --exclude backend/target \
+            --exclude backend/src/test/resources \
+            --exclude frontend/node_modules \
+            --exclude frontend/dist \
+            --exclude frontend/coverage \
+            --exclude .github \
+            --exclude '.env' \
+            --exclude '.env.*' \
+            /src > "$output_dir/semgrep.json"
+          blocking="$(jq '[.results[] | select((.extra.severity // "INFO") == "ERROR" and ((.extra.metadata.confidence // "LOW") | ascii_upcase) == "HIGH")] | length' "$output_dir/semgrep.json")"
+          if [ "$blocking" -gt 0 ]; then
+            echo "Semgrep encontrou ${blocking} achado(s) bloqueante(s) (ERROR + HIGH confidence)." >&2
+            exit 1
+          fi
+
+      - name: Wait for CodeQL exact-SHA checks and verify alerts before publication
+        if: github.event_name != 'pull_request'
+        env:
+          GH_TOKEN: ${{ github.token }}
+          REPOSITORY: ${{ github.repository }}
+          COMMIT_SHA: ${{ github.sha }}
+          TARGET_REF: ${{ github.ref }}
+        run: |
+          set -euo pipefail
+          required_checks=(
+            "CodeQL (java-kotlin)"
+            "CodeQL (javascript-typescript)"
+            "Block open high/critical CodeQL alerts"
+          )
+
+          # Aguarda a conclusao das verificacoes CodeQL associadas ao SHA exato (ate 15 minutos)
+          for attempt in $(seq 1 60); do
+            runs_json="$(gh api --paginate \
+              -H 'Accept: application/vnd.github+json' \
+              "/repos/${REPOSITORY}/commits/${COMMIT_SHA}/check-runs?per_page=100" \
+              --jq '.check_runs')"
+            all_passed="true"
+            for check_name in "${required_checks[@]}"; do
+              status="$(echo "$runs_json" | jq -r --arg name "$check_name" '[.[] | select(.name == $name)] | sort_by(.id) | last | .status // "missing"')"
+              conclusion="$(echo "$runs_json" | jq -r --arg name "$check_name" '[.[] | select(.name == $name)] | sort_by(.id) | last | .conclusion // "none"')"
+              if [ "$status" = "completed" ]; then
+                if [ "$conclusion" != "success" ]; then
+                  echo "Check obrigatorio '${check_name}' falhou no SHA ${COMMIT_SHA} (conclusion=${conclusion}); publicacao bloqueada." >&2
+                  exit 1
+                fi
+              else
+                all_passed="false"
+              fi
+            done
+            if [ "$all_passed" = "true" ]; then
+              echo "Todos os checks CodeQL concluidos com sucesso no SHA ${COMMIT_SHA}."
+              break
+            fi
+            if [ "$attempt" -eq 60 ]; then
+              echo "Timeout aguardando conclusao dos checks CodeQL no SHA ${COMMIT_SHA}; publicacao bloqueada (fail-closed)." >&2
+              exit 1
+            fi
+            sleep 15
+          done
+
+          open_alerts="$(gh api --paginate \
+            -H 'Accept: application/vnd.github+json' \
+            "/repos/${REPOSITORY}/code-scanning/alerts?ref=${TARGET_REF}&per_page=100" \
+            --jq '[.[] | select(.state == "open" and (.rule.security_severity_level == "high" or .rule.security_severity_level == "critical"))] | length' \
+            | awk '{ total += $1 } END { print total + 0 }')"
+          if [ "$open_alerts" -ne 0 ]; then
+            echo "${open_alerts} alerta(s) CodeQL high/critical aberto(s) em ${TARGET_REF}; publicacao bloqueada." >&2
+            exit 1
+          fi
+
+  # ============================================================
+  # 3. Build Multi-Arch (amd64/arm64), Varredura Trivy e GHCR
   # ============================================================
   docker-pipeline:
     name: Docker Build, Trivy Scan & GHCR Push
-    needs: code-quality
-    if: ${{ always() }}
+    needs: [code-quality, security-gate]
     runs-on: ubuntu-latest
     # Estrategia de matriz para compilar frontend e backend em paralelo
     strategy:

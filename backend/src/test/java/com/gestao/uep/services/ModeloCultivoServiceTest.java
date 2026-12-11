@@ -53,13 +53,12 @@ class ModeloCultivoServiceTest {
     }
 
     @Test
-    void adminListaModelosDasDuasUeps() {
+    void adminNaoListaModelosDeCultivo() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
         when(authorizationService.eAdmin(admin)).thenReturn(true);
-        when(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()).thenReturn(List.of(modelo()));
 
-        assertThat(service().listarAtivos(admin)).hasSize(1);
-        verify(repository).findAllByAtivoTrueOrderByCulturaAscVariedadeAsc();
+        assertThatThrownBy(() -> service().listarAtivos(admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test
@@ -87,18 +86,13 @@ class ModeloCultivoServiceTest {
     }
 
     @Test
-    void adminCriaModeloComUepExplicitamenteInformada() {
+    void adminNaoCriaModeloDeCultivo() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.uepParaCriacao(admin, "fruticultura")).thenReturn("fruticultura");
-        when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> {
-            ModeloCultivo modelo = invocation.getArgument(0);
-            modelo.setId(UUID.randomUUID());
-            return modelo;
-        });
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).uepParaCriacao(admin, "fruticultura");
 
-        var resultado = service().criar(dadosCriacao("Manga", "Fruta", 120, "fruticultura"), admin);
-
-        assertThat(resultado.uep()).isEqualTo("fruticultura");
+        assertThatThrownBy(() -> service().criar(dadosCriacao("Manga", "Fruta", 120, "fruticultura"), admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test
@@ -107,7 +101,7 @@ class ModeloCultivoServiceTest {
         ModeloCultivo modelo = modelo();
         Usuario professor = professor();
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
 
         var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor);
 
@@ -128,11 +122,11 @@ class ModeloCultivoServiceTest {
         modelo.setProdutividadeKgPorPlanta(new BigDecimal("0.2000"));
         modelo.setEspacamentoLinhasM(new BigDecimal("0.3000"));
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
 
         service().atualizar(id, dados(" Alface ", " Folhosa ", 30), professor());
 
-        verify(repository).save(modelo);
+        verify(repository).saveAndFlush(modelo);
         verifyNoInteractions(auditoria);
     }
 
@@ -143,7 +137,7 @@ class ModeloCultivoServiceTest {
         ModeloCultivo modelo = modelo();
         modelo.setProdutividadeKgPorPlanta(new BigDecimal("0.2000"));
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
 
         var abaixoDoLimite = service().atualizar(id, dadosComEspacamentoLinhas("0.300049"), professor);
         assertThat(abaixoDoLimite.espacamentoLinhasM()).isEqualTo(new BigDecimal("0.300049"));
@@ -175,6 +169,7 @@ class ModeloCultivoServiceTest {
         ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
         ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
         verify(repository, never()).save(any(ModeloCultivo.class));
+        verify(repository, never()).saveAndFlush(any(ModeloCultivo.class));
         verifyNoInteractions(auditoria);
     }
 
@@ -192,25 +187,19 @@ class ModeloCultivoServiceTest {
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("alterado por outra sessão");
         verify(repository, never()).save(any(ModeloCultivo.class));
+        verify(repository, never()).saveAndFlush(any(ModeloCultivo.class));
         verifyNoInteractions(auditoria);
     }
 
     @Test
-    void adminAtualizaModeloDeQualquerUepSemUepPropria() {
+    void adminNaoAtualizaModeloDeCultivo() {
         UUID id = UUID.randomUUID();
-        ModeloCultivo modelo = modelo();
-        modelo.setUep("fruticultura");
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.eAdmin(admin)).thenReturn(true);
-        when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).exigirProfessor(admin);
 
-        var resultado = service().atualizar(id, dados("Manga", "Fruta", 120), admin);
-
-        assertThat(resultado.cultura()).isEqualTo("Manga");
-        assertThat(resultado.uep()).isEqualTo("fruticultura");
-        verify(authorizationService).exigirProfessor(admin);
-        verify(authorizationService).exigirModelo(modelo, admin);
+        assertThatThrownBy(() -> service().atualizar(id, dados("Manga", "Fruta", 120), admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test

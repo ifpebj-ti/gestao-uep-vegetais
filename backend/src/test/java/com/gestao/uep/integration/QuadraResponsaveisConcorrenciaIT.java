@@ -58,13 +58,13 @@ class QuadraResponsaveisConcorrenciaIT {
     @ParameterizedTest
     @ValueSource(booleans = {false, true})
     void segundaTrocaOuRemocaoAuditaEquipeQueAPrimeiraTransacaoConfirmou(boolean remover) throws Exception {
-        Usuario admin = criarUsuario(UsuarioRole.ADMIN);
+        Usuario professor = criarProfessorFruticultura();
         Usuario primeiro = criarUsuario(UsuarioRole.ALUNO);
         Usuario segundo = criarUsuario(UsuarioRole.ALUNO);
         quadraId = pomar.criarQuadra(new QuadraPomarInputDTO(
                 UUID.randomUUID().toString().substring(0, 12), "Quadra IT", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
                 List.of("Goiaba"), 1, 1, 2, 2, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE,
-                BigDecimal.ZERO, null), admin).id();
+                BigDecimal.ZERO, null), professor).id();
 
         String request1 = UUID.randomUUID().toString();
         String request2 = UUID.randomUUID().toString();
@@ -73,14 +73,14 @@ class QuadraResponsaveisConcorrenciaIT {
         try (var executor = Executors.newSingleThreadExecutor()) {
             Future<?> concorrente = transacoes.execute(status -> {
                 MDC.put(RequestId.MDC_KEY, request1);
-                substituir(primeiro, admin);
+                substituir(primeiro, professor);
                 int pidPrimeiro = jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class);
                 var futuro = executor.submit(() -> {
                     try (var contexto = MDC.putCloseable(RequestId.MDC_KEY, request2)) {
                         transacoes.executeWithoutResult(tx -> {
                             pidConcorrente.complete(jdbc.queryForObject("SELECT pg_backend_pid()", Integer.class));
-                            if (remover) pomar.removerQuadra(quadraId, admin);
-                            else substituir(segundo, admin);
+                            if (remover) pomar.removerQuadra(quadraId, professor);
+                            else substituir(segundo, professor);
                         });
                     }
                 });
@@ -115,6 +115,15 @@ class QuadraResponsaveisConcorrenciaIT {
 
     private void substituir(Usuario aluno, Usuario admin) {
         pomar.substituirResponsaveis(quadraId, new QuadraPomarResponsaveisDTO(List.of(aluno.getId())), admin);
+    }
+
+    private Usuario criarProfessorFruticultura() {
+        Usuario professor = new Usuario("Teste IT", UUID.randomUUID() + "@example.test",
+                "hash-teste", UsuarioRole.PROFESSOR, true);
+        professor.alterarUep("fruticultura");
+        Usuario salvo = usuarios.saveAndFlush(professor);
+        usuariosDeTeste.add(salvo.getId());
+        return salvo;
     }
 
     private Usuario criarUsuario(UsuarioRole papel) {
