@@ -21,6 +21,7 @@ import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.HistoricoFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ReabrirFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
+import com.gestao.uep.domain.canteiro.dto.ResponsaveisRespostaDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
@@ -563,6 +564,17 @@ public class CanteiroService {
                 .toList();
     }
 
+    @Transactional(readOnly = true)
+    public ResponsaveisRespostaDTO buscarResponsaveis(String id, Usuario usuario) {
+        Canteiro canteiro = buscar(id);
+        authorizationService.exigirLeitura(canteiro, usuario);
+        return new ResponsaveisRespostaDTO(
+                responsavelRepository.findByCanteiroIdOrderByOrdem(id).stream()
+                        .map(vinculo -> AlunoResumoDTO.from(vinculo.getUsuario())).toList(),
+                canteiro.getResponsaveisVersao()
+        );
+    }
+
     @Transactional
     public List<Usuario> substituirResponsaveis(String id, ResponsaveisDTO dados, Usuario professor) {
         Canteiro canteiro = buscarParaAtualizacao(id);
@@ -576,13 +588,30 @@ public class CanteiroService {
                     "Não é permitido alterar responsáveis de uma ficha aprovada; reabra o ciclo antes");
         }
 
-        List<UUID> alunoIds = dados == null || dados.alunoIds() == null
-                ? List.of()
-                : dados.alunoIds();
+        if (dados == null || dados.alunoIds() == null || dados.versao() == null) {
+            throw new IllegalArgumentException("Informe a equipe e a versão atual dos responsáveis");
+        }
+        List<UUID> alunoIds = dados.alunoIds();
         if (alunoIds.size() > 3
                 || alunoIds.stream().anyMatch(java.util.Objects::isNull)
                 || alunoIds.stream().distinct().count() != alunoIds.size()) {
             throw new IllegalArgumentException("Um canteiro deve possuir de zero a tres alunos sem duplicidade");
+        }
+
+        if (dados.versao() != canteiro.getResponsaveisVersao()) {
+            throw new org.springframework.web.server.ResponseStatusException(
+                    org.springframework.http.HttpStatus.CONFLICT,
+                    "A equipe foi alterada por outra sessão; recarregue os dados antes de salvar");
+        }
+        List<CanteiroResponsavel> atuais = responsavelRepository.findByCanteiroIdOrderByOrdem(id);
+        Set<UUID> novosIds = Set.copyOf(alunoIds);
+        long removidos = atuais.stream().map(v -> v.getUsuario().getId())
+                .filter(idAtual -> !novosIds.contains(idAtual)).count();
+        if (removidos > 1 && !dados.confirmarRemocao()) {
+            throw new IllegalArgumentException("Confirme a remoção de múltiplos responsáveis antes de salvar");
+        }
+        if (alunoIds.isEmpty() && !atuais.isEmpty() && !dados.confirmarRemocao()) {
+            throw new IllegalArgumentException("Confirme a remoção de todos os responsáveis antes de salvar");
         }
 
         List<UUID> idsOrdenados = alunoIds.stream().sorted().toList();
@@ -607,13 +636,13 @@ public class CanteiroService {
             alunos.add(aluno);
         }
 
-        String responsaveisAnteriores = responsavelRepository.findByCanteiroIdOrderByOrdem(id).stream()
+        String responsaveisAnteriores = atuais.stream()
                 .map(vinculo -> vinculo.getUsuario().getEmail())
                 .collect(Collectors.joining(", "));
         String responsaveisNovos = alunos.stream()
                 .map(Usuario::getEmail)
                 .collect(Collectors.joining(", "));
-
+        boolean alterouVinculos = !atuais.stream().map(v -> v.getUsuario().getId()).toList().equals(alunoIds);
         responsavelRepository.deleteByCanteiroId(id);
         // Garante que os vínculos antigos sejam removidos antes de inserir
         // novamente os responsáveis, respeitando a restrição única do banco.
@@ -621,15 +650,28 @@ public class CanteiroService {
         for (short ordem = 1; ordem <= alunos.size(); ordem++) {
             responsavelRepository.save(new CanteiroResponsavel(canteiro, alunos.get(ordem - 1), ordem));
         }
-        historicoService.registrarAlteracaoManual(
-                canteiro,
-                fichaExistente == null ? 1 : cicloAtual(fichaExistente),
-                professor,
-                "responsaveis",
-                responsaveisAnteriores.isBlank() ? null : responsaveisAnteriores,
-                responsaveisNovos.isBlank() ? null : responsaveisNovos
-        );
+        if (alterouVinculos) {
+            canteiro.incrementarVersaoResponsaveis();
+            historicoService.registrarAlteracaoManual(
+                    canteiro,
+                    fichaExistente == null ? 1 : cicloAtual(fichaExistente),
+                    professor,
+                    "responsaveis",
+                    responsaveisAnteriores.isBlank() ? null : responsaveisAnteriores,
+                    responsaveisNovos.isBlank() ? null : responsaveisNovos
+            );
+        }
         return alunos;
+    }
+
+    @Transactional
+    public ResponsaveisRespostaDTO substituirResponsaveisComResposta(String id, ResponsaveisDTO dados, Usuario professor) {
+        List<Usuario> atuais = substituirResponsaveis(id, dados, professor);
+        Canteiro canteiro = buscar(id);
+        return new ResponsaveisRespostaDTO(
+                atuais.stream().map(AlunoResumoDTO::from).toList(),
+                canteiro.getResponsaveisVersao()
+        );
     }
 
     @Transactional(readOnly = true)

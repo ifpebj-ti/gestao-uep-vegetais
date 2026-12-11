@@ -11,10 +11,12 @@ import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.HistoricoFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ReabrirFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
+import com.gestao.uep.domain.canteiro.dto.ResponsaveisRespostaDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.services.CanteiroService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
@@ -117,22 +119,19 @@ public class CanteiroController {
     }
 
     @GetMapping("/{id}/responsaveis")
-    public List<AlunoResumoDTO> listarResponsaveis(
+    public ResponsaveisRespostaDTO listarResponsaveis(
             @PathVariable String id,
             @AuthenticationPrincipal Usuario usuario
     ) {
-        service.buscarDetalhe(id, usuario);
-        return service.responsaveis(id).stream().map(AlunoResumoDTO::from).toList();
+        return service.buscarResponsaveis(id, usuario);
     }
 
     @PutMapping("/{id}/responsaveis")
-    public List<AlunoResumoDTO> substituirResponsaveis(
+    public ResponseEntity<ResponsaveisRespostaDTO> substituirResponsaveis(
             @PathVariable String id,
             @RequestBody @Valid ResponsaveisDTO dados,
             @AuthenticationPrincipal Usuario usuario
     ) {
-        return service.substituirResponsaveis(id, dados, usuario).stream()
-                .map(AlunoResumoDTO::from)
-                .toList();
+        return ResponseEntity.ok(service.substituirResponsaveisComResposta(id, dados, usuario));
     }
 }

@@ -561,7 +561,7 @@ class CanteiroServiceTest {
         when(fichaRepository.findByCanteiroIdForUpdate("canteiro-01")).thenReturn(Optional.of(aprovada));
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
-                new ResponsaveisDTO(List.of()), professor()))
+                new ResponsaveisDTO(List.of(), 0L, true), professor()))
                 .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
                 .hasMessageContaining("ficha aprovada");
 
@@ -751,7 +751,7 @@ class CanteiroServiceTest {
         when(authorizationService.podeVincularAluno(canteiro, segundo, professor)).thenReturn(true);
 
         service.substituirResponsaveis("canteiro-01",
-                new ResponsaveisDTO(List.of(primeiroId, segundoId)), professor);
+                new ResponsaveisDTO(List.of(primeiroId, segundoId), 0L, false), professor);
 
         ArgumentCaptor<CanteiroResponsavel> captor = ArgumentCaptor.forClass(CanteiroResponsavel.class);
         verify(responsavelRepository, org.mockito.Mockito.times(2)).save(captor.capture());
@@ -759,6 +759,7 @@ class CanteiroServiceTest {
                 .containsExactly(primeiro, segundo);
         assertThat(captor.getAllValues()).extracting(CanteiroResponsavel::getOrdem)
                 .containsExactly((short) 1, (short) 2);
+        assertThat(canteiro.getResponsaveisVersao()).isEqualTo(1L);
         verify(responsavelRepository).deleteByCanteiroId("canteiro-01");
         verify(responsavelRepository).flush();
     }
@@ -769,9 +770,37 @@ class CanteiroServiceTest {
         List<UUID> ids = List.of(UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID());
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
-                new ResponsaveisDTO(ids), professor))
+                new ResponsaveisDTO(ids, 0L, false), professor))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Um canteiro deve possuir de zero a tres alunos sem duplicidade");
+
+        verify(responsavelRepository, never()).deleteByCanteiroId(any());
+    }
+
+    @Test
+    void rejeitaVersaoDesatualizadaAntesDeAlterarResponsaveis() {
+        canteiro.incrementarVersaoResponsaveis();
+
+        assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
+                new ResponsaveisDTO(List.of(), 0L, true), professor()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("equipe foi alterada por outra sessão");
+
+        verify(responsavelRepository, never()).deleteByCanteiroId(any());
+    }
+
+    @Test
+    void exigeConfirmacaoParaRemoverUnicoResponsavel() {
+        UUID alunoId = UUID.randomUUID();
+        Usuario aluno = new Usuario(alunoId, "Beto", "beto@uep.br", "hash", null,
+                UsuarioRole.ALUNO, true);
+        when(responsavelRepository.findByCanteiroIdOrderByOrdem("canteiro-01"))
+                .thenReturn(List.of(new CanteiroResponsavel(canteiro, aluno, (short) 1)));
+
+        assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
+                new ResponsaveisDTO(List.of(), 0L, false), professor()))
+                .isInstanceOf(IllegalArgumentException.class)
+                .hasMessage("Confirme a remoção de todos os responsáveis antes de salvar");
 
         verify(responsavelRepository, never()).deleteByCanteiroId(any());
     }
@@ -785,7 +814,7 @@ class CanteiroServiceTest {
         when(usuarioRepository.findAllByIdInForUpdate(List.of(professorId))).thenReturn(List.of(outroProfessor));
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
-                new ResponsaveisDTO(List.of(professorId)), professor))
+                new ResponsaveisDTO(List.of(professorId), 0L, false), professor))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessage("Somente usuarios com papel ALUNO podem ser responsaveis");
 
@@ -802,7 +831,7 @@ class CanteiroServiceTest {
         when(authorizationService.podeVincularAluno(canteiro, aluno, professor)).thenReturn(false);
 
         assertThatThrownBy(() -> service.substituirResponsaveis("canteiro-01",
-                new ResponsaveisDTO(List.of(alunoId)), professor))
+                new ResponsaveisDTO(List.of(alunoId), 0L, false), professor))
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(responsavelRepository, never()).deleteByCanteiroId(any());

@@ -25,6 +25,7 @@ public record AtualizarModeloCultivoDTO(
         @NotNull UnidadeProducao unidadeProducao,
         @NotNull @DecimalMin("0.0001") @DecimalMax("1.0000") BigDecimal fatorAproveitamento,
         Boolean ativo,
-        @Pattern(regexp = "olericultura|fruticultura") String uep
+        @Pattern(regexp = "olericultura|fruticultura") String uep,
+        Long versao
 ) {
 }

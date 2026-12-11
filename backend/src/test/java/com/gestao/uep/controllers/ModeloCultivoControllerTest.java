@@ -60,7 +60,7 @@ class ModeloCultivoControllerTest {
                         id, "olericultura", "Alface", "Lisa", "Hortaliças Folhosas", 40,
                         new BigDecimal("100.0000"), new BigDecimal("100.0000"),
                         new BigDecimal("1000.0000"), new BigDecimal("1000.0000"), new BigDecimal("1000.0000"),
-                        UnidadeProducao.KG, BigDecimal.ONE, true));
+                        UnidadeProducao.KG, BigDecimal.ONE, true, 0L));
 
         mockMvc.perform(post("/api/modelos-cultivo")
                         .contentType(MediaType.APPLICATION_JSON)

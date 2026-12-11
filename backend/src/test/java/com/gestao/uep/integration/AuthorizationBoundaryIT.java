@@ -233,7 +233,7 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/responsaveis", canteiroOlericultura.getId())
                         .with(bearer(admin)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"alunoIds\":[]}"))
+                        .content("{\"alunoIds\":[],\"versao\":0,\"confirmarRemocao\":true}"))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/fruticultura/quadras/{id}", quadraFruticultura.getId()).with(bearer(admin)))
                 .andExpect(status().isForbidden());
@@ -388,7 +388,7 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/responsaveis", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content("{\"alunoIds\":[]}"))
+                        .content("{\"alunoIds\":[],\"versao\":0,\"confirmarRemocao\":true}"))
                 .andExpect(status().isConflict());
 
         FichaCampo preservada = fichaRepository.findByCanteiroId(canteiroOlericultura.getId()).orElseThrow();
@@ -696,7 +696,7 @@ class AuthorizationBoundaryIT {
         mockMvc.perform(put("/api/canteiros/{id}/responsaveis", canteiroOlericultura.getId())
                         .with(bearer(professorOlericultura)).with(SecurityMockMvcRequestPostProcessors.csrf())
                         .contentType(MediaType.APPLICATION_JSON)
-                        .content(objectMapper.writeValueAsString(new ResponsaveisDTO(List.of(alunoFruticultura.getId())))))
+                        .content(objectMapper.writeValueAsString(new ResponsaveisDTO(List.of(alunoFruticultura.getId()), 0L, false))))
                 .andExpect(status().isForbidden());
         assertThat(canteiroResponsavelRepository.existsByCanteiroIdAndUsuarioId(
                 canteiroOlericultura.getId(), alunoFruticultura.getId())).isFalse();

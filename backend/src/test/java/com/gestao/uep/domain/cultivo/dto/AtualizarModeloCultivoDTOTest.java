@@ -21,13 +21,13 @@ class AtualizarModeloCultivoDTOTest {
                 "Alface", "Lisa", "Hortaliças Folhosas", 40,
                 new BigDecimal("0.0001"), new BigDecimal("0.0001"),
                 new BigDecimal("0.0001"), new BigDecimal("0.0001"), new BigDecimal("0.0001"),
-                UnidadeProducao.KG, new BigDecimal("0.0001"), true, "olericultura"
+                UnidadeProducao.KG, new BigDecimal("0.0001"), true, "olericultura", null
         );
         AtualizarModeloCultivoDTO maximo = new AtualizarModeloCultivoDTO(
                 "Manga", "Tommy", "Fruteiras", 365,
                 new BigDecimal("100.0000"), new BigDecimal("100.0000"),
                 new BigDecimal("1000.0000"), new BigDecimal("1000.0000"), new BigDecimal("1000.0000"),
-                UnidadeProducao.KG, new BigDecimal("1.0000"), true, "fruticultura"
+                UnidadeProducao.KG, new BigDecimal("1.0000"), true, "fruticultura", 0L
         );
 
         assertThat(validator.validate(minimo)).isEmpty();
@@ -58,7 +58,7 @@ class AtualizarModeloCultivoDTOTest {
         AtualizarModeloCultivoDTO payloadExtremo = new AtualizarModeloCultivoDTO(
                 "Alface", "Lisa", "Hortaliças Folhosas", 40,
                 extremo, extremo, extremo, extremo, extremo,
-                UnidadeProducao.KG, BigDecimal.ONE, true, "olericultura"
+                UnidadeProducao.KG, BigDecimal.ONE, true, "olericultura", null
         );
 
         Set<ConstraintViolation<AtualizarModeloCultivoDTO>> violacoes = validator.validate(payloadExtremo);
@@ -97,7 +97,8 @@ class AtualizarModeloCultivoDTOTest {
                 UnidadeProducao.KG,
                 BigDecimal.ONE,
                 true,
-                "olericultura"
+                "olericultura",
+                null
         );
     }
 }
