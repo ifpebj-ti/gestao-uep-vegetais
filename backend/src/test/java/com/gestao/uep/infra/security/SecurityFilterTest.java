@@ -1,5 +1,7 @@
 package com.gestao.uep.infra.security;
 
+import com.auth0.jwt.JWT;
+import com.auth0.jwt.algorithms.Algorithm;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
@@ -14,9 +16,12 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.http.HttpHeaders;
 import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.io.IOException;
+import java.time.Instant;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -92,6 +97,46 @@ class SecurityFilterTest {
         assertThat(authentication.getAuthorities())
                 .extracting(authority -> authority.getAuthority())
                 .containsExactly("ROLE_USUARIO");
+    }
+
+    @Test
+    void ignoraRoleEUepDoJwtEUsaUsuarioCarregadoDoBanco() throws ServletException, IOException {
+        UUID usuarioId = UUID.randomUUID();
+        Usuario professor = new Usuario(
+                usuarioId,
+                "Maria",
+                "maria@docente.ifpe.edu.br",
+                "hash",
+                null,
+                UsuarioRole.PROFESSOR,
+                true
+        );
+        professor.alterarUep("olericultura");
+
+        String secret = "segredo-de-teste-para-assinatura-jwt-32-bytes";
+        TokenService tokenServiceReal = new TokenService();
+        ReflectionTestUtils.setField(tokenServiceReal, "secret", secret);
+        SecurityFilter filtroComJwtReal = new SecurityFilter(tokenServiceReal, usuarioRepository);
+        String token = JWT.create()
+                .withIssuer("gestao-uep-api")
+                .withSubject(usuarioId.toString())
+                .withClaim("versaoSessao", professor.getVersaoSessao())
+                .withClaim("role", UsuarioRole.ADMIN.name())
+                .withClaim("uep", "fruticultura")
+                .withExpiresAt(Instant.now().plusSeconds(300))
+                .sign(Algorithm.HMAC256(secret));
+        when(request.getHeader(HttpHeaders.AUTHORIZATION)).thenReturn("Bearer " + token);
+        when(usuarioRepository.findById(usuarioId)).thenReturn(Optional.of(professor));
+
+        filtroComJwtReal.doFilter(request, response, filterChain);
+
+        var authentication = SecurityContextHolder.getContext().getAuthentication();
+        assertThat(authentication).isNotNull();
+        assertThat(authentication.getPrincipal()).isSameAs(professor);
+        assertThat(authentication.getAuthorities())
+                .extracting(authority -> authority.getAuthority())
+                .containsExactly("ROLE_PROFESSOR");
+        verify(filterChain).doFilter(request, response);
     }
 
     @Test

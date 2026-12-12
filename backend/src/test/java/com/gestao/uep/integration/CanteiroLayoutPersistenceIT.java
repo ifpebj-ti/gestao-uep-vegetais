@@ -124,6 +124,11 @@ class CanteiroLayoutPersistenceIT {
 
     @AfterEach
     void limparDadosCriados() {
+        // O historico e append-only durante a execucao da aplicacao. O teardown
+        // sintetico usa a chave de sessao documentada na migration V20 para
+        // remover somente os dados criados por este teste.
+        jdbcTemplate.execute("SET SESSION app.allow_history_purge = 'true'");
+        try {
         for (String canteiroId : canteirosCriados) {
             jdbcTemplate.update(
                     "DELETE FROM historico_fichas_campo_alteracoes WHERE evento_id IN "
@@ -133,6 +138,9 @@ class CanteiroLayoutPersistenceIT {
             jdbcTemplate.update("DELETE FROM fichas_campo WHERE canteiro_id = ?", canteiroId);
             jdbcTemplate.update("DELETE FROM canteiro_responsaveis WHERE canteiro_id = ?", canteiroId);
             jdbcTemplate.update("DELETE FROM canteiros WHERE id = ?", canteiroId);
+        }
+        } finally {
+            jdbcTemplate.execute("RESET app.allow_history_purge");
         }
         canteirosCriados.clear();
 

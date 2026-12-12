@@ -16,6 +16,13 @@ class EmailInstitucionalServiceTest {
     }
 
     @Test
+    void enderecoDiscenteLegadoNaoRecebeExcecaoDePapelDocente() {
+        assertThat(service.identificarPapel("ifl1@discente.ifpe.edu.br"))
+                .contains(UsuarioRole.ALUNO);
+        assertThat(service.aceitaEmailDocenteAdministrativo("ifl1@discente.ifpe.edu.br")).isFalse();
+    }
+
+    @Test
     void deveClassificarProfessorPeloDominioExato() {
         assertThat(service.identificarPapel("professor@belojardim.ifpe.edu.br"))
                 .contains(UsuarioRole.PROFESSOR);

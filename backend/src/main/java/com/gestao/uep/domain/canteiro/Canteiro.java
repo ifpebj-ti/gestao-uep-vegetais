@@ -74,6 +74,9 @@ public class Canteiro {
     @Column(nullable = false)
     private long versao;
 
+    @Column(name = "responsaveis_versao", nullable = false)
+    private long responsaveisVersao;
+
     @Column(name = "criado_em", nullable = false, updatable = false)
     private Instant criadoEm;
 
@@ -180,6 +183,10 @@ public class Canteiro {
         BigDecimal largura = larguraM == null ? LARGURA_PADRAO_M : larguraM;
         BigDecimal comprimento = comprimentoM == null ? COMPRIMENTO_PADRAO_M : comprimentoM;
         return largura.multiply(comprimento).setScale(2, RoundingMode.HALF_UP);
+    }
+
+    public void incrementarVersaoResponsaveis() {
+        responsaveisVersao++;
     }
 
     @PrePersist

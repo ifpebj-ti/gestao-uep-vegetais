@@ -8,6 +8,7 @@ import com.gestao.uep.domain.canteiro.dto.AlteracaoFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroResumoDTO;
 import com.gestao.uep.domain.canteiro.dto.HistoricoFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
+import com.gestao.uep.domain.canteiro.dto.ResponsaveisRespostaDTO;
 import com.gestao.uep.services.CanteiroConflictException;
 import com.gestao.uep.services.CanteiroNotFoundException;
 import com.gestao.uep.services.CanteiroService;
@@ -53,6 +54,10 @@ class CanteiroControllerTest {
                         new OlericulturaTerrenoController(service)
                 )
                 .setControllerAdvice(new ApiExceptionHandler())
+                .setMessageConverters(
+                        com.gestao.uep.infra.web.StrictFichaJsonConfiguration.strictConverter(),
+                        new org.springframework.http.converter.json.JacksonJsonHttpMessageConverter()
+                )
                 .build();
     }
 
@@ -136,12 +141,13 @@ class CanteiroControllerTest {
 
     @Test
     void listaResponsaveisDoCanteiro() throws Exception {
-        when(service.listarResponsaveis(eq("c-01"), any())).thenReturn(List.of());
+        when(service.buscarResponsaveis(eq("c-01"), any()))
+                .thenReturn(new ResponsaveisRespostaDTO(List.of(), 0L));
 
         mockMvc.perform(get("/api/canteiros/c-01/responsaveis"))
                 .andExpect(status().isOk())
-                .andExpect(jsonPath("$").isArray());
-        verify(service).listarResponsaveis(eq("c-01"), any());
+                .andExpect(jsonPath("$.responsaveis").isArray());
+        verify(service).buscarResponsaveis(eq("c-01"), any());
     }
 
     @Test
@@ -231,5 +237,115 @@ class CanteiroControllerTest {
 
         mockMvc.perform(get("/api/canteiros/ausente/historico"))
                 .andExpect(status().isNotFound());
+    }
+
+    @Test
+    void aprovaFichaPorEndpointSeparado() throws Exception {
+        when(service.aprovarFicha(org.mockito.ArgumentMatchers.eq("c-01"), any(), any()))
+                .thenReturn(null);
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/aprovacao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"parecer\":\"Boa condução\"}"))
+                .andExpect(status().isOk());
+
+        verify(service).aprovarFicha(org.mockito.ArgumentMatchers.eq("c-01"),
+                org.mockito.ArgumentMatchers.any(com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO.class),
+                org.mockito.ArgumentMatchers.any(com.gestao.uep.domain.usuario.Usuario.class));
+    }
+
+    @Test
+    void rejeitaAprovacaoSemParecer() throws Exception {
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/aprovacao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"parecer\":\" \"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void entregaFichaPorEndpointSeparado() throws Exception {
+        when(service.entregarFicha(org.mockito.ArgumentMatchers.eq("c-01"), any()))
+                .thenReturn(null);
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/entrega"))
+                .andExpect(status().isOk());
+
+        verify(service).entregarFicha(org.mockito.ArgumentMatchers.eq("c-01"),
+                org.mockito.ArgumentMatchers.any(com.gestao.uep.domain.usuario.Usuario.class));
+    }
+
+    @Test
+    void rejeitaCamposDeAprovacaoNoEndpointDeProducaoNaDesserializacao() throws Exception {
+        for (String payload : List.of(
+                "{\"cultura\":\"Alface\",\"parecer\":\"Forjado\"}",
+                "{\"cultura\":\"Alface\",\"vistoAssinado\":true}",
+                "{\"cultura\":\"Alface\",\"dataVisto\":\"2026-12-05\"}",
+                "{\"cultura\":\"Alface\",\"dataEntrega\":\"2026-12-05\"}",
+                "{\"cultura\":\"Alface\",\"statusEntrega\":\"aprovado\"}"
+        )) {
+            mockMvc.perform(put("/api/canteiros/c-01/ficha")
+                            .contentType(MediaType.APPLICATION_JSON)
+                            .content(payload))
+                    .andExpect(status().isBadRequest());
+        }
+    }
+
+    @Test
+    void rejeitaCamposExtrasEChavesDuplicadasNosContratosSensiveis() throws Exception {
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/aprovacao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"parecer\":\"Ok\",\"vistoAssinado\":true}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(put("/api/canteiros/c-01/ficha")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cultura\":\"Alface\",\"cultura\":\"Cenoura\"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/devolucao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justificativa\":\"Falta adubacao\",\"extra\":true}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/reabertura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justificativa\":\"Novo plantio\",\"cicloProducao\":99}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void devolveEReabreFichaPorEndpointsSeparados() throws Exception {
+        when(service.devolverFicha(org.mockito.ArgumentMatchers.eq("c-01"), any(), any())).thenReturn(null);
+        when(service.reabrirFicha(org.mockito.ArgumentMatchers.eq("c-01"), any(), any())).thenReturn(null);
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/devolucao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justificativa\":\"Corrigir espacamento\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/reabertura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justificativa\":\"Inicio do ciclo 2\"}"))
+                .andExpect(status().isOk());
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/devolucao")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justificativa\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+
+        mockMvc.perform(post("/api/canteiros/c-01/ficha/reabertura")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"justificativa\":\"   \"}"))
+                .andExpect(status().isBadRequest());
+    }
+
+    @Test
+    void listaCiclosArquivadosNoEndpointAutorizado() throws Exception {
+        when(service.listarCiclos(org.mockito.ArgumentMatchers.eq("c-01"), any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/canteiros/c-01/ciclos"))
+                .andExpect(status().isOk());
+
+        verify(service).listarCiclos(org.mockito.ArgumentMatchers.eq("c-01"), any());
     }
 }

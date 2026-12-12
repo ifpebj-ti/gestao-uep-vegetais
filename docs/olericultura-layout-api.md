@@ -41,8 +41,8 @@ Todos exigem Bearer token válido e derivam identidade, papel (`role`) e UEP dir
 
 ## Migrations Flyway
 
-- `V19__layout_canteiros_e_terreno_olericultura.sql`: adiciona geometria/layout, soft delete (`ativo`, `desativado_em`, `desativado_por`), `@Version` em `canteiros`, índice único parcial `uk_canteiros_uep_codigo_ativo` e tabela `terrenos_uep`.
-- `V20__professor_responsavel_por_uep.sql`: preservada no histórico Flyway (criou inicialmente `uep_responsaveis`).
-- `V21__remover_uep_responsaveis.sql`: remove a tabela `uep_responsaveis` (`DROP TABLE IF EXISTS uep_responsaveis`), consolidando a regra de que qualquer professor ativo vinculado à respectiva UEP pode gerenciar seu layout.
+- `V26__layout_canteiros_e_terreno_olericultura.sql`: adiciona geometria/layout, soft delete (`ativo`, `desativado_em`, `desativado_por`), `@Version` em `canteiros`, índice único parcial `uk_canteiros_uep_codigo_ativo` e tabela `terrenos_uep`.
+- `V27__professor_responsavel_por_uep.sql`: preservada no histórico Flyway (criou inicialmente `uep_responsaveis`).
+- `V28__remover_uep_responsaveis.sql`: remove a tabela `uep_responsaveis` (`DROP TABLE IF EXISTS uep_responsaveis`), consolidando a regra de que qualquer professor ativo vinculado à respectiva UEP pode gerenciar seu layout.
 
 Não editar migrations já aplicadas (`V1`–`V20`); qualquer evolução futura deve ser feita por nova migration forward.

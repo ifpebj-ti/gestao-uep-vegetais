@@ -64,4 +64,25 @@ describe('HistoricoFichaTimeline', () => {
     expect(screen.getByRole('alert')).toHaveTextContent(/não foi possível carregar/i);
     expect(screen.getByText('Batata')).toBeInTheDocument();
   });
+
+  it('formata timestamps explicitamente no fuso America/Recife na virada do dia UTC', () => {
+    render(
+      <HistoricoFichaTimeline
+        carregando={false}
+        erro={null}
+        eventos={[
+          {
+            id: 'evento-recife',
+            dataHora: '2026-12-10T01:30:00Z',
+            autorNome: 'Ana Lima',
+            autorPapel: 'PROFESSOR',
+            alteracoes: [{ campo: 'statusEntrega', valorAnterior: 'entregue', valorNovo: 'aprovado' }],
+          },
+        ]}
+      />,
+    );
+
+    // 2026-12-10T01:30:00Z corresponde a 09/12/2026, 22:30:00 em America/Recife (UTC-3)
+    expect(screen.getByText(/09\/12\/2026.*22:30:00/)).toBeInTheDocument();
+  });
 });

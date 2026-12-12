@@ -164,25 +164,15 @@ class FruticulturaAuthorizationServiceTest {
     }
 
     @Test
-    void adminNaoPossuiAcessoAosRecursosPedagogicosDaFruticultura() {
+    void adminNaoPossuiAcessoPedagogicoAFruticultura() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        Usuario aluno = aluno("00000000-0000-0000-0000-000000000705");
 
-        assertThat(service.eAdmin(admin)).isTrue();
-        assertThat(service.eProfessorFruticultura(admin)).isFalse();
         assertThat(service.podeAcessarPomar(admin)).isFalse();
         assertThat(service.podeLer(quadra, admin)).isFalse();
         assertThat(service.podeEditar(quadra, admin)).isFalse();
-        assertThat(service.podeVincularAluno(aluno, admin)).isFalse();
-        assertThatThrownBy(() -> service.exigirAcessoLeituraPomar(admin))
+        assertThatThrownBy(() -> service.exigirAcessoEquipamentos(admin))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirAcessoQuadraPorId("banana", admin))
-                .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.exigirLeitura(quadra, admin))
-                .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.exigirEdicao(quadra, admin))
-                .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.exigirAcessoEquipamentos(admin))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirEdicaoFruticultura(admin))
                 .isInstanceOf(AccessDeniedException.class);

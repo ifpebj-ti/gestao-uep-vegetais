@@ -115,3 +115,22 @@ Após a adoção do login institucional com Google, a jornada de autenticação 
 - **Login institucional com Google (`POST /api/auth/login/google`):** apresentado como opção principal (**Continuar com Google**). O backend valida a assinatura do token Google e exige correspondência entre o domínio hospedado (`hd`) e os domínios autorizados (`@discente.ifpe.edu.br` para discentes e `@belojardim.ifpe.edu.br` para docentes); contas fora dos domínios institucionais são rejeitadas com HTTP `422`. Quando `VITE_GOOGLE_CLIENT_ID` está ausente, a interface informa indisponibilidade e mantém o botão desabilitado, sem simulação ou bypass.
 - **Remoção do cadastro manual no frontend:** a página `RegisterPage`, a rota `/register` e o link *"Ainda não tem uma conta? Crie aqui"* foram removidos. Qualquer acesso direto a `/register` é redirecionado para `/login`.
 - **Fluxos preservados:** o acesso por **e-mail e senha** (`POST /api/auth/login`, exibido sob demanda via *Entrar com e-mail e senha*) permanece ativo para compatibilidade com contas já cadastradas, administradores (`ADMIN`) e professores convidados, junto com aceite de convite (`/aceitar-convite`), confirmação de e-mail (`/confirm-email`) e recuperação de senha (`/forgot-password`). Nenhum usuário ou registro persistido é removido.
+
+### Provisionamento de perfis (Issue #244)
+
+- `POST /api/auth/registrar` permanece apenas para compatibilidade de cliente legado: retorna HTTP `202` e uma orientação genérica ao login Google, sem criar conta, consultar se o endereço já existe ou enviar confirmação.
+- No primeiro login Google, o backend cria `ALUNO` somente depois de verificar o ID token, `email_verified`, o domínio institucional discente e a correspondência do claim `hd` com o domínio do e-mail. O `subject` Google fica persistido na conta.
+- `PROFESSOR` nunca é criado a partir do domínio. Uma conta docente deve ser criada pela administração e ativada pelo aceite do convite. Depois disso, o Google pode vincular o `subject` à conta persistida.
+- Contas existentes mantêm papel, credenciais e acesso. A classificação do endereço não altera contas legadas; ela apenas limita o perfil de uma conta nova provisionada pelo SSO.
+- Respostas do Google para conta ausente, inativa, convite pendente ou identidade conflitante usam o mesmo HTTP `401` e mensagem genérica. Tokens inválidos e identidades sem domínio institucional seguem tratados como falhas de credencial/domínio.
+
+## 5. Confirmação segura de e-mail e erros da API (Issue #245)
+
+Novos e-mails de confirmação apontam para `GET /api/auth/confirmacao`, servido pelo backend. O token fica no fragmento (`#token=...`), é removido do histórico assim que a página carrega e só é enviado depois de uma ação explícita do usuário. A página solicita o CSRF existente em `GET /api/auth/csrf` e confirma por `POST /api/auth/confirmar-email` com JSON `{ "token": "..." }` e o cabeçalho CSRF retornado. A confirmação é de uso único.
+
+- Novos tokens começam com `ce2_`, expiram em **1 hora** e só são consumidos por POST.
+- Convites de professor continuam expirando em **24 horas**.
+- Por compatibilidade, um token antigo sem prefixo ainda pode ser consumido pelo GET legado enquanto sua expiração já gravada estiver ativa (no máximo 24 horas desde a emissão). GET sem token legado ou com token `ce2_` responde `405` e não consome token. O POST aceita tokens novos e antigos enquanto válidos.
+- Tokens são persistidos somente como hash. Tokens inválidos, expirados ou repetidos retornam erro genérico.
+
+Respostas de erro da API usam o envelope `{ "codigo": "...", "erro": "...", "requestId": "..." }` e o mesmo identificador no cabeçalho `X-Request-Id`. Os códigos estáveis incluem `DADOS_INVALIDOS` (400), `AUTENTICACAO_NECESSARIA` ou `CREDENCIAIS_INVALIDAS` (401), `ACESSO_NEGADO` (403), `RECURSO_NAO_ENCONTRADO` (404), `METODO_NAO_SUPORTADO` (405), códigos de conflito de estado/integridade (409), `TIPO_MIDIA_NAO_SUPORTADO` (415), `REGRA_NEGOCIO` (422) e `ERRO_INTERNO` (5xx). As mensagens não expõem tokens, SQL, causas ou detalhes internos.

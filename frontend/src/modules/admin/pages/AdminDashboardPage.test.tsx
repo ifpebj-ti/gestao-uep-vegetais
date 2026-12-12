@@ -117,6 +117,35 @@ describe('AdminDashboardPage', () => {
     expect(criarProfessor).not.toHaveBeenCalled();
   });
 
+  it('permite salvar alterações de professor legado sem trocar seu e-mail', async () => {
+    const professorLegado: ProfessorCadastrado = {
+      ...george,
+      id: 'prof-legado',
+      nome: 'Professor Legado',
+      email: 'ifl1@discente.ifpe.edu.br',
+    };
+    vi.spyOn(adminService, 'listarProfessores').mockResolvedValue([professorLegado]);
+    const atualizarProfessor = vi.spyOn(adminService, 'atualizarProfessor').mockResolvedValue({
+      professor: { ...professorLegado, nome: 'Professor Legado Atualizado' },
+      emailEnviado: null,
+    });
+    renderPage();
+    await screen.findByText('Professor Legado');
+
+    fireEvent.click(screen.getByRole('button', { name: /editar/i }));
+    fireEvent.change(screen.getByLabelText(/nome completo do professor/i), {
+      target: { value: 'Professor Legado Atualizado' },
+    });
+    fireEvent.submit(screen.getByRole('dialog').querySelector('form')!);
+
+    expect(await screen.findByText('Professor Legado Atualizado')).toBeInTheDocument();
+    expect(atualizarProfessor).toHaveBeenCalledWith('prof-legado', {
+      nome: 'Professor Legado Atualizado',
+      email: 'ifl1@discente.ifpe.edu.br',
+      uep: 'olericultura',
+    });
+  });
+
   it('altera a UEP e desativa a conta preservando o professor na lista', async () => {
     const alterarUep = vi.spyOn(adminService, 'alterarUep').mockResolvedValue({
       ...george,

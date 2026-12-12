@@ -3,6 +3,7 @@ package com.gestao.uep.domain.usuario.dto;
 import jakarta.validation.constraints.Email;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
+import jakarta.validation.constraints.Pattern;
 
 public record DadosProfessorDTO(
         @NotBlank(message = "Informe o nome do professor")
@@ -15,6 +16,8 @@ public record DadosProfessorDTO(
         String email,
 
         @NotBlank(message = "Informe a UEP do professor")
+        @Pattern(regexp = "olericultura|fruticultura", message = "UEP inválida")
+        @Size(max = 12)
         String uep
 ) {
     public DadosProfessorDTO {

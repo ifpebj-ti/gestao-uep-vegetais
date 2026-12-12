@@ -2,9 +2,11 @@
 
 ## Backend
 
-- A API usa JWT no cabeçalho `Authorization` e `SessionCreationPolicy.STATELESS`; por isso o CSRF é desabilitado explicitamente. A aplicação não autentica por cookie.
-- CORS aceita somente as origens definidas em `CORS_ALLOWED_ORIGINS`, não aceita `*`, não permite credenciais e limita métodos e cabeçalhos à API.
-- A cadeia aplica `X-Content-Type-Options`, `X-Frame-Options: DENY`, HSTS, uma política de referrer restritiva e CSP sem conteúdo por padrão.
+- A API usa JWT no cabeçalho `Authorization` e `SessionCreationPolicy.STATELESS`. O CSRF continua habilitado com cookie `XSRF-TOKEN` e cabeçalho `X-XSRF-TOKEN` para métodos inseguros; isso não cria uma sessão de autenticação.
+- CORS aceita somente as origens definidas em `CORS_ALLOWED_ORIGINS`, não aceita `*` e limita métodos e cabeçalhos à API. Credenciais são permitidas para que o navegador envie o cookie CSRF de mesma origem.
+- A cadeia aplica `X-Content-Type-Options`, `X-Frame-Options: DENY`, HSTS, política de referrer restritiva e CSP sem conteúdo por padrão. A página backend de confirmação em `/api/auth/confirmacao` usa CSP própria para liberar somente script e chamadas de API de mesma origem, `Referrer-Policy: no-referrer` e `Cache-Control: no-store`.
+- Erros MVC e de Spring Security retornam JSON `{codigo, erro, requestId}` com mensagens seguras. O `requestId` corresponde ao cabeçalho `X-Request-Id`; respostas 401 mantêm `WWW-Authenticate: Bearer` nas rotas protegidas.
+- Confirmações novas usam token versionado no fragmento da URL, removem-no do histórico antes do envio e exigem clique para confirmar por POST com CSRF. Tokens novos expiram em uma hora. O GET legado só consome tokens sem prefixo ainda válidos pela expiração persistida; convites docentes permanecem válidos por 24 horas.
 - `SecurityConfigurationsTest` verifica a lista de origens, rejeição de origem não autorizada, ausência de credenciais e limites de métodos/cabeçalhos. A configuração da cadeia é declarativa e revisada junto ao código.
 
 ## CI/CD e Code Scanning

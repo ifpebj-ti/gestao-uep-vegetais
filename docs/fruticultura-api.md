@@ -51,7 +51,7 @@ Em carregamento, vazio, erro e conflito, a tela deve mostrar o estado correspond
 
 - `V16__persistencia_fruticultura.sql`: cria tabelas, FKs, checks, índices e bootstrap inicial determinístico.
 - `V17__ajustes_integridade_fruticultura.sql`: adiciona versionamento otimista em `plantas_pomar`, índices únicos parciais para reutilização de código após exclusão lógica e unicidade de posição `(quadra_id, coluna, linha)`, suporte a `passo = 0` quando `colunas = 1` ou `linhas = 1` (compatibilidade com PR #227), auditoria/UEP em `equipamentos_pomar` e índice de manejos por planta.
-- `V22__terreno_fruticultura.sql`: insere o registro inicial da UEP Fruticultura na tabela `terrenos_uep` (`160.00 m × 135.00 m`, `21600.00 m²`, idempotente com `ON CONFLICT (uep) DO NOTHING`), sem alterar migrations anteriores.
+- `V29__terreno_fruticultura.sql`: insere o registro inicial da UEP Fruticultura na tabela `terrenos_uep` (`160.00 m × 135.00 m`, `21600.00 m²`, idempotente com `ON CONFLICT (uep) DO NOTHING`), sem alterar migrations anteriores.
 
 Não editar migrations aplicadas. Em caso de falha, interromper a promoção e corrigir com nova migration forward; não remover manualmente o histórico Flyway.
 

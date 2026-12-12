@@ -1,11 +1,6 @@
 package com.gestao.uep.services;
 
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
-import com.gestao.uep.domain.canteiro.TerrenoUep;
-import com.gestao.uep.domain.canteiro.TerrenoUepRepository;
-import com.gestao.uep.domain.canteiro.TipoFormatoTerreno;
-import com.gestao.uep.domain.canteiro.dto.AtualizarTerrenoUepDTO;
-import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
 import com.gestao.uep.domain.fruticultura.CategoriaEquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomar;
 import com.gestao.uep.domain.fruticultura.EquipamentoPomarRepository;
@@ -37,12 +32,15 @@ import org.junit.jupiter.api.extension.ExtendWith;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.security.access.AccessDeniedException;
+import org.springframework.test.util.ReflectionTestUtils;
 
 import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.Arrays;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -53,6 +51,8 @@ import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -65,7 +65,7 @@ class FruticulturaServiceTest {
     @Mock private QuadraPomarResponsavelRepository responsavelRepository;
     @Mock private CanteiroResponsavelRepository canteiroResponsavelRepository;
     @Mock private UsuarioRepository usuarioRepository;
-    @Mock private TerrenoUepRepository terrenoRepository;
+    @Mock private AuditoriaService auditoria;
 
     private FruticulturaService service;
     private Usuario professor;
@@ -81,7 +81,7 @@ class FruticulturaServiceTest {
                 responsavelRepository, vinculoService);
         service = new FruticulturaService(
                 quadraRepository, plantaRepository, manejoRepository, equipamentoRepository,
-                responsavelRepository, usuarioRepository, authorization, terrenoRepository
+                responsavelRepository, usuarioRepository, authorization, auditoria
         );
         professor = new Usuario(
                 UUID.fromString("00000000-0000-0000-0000-000000000710"),
@@ -122,6 +122,7 @@ class FruticulturaServiceTest {
                 .isInstanceOf(AccessDeniedException.class);
 
         verify(quadraRepository, never()).findAtivaComCulturasById(any());
+        verify(quadraRepository, never()).findAtivaByIdForUpdate(any());
         verify(plantaRepository, never()).findByIdWithQuadra(any());
     }
 
@@ -195,6 +196,7 @@ class FruticulturaServiceTest {
                 .extracting(ex -> ((FruticulturaConflictException) ex).getCodigo())
                 .isEqualTo(FruticulturaConflictException.CODIGO_DUPLICADO);
         verify(quadraRepository, never()).saveAndFlush(any());
+        verifyNoInteractions(auditoria);
     }
 
     @Test
@@ -222,6 +224,9 @@ class FruticulturaServiceTest {
         assertThatThrownBy(() -> service.criarQuadra(passoZeroInvalido, professor))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("passoXPx");
+        verify(auditoria).registrar(professor, "quadra_pomar.criada", "quadra_pomar", criada.id(),
+                null, estadoQuadra(salaValida, true), "SUCESSO");
+        verifyNoMoreInteractions(auditoria);
     }
 
     @Test
@@ -242,11 +247,60 @@ class FruticulturaServiceTest {
     }
 
     @Test
+    void auditaMudancaNasDimensoesDaQuadraMasNaoValoresIdenticos() {
+        when(quadraRepository.findAtivaComCulturasById(quadra.getId())).thenReturn(Optional.of(quadra));
+        when(quadraRepository.saveAndFlush(quadra)).thenReturn(quadra);
+        QuadraPomarInputDTO identica = new QuadraPomarInputDTO(
+                "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
+                List.of("Banana"), 1, 1, 4, 2, new BigDecimal("1.000"),
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, 0L
+        );
+        service.atualizarQuadra(quadra.getId(), identica, professor);
+        verifyNoInteractions(auditoria);
+
+        QuadraPomarInputDTO alterada = new QuadraPomarInputDTO(
+                "BA", "Nome privado", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
+                List.of("Banana"), 1, 1, 5, 2,
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, 0L
+        );
+        service.atualizarQuadra(quadra.getId(), alterada, professor);
+
+        verify(auditoria).registrar(professor, "quadra_pomar.atualizada", "quadra_pomar", quadra.getId(),
+                estadoQuadra(identica, true), estadoQuadra(alterada, true), "SUCESSO");
+    }
+
+    @Test
+    void atualizacaoAuditaPassoERotacaoDaQuadraNaEscalaPersistida() {
+        when(quadraRepository.findAtivaComCulturasById(quadra.getId())).thenReturn(Optional.of(quadra));
+        when(quadraRepository.saveAndFlush(quadra)).thenReturn(quadra);
+
+        var abaixoDoLimite = service.atualizarQuadra(quadra.getId(), quadraComPassoERotacao("1.00049", "-0.00049"),
+                professor);
+        assertThat(abaixoDoLimite.passoXPx()).isEqualTo(new BigDecimal("1.00049"));
+        assertThat(abaixoDoLimite.rotacaoGraus()).isEqualTo(new BigDecimal("-0.00049"));
+        verifyNoInteractions(auditoria);
+
+        var noLimite = service.atualizarQuadra(quadra.getId(), quadraComPassoERotacao("1.0005", "-0.0005"), professor);
+        assertThat(noLimite.passoXPx()).isEqualTo(new BigDecimal("1.0005"));
+        assertThat(noLimite.rotacaoGraus()).isEqualTo(new BigDecimal("-0.0005"));
+        Map<String, Object> antes = estadoQuadra(input(0L), true);
+        Map<String, Object> depois = new LinkedHashMap<>(antes);
+        depois.put("passoXPx", new BigDecimal("1.001"));
+        depois.put("rotacaoGraus", new BigDecimal("-0.001"));
+        verify(auditoria).registrar(professor, "quadra_pomar.atualizada", "quadra_pomar", quadra.getId(),
+                antes, depois, "SUCESSO");
+    }
+
+    @Test
     void removerQuadraInativaQuadraRemovePlantasELimpaResponsaveis() {
         PlantaPomar planta = new PlantaPomar(quadra, "P-01", "Banana", 0, 0, EstadoPlantaPomar.ATIVA);
-        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        UUID plantaId = UUID.randomUUID();
+        ReflectionTestUtils.setField(planta, "id", plantaId);
+        when(quadraRepository.findAtivaByIdForUpdate("banana")).thenReturn(Optional.of(quadra));
         when(plantaRepository.findAllByQuadraIdAndEstadoNotOrderByLinhaAscColunaAsc("banana", EstadoPlantaPomar.REMOVIDA))
                 .thenReturn(List.of(planta));
+        when(responsavelRepository.deleteAllByQuadraId("banana"))
+                .thenReturn(List.of(new QuadraPomarResponsavel(quadra, aluno)));
 
         service.removerQuadra("banana", professor);
 
@@ -255,11 +309,19 @@ class FruticulturaServiceTest {
         verify(plantaRepository).saveAll(List.of(planta));
         verify(responsavelRepository).deleteAllByQuadraId("banana");
         verify(quadraRepository).saveAndFlush(quadra);
+        Map<String, Object> antes = estadoQuadra(input(0L), true);
+        antes.put("plantaIds", List.of(plantaId));
+        antes.put("alunoIds", List.of(aluno.getId()));
+        Map<String, Object> depois = estadoQuadra(input(0L), false);
+        depois.put("plantaIds", List.of());
+        depois.put("alunoIds", List.of());
+        verify(auditoria).registrar(professor, "quadra_pomar.removida", "quadra_pomar", "banana",
+                antes, depois, "SUCESSO");
     }
 
     @Test
     void substituiResponsaveisComAlunoSemUepERejeitaCrossUepEIdNulo() {
-        when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
+        when(quadraRepository.findAtivaByIdForUpdate("banana")).thenReturn(Optional.of(quadra));
 
         assertThatThrownBy(() -> service.substituirResponsaveis(
                 "banana", new QuadraPomarResponsaveisDTO(Arrays.asList((UUID) null)), professor))
@@ -274,6 +336,7 @@ class FruticulturaServiceTest {
                 "banana", new QuadraPomarResponsaveisDTO(List.of(aluno.getId())), professor))
                 .isInstanceOf(AccessDeniedException.class);
         verify(responsavelRepository, never()).deleteAllByQuadraId(any());
+        verifyNoInteractions(auditoria);
 
         when(canteiroResponsavelRepository.existsByUsuarioIdAndUepNot(aluno.getId(), "fruticultura"))
                 .thenReturn(false);
@@ -284,6 +347,24 @@ class FruticulturaServiceTest {
         assertThat(resultado).hasSize(1);
         verify(responsavelRepository).deleteAllByQuadraId("banana");
         verify(responsavelRepository).save(any(QuadraPomarResponsavel.class));
+        verify(auditoria).registrar(professor, "quadra_pomar.responsaveis.alterados", "quadra_pomar", "banana",
+                Map.of("alunoIds", List.of()), Map.of("alunoIds", List.of(aluno.getId())), "SUCESSO");
+    }
+
+    @Test
+    void trocarOrdemDaMesmaEquipeDaQuadraNaoGeraEvento() {
+        Usuario outroAluno = new Usuario(UUID.randomUUID(), "Outro Aluno", "outro@discente.ifpe.edu.br", "hash",
+                null, UsuarioRole.ALUNO, true);
+        when(quadraRepository.findAtivaByIdForUpdate(quadra.getId())).thenReturn(Optional.of(quadra));
+        when(usuarioRepository.findAllByIdInForUpdate(anyList())).thenReturn(List.of(aluno, outroAluno));
+        when(responsavelRepository.deleteAllByQuadraId(quadra.getId())).thenReturn(List.of(
+                new QuadraPomarResponsavel(quadra, outroAluno), new QuadraPomarResponsavel(quadra, aluno)));
+
+        var resultado = service.substituirResponsaveis(quadra.getId(),
+                new QuadraPomarResponsaveisDTO(List.of(outroAluno.getId(), aluno.getId())), professor);
+
+        assertThat(resultado).extracting("id").containsExactly(aluno.getId(), outroAluno.getId());
+        verifyNoInteractions(auditoria);
     }
 
     @Test
@@ -325,6 +406,35 @@ class FruticulturaServiceTest {
         quadra.remover(professor);
         assertThatThrownBy(() -> service.atualizarPlanta(plantaId, plantaInput(0L), professor))
                 .isInstanceOf(FruticulturaNotFoundException.class);
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void auditaCriacaoEAlteracaoDePlantaMasNaoAtualizacaoIdentica() {
+        UUID plantaId = UUID.randomUUID();
+        when(quadraRepository.findAtivaComCulturasById(quadra.getId())).thenReturn(Optional.of(quadra));
+        when(plantaRepository.saveAndFlush(any(PlantaPomar.class))).thenAnswer(invocation -> {
+            PlantaPomar planta = invocation.getArgument(0);
+            ReflectionTestUtils.setField(planta, "id", plantaId);
+            return planta;
+        });
+        service.criarPlanta(quadra.getId(), plantaInput(null), professor);
+        Map<String, Object> inicial = Map.of("quadraId", quadra.getId(), "codigo", "P-01", "cultura", "Banana",
+                "coluna", 1, "linha", 1, "estado", EstadoPlantaPomar.ATIVA);
+        verify(auditoria).registrar(professor, "planta_pomar.criada", "planta_pomar", plantaId.toString(),
+                null, inicial, "SUCESSO");
+
+        PlantaPomar planta = new PlantaPomar(quadra, "P-01", "Banana", 1, 1, EstadoPlantaPomar.ATIVA);
+        ReflectionTestUtils.setField(planta, "id", plantaId);
+        when(plantaRepository.findByIdWithQuadra(plantaId)).thenReturn(Optional.of(planta));
+        service.atualizarPlanta(plantaId, plantaInput(0L), professor);
+        verifyNoMoreInteractions(auditoria);
+
+        PlantaPomarInputDTO inativada = new PlantaPomarInputDTO("P-01", "Banana", 2, 1, EstadoPlantaPomar.INATIVA, 0L);
+        service.atualizarPlanta(plantaId, inativada, professor);
+        verify(auditoria).registrar(professor, "planta_pomar.atualizada", "planta_pomar", plantaId.toString(), inicial,
+                Map.of("quadraId", quadra.getId(), "codigo", "P-01", "cultura", "Banana", "coluna", 2, "linha", 1,
+                        "estado", EstadoPlantaPomar.INATIVA), "SUCESSO");
     }
 
     @Test
@@ -337,7 +447,12 @@ class FruticulturaServiceTest {
                 quadra, null, dados.tipo(), dados.descricao(), dados.realizadoEm(), dados.situacao(), professor
         );
         when(quadraRepository.findAtivaComCulturasById("banana")).thenReturn(Optional.of(quadra));
-        when(manejoRepository.saveAndFlush(any(ManejoPomar.class))).thenAnswer(inv -> inv.getArgument(0));
+        UUID manejoId = UUID.randomUUID();
+        when(manejoRepository.saveAndFlush(any(ManejoPomar.class))).thenAnswer(invocation -> {
+            ManejoPomar salvo = invocation.getArgument(0);
+            ReflectionTestUtils.setField(salvo, "id", manejoId);
+            return salvo;
+        });
         when(manejoRepository.findAllByQuadraIdWithResponsavelOrderByRealizadoEmDesc("banana"))
                 .thenReturn(List.of(manejo));
 
@@ -366,6 +481,13 @@ class FruticulturaServiceTest {
                 outraId, TipoManejoPomar.PODA, "Poda", Instant.now(), SituacaoManejoPomar.PLANEJADO), professor))
                 .isInstanceOf(IllegalArgumentException.class)
                 .hasMessageContaining("nao pertence a quadra");
+        Map<String, Object> depois = new LinkedHashMap<>(Map.<String, Object>of("quadraId", quadra.getId(),
+                "responsavelId", professor.getId(), "tipo", dados.tipo(), "realizadoEm", dados.realizadoEm().toString(),
+                "situacao", dados.situacao()));
+        depois.put("plantaId", null);
+        verify(auditoria).registrar(professor, "manejo_pomar.criado", "manejo_pomar", manejoId.toString(),
+                null, depois, "SUCESSO");
+        verifyNoMoreInteractions(auditoria);
     }
 
     @Test
@@ -386,13 +508,21 @@ class FruticulturaServiceTest {
                 EstadoEquipamentoPomar.BOM, "Armario", valido.ultimaManutencao(), professor
         );
         UUID equipId = UUID.randomUUID();
-        when(equipamentoRepository.saveAndFlush(any())).thenAnswer(inv -> inv.getArgument(0));
+        when(equipamentoRepository.saveAndFlush(any(EquipamentoPomar.class))).thenAnswer(invocation -> {
+            EquipamentoPomar salvo = invocation.getArgument(0);
+            ReflectionTestUtils.setField(salvo, "id", equipId);
+            return salvo;
+        });
         when(equipamentoRepository.findById(equipId)).thenReturn(Optional.of(equipamento));
         when(equipamentoRepository.findAllByAtivoTrueOrderByNomeAsc()).thenReturn(List.of(equipamento));
 
         assertThat(service.criarEquipamento(valido, professor).nome()).isEqualTo("Tesoura");
         assertThat(service.atualizarEquipamento(equipId, valido, professor).quantidadeDisponivel()).isEqualTo(3);
         assertThat(service.listarEquipamentos(professor)).hasSize(1);
+        Map<String, Object> inicial = estadoEquipamento(valido, true);
+        verify(auditoria).registrar(professor, "equipamento_pomar.criado", "equipamento_pomar", equipId.toString(),
+                null, inicial, "SUCESSO");
+        verifyNoMoreInteractions(auditoria);
 
         EquipamentoPomarInputDTO versaoAntiga = new EquipamentoPomarInputDTO(
                 "Tesoura", CategoriaEquipamentoPomar.FERRAMENTA, 4, 2, "unidades",
@@ -401,86 +531,50 @@ class FruticulturaServiceTest {
         assertThatThrownBy(() -> service.atualizarEquipamento(equipId, versaoAntiga, professor))
                 .isInstanceOf(FruticulturaConflictException.class);
 
+        EquipamentoPomarInputDTO nomeAlterado = new EquipamentoPomarInputDTO(
+                "Nome privado", valido.categoria(), 4, 3, "unidades",
+                valido.estado(), "Armario", valido.ultimaManutencao(), 0L
+        );
+        service.atualizarEquipamento(equipId, nomeAlterado, professor);
+        verify(auditoria).registrar(professor, "equipamento_pomar.atualizado", "equipamento_pomar",
+                equipId.toString(), inicial, inicial, "SUCESSO");
+
+        EquipamentoPomarInputDTO quantidadeAlterada = new EquipamentoPomarInputDTO(
+                nomeAlterado.nome(), valido.categoria(), 4, 2, "unidades",
+                valido.estado(), "Armario", valido.ultimaManutencao(), 0L
+        );
+        service.atualizarEquipamento(equipId, quantidadeAlterada, professor);
+        Map<String, Object> atualizado = estadoEquipamento(quantidadeAlterada, true);
+        verify(auditoria).registrar(professor, "equipamento_pomar.atualizado", "equipamento_pomar",
+                equipId.toString(), inicial, atualizado, "SUCESSO");
+
         service.removerEquipamento(equipId, professor);
         assertThat(equipamento.isAtivo()).isFalse();
+        verify(auditoria).registrar(professor, "equipamento_pomar.removido", "equipamento_pomar", equipId.toString(),
+                atualizado, estadoEquipamento(quantidadeAlterada, false), "SUCESSO");
+        verifyNoMoreInteractions(auditoria);
     }
 
-    @Test
-    void buscarEAtualizarTerrenoFruticulturaComControleDePermissaoEVersao() {
-        TerrenoUep terreno = new TerrenoUep(
-                "fruticultura",
-                "UEP Fruticultura - Pomar Experimental",
-                new BigDecimal("160.00"),
-                new BigDecimal("135.00"),
-                BigDecimal.ZERO,
-                BigDecimal.ZERO,
-                new BigDecimal("1.00"),
-                TipoFormatoTerreno.RETANGULAR
-        );
-        when(terrenoRepository.findById("fruticultura")).thenReturn(Optional.of(terreno));
-        when(terrenoRepository.saveAndFlush(any(TerrenoUep.class))).thenAnswer(inv -> inv.getArgument(0));
-        when(quadraRepository.findAllAtivasComCulturas()).thenReturn(List.of(quadra));
+    private Map<String, Object> estadoQuadra(QuadraPomarInputDTO dados, boolean ativo) {
+        Map<String, Object> estado = new LinkedHashMap<>(Map.of(
+                "codigo", dados.codigo(), "uep", "fruticultura", "tipo", dados.tipo(),
+                "tipoFruteira", dados.tipoFruteira(), "culturas", dados.culturas(),
+                "origemXPx", dados.origemXPx(), "origemYPx", dados.origemYPx(),
+                "colunas", dados.colunas(), "linhas", dados.linhas()
+        ));
+        estado.put("passoXPx", dados.passoXPx().setScale(3));
+        estado.put("passoYPx", dados.passoYPx().setScale(3));
+        estado.put("larguraPx", dados.larguraPx().setScale(3));
+        estado.put("alturaPx", dados.alturaPx().setScale(3));
+        estado.put("rotacaoGraus", dados.rotacaoGraus().setScale(3));
+        estado.put("ativo", ativo);
+        return estado;
+    }
 
-        TerrenoUepDTO buscado = service.buscarTerreno(professor);
-        assertThat(buscado.uep()).isEqualTo("fruticultura");
-        assertThat(buscado.largura()).isEqualByComparingTo("160.00");
-        assertThat(buscado.comprimento()).isEqualByComparingTo("135.00");
-
-        AtualizarTerrenoUepDTO dto = new AtualizarTerrenoUepDTO(
-                "Pomar Expandido",
-                new BigDecimal("175.00"),
-                new BigDecimal("140.00"),
-                new BigDecimal("1.00"),
-                TipoFormatoTerreno.RETANGULAR,
-                0L
-        );
-        TerrenoUepDTO atualizado = service.atualizarTerreno(dto, professor);
-        assertThat(atualizado.nomeArea()).isEqualTo("Pomar Expandido");
-        assertThat(atualizado.largura()).isEqualByComparingTo("175.00");
-        assertThat(atualizado.comprimento()).isEqualByComparingTo("140.00");
-
-        // Quadra rotacionada cujo extremo excede o novo terreno deve bloquear reducao sem gravar
-        QuadraPomar quadraRotacionada = new QuadraPomar(
-                "q-rot", "ROT", "Quadra Rotacionada",
-                TipoQuadraPomar.FRUTEIRA, TipoFruteira.COCO, List.of("Coco"),
-                500, 400, 10, 2,
-                new BigDecimal("25.000"), new BigDecimal("25.000"),
-                new BigDecimal("20.000"), new BigDecimal("20.000"),
-                new BigDecimal("45.000")
-        );
-        when(quadraRepository.findAllAtivasComCulturas()).thenReturn(List.of(quadraRotacionada));
-        AtualizarTerrenoUepDTO reducaoInvalida = new AtualizarTerrenoUepDTO(
-                "Pomar Pequeno",
-                new BigDecimal("110.00"),
-                new BigDecimal("90.00"),
-                new BigDecimal("1.00"),
-                TipoFormatoTerreno.RETANGULAR,
-                0L
-        );
-        assertThatThrownBy(() -> service.atualizarTerreno(reducaoInvalida, professor))
-                .isInstanceOf(IllegalArgumentException.class)
-                .hasMessageContaining("ROT");
-        verify(terrenoRepository, times(1)).saveAndFlush(any(TerrenoUep.class));
-        assertThat(terreno.getLarguraM()).isEqualByComparingTo("175.00");
-        assertThat(terreno.getComprimentoM()).isEqualByComparingTo("140.00");
-
-        AtualizarTerrenoUepDTO versaoDesatualizada = new AtualizarTerrenoUepDTO(
-                "Pomar Antigo",
-                new BigDecimal("150.00"),
-                new BigDecimal("120.00"),
-                new BigDecimal("1.00"),
-                TipoFormatoTerreno.RETANGULAR,
-                5L
-        );
-        assertThatThrownBy(() -> service.atualizarTerreno(versaoDesatualizada, professor))
-                .isInstanceOf(FruticulturaConflictException.class);
-
-        assertThatThrownBy(() -> service.buscarTerreno(professorOlericultura))
-                .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.atualizarTerreno(dto, professorOlericultura))
-                .isInstanceOf(AccessDeniedException.class);
-        assertThatThrownBy(() -> service.atualizarTerreno(dto, aluno))
-                .isInstanceOf(AccessDeniedException.class);
+    private Map<String, Object> estadoEquipamento(EquipamentoPomarInputDTO dados, boolean ativo) {
+        return Map.of("uep", "fruticultura", "categoria", dados.categoria(), "quantidadeTotal", dados.quantidadeTotal(),
+                "quantidadeDisponivel", dados.quantidadeDisponivel(), "unidade", dados.unidade(), "estado", dados.estado(),
+                "ultimaManutencao", dados.ultimaManutencao().toString(), "ativo", ativo);
     }
 
     private QuadraPomarInputDTO input(Long versao) {
@@ -488,6 +582,14 @@ class FruticulturaServiceTest {
                 "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
                 List.of("Banana"), 1, 1, 4, 2,
                 BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ZERO, versao
+        );
+    }
+
+    private QuadraPomarInputDTO quadraComPassoERotacao(String passoXPx, String rotacaoGraus) {
+        return new QuadraPomarInputDTO(
+                "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
+                List.of("Banana"), 1, 1, 4, 2, new BigDecimal(passoXPx),
+                BigDecimal.ONE, BigDecimal.ONE, BigDecimal.ONE, new BigDecimal(rotacaoGraus), 0L
         );
     }
 

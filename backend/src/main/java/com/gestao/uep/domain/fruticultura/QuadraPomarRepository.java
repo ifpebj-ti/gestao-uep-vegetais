@@ -1,6 +1,8 @@
 package com.gestao.uep.domain.fruticultura;
 
+import jakarta.persistence.LockModeType;
 import org.springframework.data.jpa.repository.JpaRepository;
+import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.Query;
 import org.springframework.data.repository.query.Param;
 
@@ -22,6 +24,10 @@ public interface QuadraPomarRepository extends JpaRepository<QuadraPomar, String
     @Query("select q from QuadraPomar q left join fetch q.culturas "
             + "where q.id = :id and q.ativo = true")
     Optional<QuadraPomar> findAtivaComCulturasById(@Param("id") String id);
+
+    @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @Query("select q from QuadraPomar q where q.id = :id and q.ativo = true")
+    Optional<QuadraPomar> findAtivaByIdForUpdate(@Param("id") String id);
 
     boolean existsByCodigoIgnoreCaseAndAtivoTrue(String codigo);
 

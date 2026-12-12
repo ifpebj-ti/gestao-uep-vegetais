@@ -68,7 +68,7 @@ class FruticulturaPersistenceIT {
     @Test
     void aplicaMigrationsV16eV17EImportaBootstrapComConstraintsEIndices() {
         assertThat(jdbcTemplate.queryForObject(
-                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('15','16','17','22') AND success = TRUE",
+                "SELECT COUNT(*) FROM flyway_schema_history WHERE version IN ('15','16','17','29') AND success = TRUE",
                 Integer.class
         )).isEqualTo(4);
         assertThat(jdbcTemplate.queryForObject(
@@ -259,7 +259,7 @@ class FruticulturaPersistenceIT {
         Canteiro canteiroOler = canteiroRepository.saveAndFlush(
                 new Canteiro("it-oler-cross", "OLCR", "Canteiro Cross", "olericultura"));
         assertThatThrownBy(() -> canteiroService.substituirResponsaveis(
-                canteiroOler.getId(), new ResponsaveisDTO(List.of(alunoA.getId())), profOler))
+                canteiroOler.getId(), new ResponsaveisDTO(List.of(alunoA.getId()), 0L, false), profOler))
                 .isInstanceOf(AccessDeniedException.class);
         assertThat(usuarioRepository.findAllDisponiveisParaUep(UsuarioRole.ALUNO, "olericultura"))
                 .extracting(Usuario::getId)

@@ -1,0 +1,21 @@
+<!doctype html>
+<html lang="pt-BR">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Confirmar e-mail · Terrarium</title>
+</head>
+<body>
+  <main>
+    <h1>Confirmar e-mail</h1>
+    <p>Confira o token recebido por e-mail e confirme sua conta.</p>
+    <form id="confirmation-form">
+      <label for="confirmation-token">Token de confirmação</label>
+      <input id="confirmation-token" name="token" type="text" autocomplete="one-time-code" required>
+      <button type="submit">Confirmar e-mail</button>
+    </form>
+    <p id="confirmation-status" role="status" aria-live="polite"></p>
+  </main>
+  <script src="/api/auth/confirmacao-script" defer></script>
+</body>
+</html>

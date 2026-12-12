@@ -12,6 +12,7 @@ import org.springframework.stereotype.Service;
 import java.math.BigDecimal;
 import java.math.RoundingMode;
 import java.time.Instant;
+import java.time.LocalDate;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
@@ -55,6 +56,7 @@ public class PrevisaoColheitaService {
         ficha.setPrevisaoCalculadaEm(Instant.now());
         ficha.setPrevisaoFatorAproveitamento(modelo == null ? null : modelo.getFatorAproveitamento());
         preencherSnapshot(ficha, modelo);
+        ficha.setPrevisaoColheita(calcularPrevisaoColheita(ficha.getDataPlantio(), modelo));
 
         if (modelo == null) {
             limparResultado(ficha, "Selecione um modelo de cultivo para calcular a previsao.");
@@ -86,6 +88,21 @@ public class PrevisaoColheitaService {
         ficha.setPrevisaoAviso(avisos.isEmpty() ? null : String.join(" ", avisos));
     }
 
+    private String calcularPrevisaoColheita(String dataPlantio, ModeloCultivo modelo) {
+        if (modelo == null || modelo.getCicloDias() == null || dataPlantio == null || dataPlantio.isBlank()) return null;
+        LocalDate plantio;
+        try {
+            plantio = LocalDate.parse(dataPlantio.trim());
+        } catch (java.time.format.DateTimeParseException isoErro) {
+            try {
+                plantio = LocalDate.parse(dataPlantio.trim(), java.time.format.DateTimeFormatter.ofPattern("d/M/uuuu")
+                        .withResolverStyle(java.time.format.ResolverStyle.STRICT));
+            } catch (java.time.format.DateTimeParseException formatoErro) {
+                return null;
+            }
+        }
+        return plantio.plusDays(modelo.getCicloDias()).toString();
+    }
     private BigDecimal calcularPlantas(BigDecimal area, ModeloCultivo modelo) {
         if (area == null) return null;
 
