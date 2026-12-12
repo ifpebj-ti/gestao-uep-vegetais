@@ -64,3 +64,7 @@ app:
     allowed-origins: ${CORS_ALLOWED_ORIGINS:http://localhost:5173,http://localhost}
   mail:
     from: ${MAIL_FROM:no-reply@belojardim.ifpe.edu.br}
+
+logging:
+  pattern:
+    console: "%d{yyyy-MM-dd'T'HH:mm:ss.SSSXXX,UTC} %-5level [%thread] %logger{36} requestId=%X{requestId} %kvp - %msg%n%ex"

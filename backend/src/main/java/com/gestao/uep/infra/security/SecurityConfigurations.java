@@ -1,11 +1,10 @@
 package com.gestao.uep.infra.security;
 
+import com.gestao.uep.infra.auditoria.RequestId;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
-import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
-import org.springframework.http.HttpStatus;
 import org.springframework.security.authentication.AuthenticationManager;
 import org.springframework.security.config.annotation.authentication.configuration.AuthenticationConfiguration;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -14,7 +13,6 @@ import org.springframework.security.config.http.SessionCreationPolicy;
 import org.springframework.security.crypto.bcrypt.BCryptPasswordEncoder;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.SecurityFilterChain;
-import org.springframework.security.web.authentication.Http403ForbiddenEntryPoint;
 import org.springframework.security.web.authentication.UsernamePasswordAuthenticationFilter;
 import org.springframework.security.web.csrf.CookieCsrfTokenRepository;
 import org.springframework.security.web.csrf.XorCsrfTokenRequestAttributeHandler;
@@ -43,6 +41,9 @@ public class SecurityConfigurations {
     @Value("${app.cors.allowed-origins:" + DEFAULT_ALLOWED_ORIGINS + "}")
     private String configuredAllowedOrigins;
 
+    @Value("${app.security.csrf-cookie-secure:false}")
+    private boolean csrfCookieSecure;
+
     public SecurityConfigurations(SecurityFilter securityFilter) {
         this.securityFilter = securityFilter;
     }
@@ -51,19 +52,14 @@ public class SecurityConfigurations {
      * Configura a cadeia de filtros de segurança HTTP.
      */
     @Bean
-    public SecurityFilterChain securityFilterChain(HttpSecurity httpSecurity) throws Exception {
-        var csrfTokens = new CookieCsrfTokenRepository();
-        csrfTokens.setHeaderName(CSRF_HEADER);
-        csrfTokens.setCookieCustomizer(cookie -> cookie.path("/api").sameSite("Lax"));
+    public SecurityFilterChain securityFilterChain(
+            HttpSecurity httpSecurity, ApiSecurityErrorHandler apiErrors
+    ) throws Exception {
+        var csrfTokens = csrfTokenRepository(csrfCookieSecure);
         var rotasAdministrativas = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
         var rotasFruticultura = PathPatternRequestMatcher.withDefaults().matcher("/api/fruticultura/**");
         var rotaAuthMe = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/me");
         var rotaAuthLogout = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/logout");
-
-        org.springframework.security.web.AuthenticationEntryPoint bearerEntryPoint = (request, response, exception) -> {
-            response.setHeader(HttpHeaders.WWW_AUTHENTICATE, "Bearer");
-            response.setStatus(HttpStatus.UNAUTHORIZED.value());
-        };
 
         return httpSecurity
                 .csrf(csrf -> csrf
@@ -85,18 +81,21 @@ public class SecurityConfigurations {
                         .sessionCreationPolicy(SessionCreationPolicy.STATELESS)
                 )
                 .exceptionHandling(exceptions -> exceptions
-                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasAdministrativas)
-                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotasFruticultura)
-                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaAuthMe)
-                        .defaultAuthenticationEntryPointFor(bearerEntryPoint, rotaAuthLogout)
-                        .defaultAuthenticationEntryPointFor(new Http403ForbiddenEntryPoint(), AnyRequestMatcher.INSTANCE))
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotasAdministrativas)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotasFruticultura)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotaAuthMe)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotaAuthLogout)
+                        .defaultAuthenticationEntryPointFor(
+                                apiErrors.forbiddenEntryPoint(), AnyRequestMatcher.INSTANCE)
+                        .accessDeniedHandler(apiErrors))
                 .authorizeHttpRequests(authorize -> authorize
                         // Rotas de sessao que exigem autenticacao
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
                         // Rotas publicas de autenticacao
                         .requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
-                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email").permitAll()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email",
+                                "/api/auth/confirmacao", "/api/auth/confirmacao-script").permitAll()
                         // Actuator health check (usado pelo Docker)
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
                         .requestMatchers(rotasAdministrativas).hasRole("ADMIN")
@@ -105,6 +104,13 @@ public class SecurityConfigurations {
                 )
                 .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    static CookieCsrfTokenRepository csrfTokenRepository(boolean secureCookie) {
+        var csrfTokens = new CookieCsrfTokenRepository();
+        csrfTokens.setHeaderName(CSRF_HEADER);
+        csrfTokens.setCookieCustomizer(cookie -> cookie.path("/api").sameSite("Lax").secure(secureCookie));
+        return csrfTokens;
     }
 
     @Bean
@@ -125,7 +131,9 @@ public class SecurityConfigurations {
                 .toList();
         configuration.setAllowedOrigins(origins);
         configuration.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
-        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", CSRF_HEADER));
+        configuration.setAllowedHeaders(List.of("Authorization", "Content-Type", "Accept", "Origin", CSRF_HEADER,
+                RequestId.HEADER));
+        configuration.setExposedHeaders(List.of(RequestId.HEADER));
         configuration.setAllowCredentials(true);
         configuration.setMaxAge(3600L);
 

@@ -26,6 +26,13 @@ public class Canteiro {
     @Column(nullable = false, length = 12)
     private String uep;
 
+    @Column(name = "responsaveis_versao", nullable = false)
+    private long responsaveisVersao;
+
+    public void incrementarVersaoResponsaveis() {
+        responsaveisVersao++;
+    }
+
     public Canteiro(String id, String codigo, String nome) {
         this(id, codigo, nome, "olericultura");
     }

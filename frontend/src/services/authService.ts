@@ -193,9 +193,6 @@ export const authService = {
           : '';
         throw new Error(`Muitas tentativas de acesso.${wait}`);
       }
-      if (errorData?.codigo === 'EMAIL_NAO_VERIFICADO') {
-        throw new Error('Confirme seu e-mail institucional antes de entrar.');
-      }
       if (response.status === 401 || response.status === 403) {
         throw new Error('E-mail ou senha incorretos.');
       }
@@ -237,6 +234,13 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('Retry-After'));
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0
+          ? ` Tente novamente em ${retryAfter} segundos.`
+          : '';
+        throw new Error(`Muitas tentativas de acesso.${wait}`);
+      }
       if (response.status === 422) {
         throw new Error(
           errorData?.erro || 'Use uma conta Google institucional.'
@@ -283,6 +287,9 @@ export const authService = {
     }
 
     if (!response.ok) {
+      if (response.status === 429) {
+        throw new Error('Muitas tentativas de acesso. Aguarde antes de tentar novamente.');
+      }
       if (response.status === 409) {
         throw new Error('Este e-mail já está cadastrado.');
       }
@@ -321,6 +328,9 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        throw new Error('Muitas tentativas de acesso. Aguarde antes de tentar novamente.');
+      }
       throw new Error(
         errorData?.erro ||
           errorData?.message ||
@@ -353,6 +363,9 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        throw new Error('Muitas tentativas de acesso. Aguarde antes de tentar novamente.');
+      }
       throw new Error(
         errorData?.erro ||
           errorData?.message ||

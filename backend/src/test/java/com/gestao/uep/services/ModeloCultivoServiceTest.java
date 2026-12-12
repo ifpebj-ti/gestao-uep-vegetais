@@ -12,7 +12,9 @@ import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
 import java.math.BigDecimal;
+import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -20,8 +22,10 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -32,6 +36,9 @@ class ModeloCultivoServiceTest {
 
     @Mock
     private CanteiroAuthorizationService authorizationService;
+
+    @Mock
+    private AuditoriaService auditoria;
 
     @Test
     void listaModelosSomenteDaUepDoProfessor() {
@@ -46,38 +53,46 @@ class ModeloCultivoServiceTest {
     }
 
     @Test
-    void adminListaModelosDasDuasUeps() {
+    void adminNaoListaModelosDeCultivo() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
         when(authorizationService.eAdmin(admin)).thenReturn(true);
-        when(repository.findAllByAtivoTrueOrderByCulturaAscVariedadeAsc()).thenReturn(List.of(modelo()));
 
-        assertThat(service().listarAtivos(admin)).hasSize(1);
-        verify(repository).findAllByAtivoTrueOrderByCulturaAscVariedadeAsc();
+        assertThatThrownBy(() -> service().listarAtivos(admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test
     void criaModeloValido() {
         Usuario professor = professor();
-        when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        when(authorizationService.uepParaCriacao(professor, null)).thenReturn("olericultura");
+        when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> {
+            ModeloCultivo modelo = invocation.getArgument(0);
+            modelo.setId(UUID.randomUUID());
+            return modelo;
+        });
 
-        var resultado = service().criar(dados("Alface", "Folhosa", 45), professor);
+        var resultado = service().criar(dadosCriacao("Alface", "Folhosa", 45), professor);
 
         assertThat(resultado.cultura()).isEqualTo("Alface");
         assertThat(resultado.categoria()).isEqualTo("Folhosa");
         assertThat(resultado.cicloDias()).isEqualTo(45);
         assertThat(resultado.ativo()).isTrue();
         verify(authorizationService).uepParaCriacao(professor, null);
+        var ordem = inOrder(repository);
+        ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
+        ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
+        verify(auditoria).registrar(professor, "modelo_cultivo.criado", "modelo_cultivo", resultado.id().toString(),
+                null, estadoEsperado("Alface", "Folhosa", 45, new BigDecimal("0.2000")), "SUCESSO");
     }
 
     @Test
-    void adminCriaModeloComUepExplicitamenteInformada() {
+    void adminNaoCriaModeloDeCultivo() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.uepParaCriacao(admin, "fruticultura")).thenReturn("fruticultura");
-        when(repository.save(any(ModeloCultivo.class))).thenAnswer(invocation -> invocation.getArgument(0));
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).uepParaCriacao(admin, "fruticultura");
 
-        var resultado = service().criar(dados("Manga", "Fruta", 120, "fruticultura"), admin);
-
-        assertThat(resultado.uep()).isEqualTo("fruticultura");
+        assertThatThrownBy(() -> service().criar(dadosCriacao("Manga", "Fruta", 120, "fruticultura"), admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test
@@ -86,7 +101,7 @@ class ModeloCultivoServiceTest {
         ModeloCultivo modelo = modelo();
         Usuario professor = professor();
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
 
         var resultado = service().atualizar(id, dados("Cenoura", "Raiz", 90), professor);
 
@@ -95,24 +110,96 @@ class ModeloCultivoServiceTest {
         assertThat(modelo.getCicloDias()).isEqualTo(90);
         verify(authorizationService).exigirProfessor(professor);
         verify(authorizationService).exigirModelo(modelo, professor);
+        verify(auditoria).registrar(professor, "modelo_cultivo.atualizado", "modelo_cultivo", id.toString(),
+                estadoEsperado("Alface", "Folhosa", 30, null),
+                estadoEsperado("Cenoura", "Raiz", 90, new BigDecimal("0.2000")), "SUCESSO");
     }
 
     @Test
-    void adminAtualizaModeloDeQualquerUepSemUepPropria() {
+    void atualizacaoIdenticaComOutraEscalaDecimalNaoGeraEvento() {
         UUID id = UUID.randomUUID();
         ModeloCultivo modelo = modelo();
-        modelo.setUep("fruticultura");
-        Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
-        when(authorizationService.eAdmin(admin)).thenReturn(true);
+        modelo.setProdutividadeKgPorPlanta(new BigDecimal("0.2000"));
+        modelo.setEspacamentoLinhasM(new BigDecimal("0.3000"));
         when(repository.findById(id)).thenReturn(Optional.of(modelo));
-        when(repository.save(modelo)).thenReturn(modelo);
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
 
-        var resultado = service().atualizar(id, dados("Manga", "Fruta", 120), admin);
+        service().atualizar(id, dados(" Alface ", " Folhosa ", 30), professor());
 
-        assertThat(resultado.cultura()).isEqualTo("Manga");
-        assertThat(resultado.uep()).isEqualTo("fruticultura");
-        verify(authorizationService).exigirProfessor(admin);
-        verify(authorizationService).exigirModelo(modelo, admin);
+        verify(repository).saveAndFlush(modelo);
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void atualizacaoAuditaEspacamentoNaEscalaPersistida() {
+        UUID id = UUID.randomUUID();
+        Usuario professor = professor();
+        ModeloCultivo modelo = modelo();
+        modelo.setProdutividadeKgPorPlanta(new BigDecimal("0.2000"));
+        when(repository.findById(id)).thenReturn(Optional.of(modelo));
+        when(repository.saveAndFlush(modelo)).thenReturn(modelo);
+
+        var abaixoDoLimite = service().atualizar(id, dadosComEspacamentoLinhas("0.300049"), professor);
+        assertThat(abaixoDoLimite.espacamentoLinhasM()).isEqualTo(new BigDecimal("0.300049"));
+        verifyNoInteractions(auditoria);
+
+        var noLimite = service().atualizar(id, dadosComEspacamentoLinhas("0.30005"), professor);
+        assertThat(noLimite.espacamentoLinhasM()).isEqualTo(new BigDecimal("0.30005"));
+        Map<String, Object> antes = estadoEsperado("Alface", "Folhosa", 30, new BigDecimal("0.2000"));
+        Map<String, Object> depois = new LinkedHashMap<>(antes);
+        depois.put("espacamentoLinhasM", new BigDecimal("0.3001"));
+        verify(auditoria).registrar(professor, "modelo_cultivo.atualizado", "modelo_cultivo", id.toString(),
+                antes, depois, "SUCESSO");
+    }
+
+    @Test
+    void repeticaoDeCriacaoComMesmoConteudoRetornaModeloExistente() {
+        Usuario professor = professor();
+        ModeloCultivo existente = modelo();
+        existente.setCicloDias(45);
+        existente.setProdutividadeKgPorPlanta(new BigDecimal("0.20"));
+        when(authorizationService.uepParaCriacao(professor, null)).thenReturn("olericultura");
+        when(repository.findByIdentidade("olericultura", "Alface", "Lisa"))
+                .thenReturn(Optional.of(existente));
+
+        var resultado = service().criar(dadosCriacao("Alface", "Folhosa", 45), professor);
+
+        assertThat(resultado.id()).isEqualTo(existente.getId());
+        var ordem = inOrder(repository);
+        ordem.verify(repository).bloquearCriacaoPorIdentidade("olericultura", "Alface", "Lisa");
+        ordem.verify(repository).findByIdentidade("olericultura", "Alface", "Lisa");
+        verify(repository, never()).save(any(ModeloCultivo.class));
+        verify(repository, never()).saveAndFlush(any(ModeloCultivo.class));
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void edicaoComVersaoAntigaRetornaConflitoSemSalvar() {
+        UUID id = UUID.randomUUID();
+        ModeloCultivo existente = modelo();
+        when(repository.findById(id)).thenReturn(Optional.of(existente));
+        AtualizarModeloCultivoDTO antiga = new AtualizarModeloCultivoDTO(
+                "Cenoura", "Lisa", "Raiz", 90, new BigDecimal("0.30"), new BigDecimal("0.30"),
+                new BigDecimal("0.20"), null, new BigDecimal("0.20"), UnidadeProducao.KG,
+                BigDecimal.ONE, true, null, 1L);
+
+        assertThatThrownBy(() -> service().atualizar(id, antiga, professor()))
+                .isInstanceOf(org.springframework.web.server.ResponseStatusException.class)
+                .hasMessageContaining("alterado por outra sessão");
+        verify(repository, never()).save(any(ModeloCultivo.class));
+        verify(repository, never()).saveAndFlush(any(ModeloCultivo.class));
+        verifyNoInteractions(auditoria);
+    }
+
+    @Test
+    void adminNaoAtualizaModeloDeCultivo() {
+        UUID id = UUID.randomUUID();
+        Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        doThrow(new org.springframework.security.access.AccessDeniedException("negado"))
+                .when(authorizationService).exigirProfessor(admin);
+
+        assertThatThrownBy(() -> service().atualizar(id, dados("Manga", "Fruta", 120), admin))
+                .isInstanceOf(org.springframework.security.access.AccessDeniedException.class);
     }
 
     @Test
@@ -196,7 +283,20 @@ class ModeloCultivoServiceTest {
     }
 
     private ModeloCultivoService service() {
-        return new ModeloCultivoService(repository, authorizationService);
+        return new ModeloCultivoService(repository, authorizationService, auditoria);
+    }
+
+    private Map<String, Object> estadoEsperado(String cultura, String categoria, int ciclo, BigDecimal produtividade) {
+        Map<String, Object> estado = new LinkedHashMap<>(Map.of(
+                "cultura", cultura, "variedade", "Lisa", "categoria", categoria, "uep", "olericultura",
+                "cicloDias", ciclo, "espacamentoLinhasM", new BigDecimal("0.3000"),
+                "espacamentoPlantasM", new BigDecimal("0.3000"), "pesoMedioKgPorPlanta", new BigDecimal("0.2000"),
+                "unidadeProducao", UnidadeProducao.KG, "fatorAproveitamento", new BigDecimal("1.0000")
+        ));
+        estado.put("ativo", true);
+        estado.put("produtividadeKgPorPlanta", produtividade);
+        estado.put("pesoMedioKgPorUnidade", null);
+        return estado;
     }
 
     private ModeloCultivo modelo() {
@@ -212,6 +312,7 @@ class ModeloCultivoServiceTest {
         modelo.setFatorAproveitamento(BigDecimal.ONE);
         modelo.setAtivo(true);
         modelo.setUep("olericultura");
+        modelo.setVersao(0L);
         return modelo;
     }
 
@@ -224,7 +325,27 @@ class ModeloCultivoServiceTest {
                 cultura, "Lisa", categoria, ciclo,
                 new BigDecimal("0.30"), new BigDecimal("0.30"),
                 new BigDecimal("0.20"), null, new BigDecimal("0.20"),
-                UnidadeProducao.KG, BigDecimal.ONE, true, uep
+                UnidadeProducao.KG, BigDecimal.ONE, true, uep, 0L
+        );
+    }
+
+    private AtualizarModeloCultivoDTO dadosComEspacamentoLinhas(String espacamento) {
+        return new AtualizarModeloCultivoDTO(
+                "Alface", "Lisa", "Folhosa", 30, new BigDecimal(espacamento), new BigDecimal("0.30"),
+                new BigDecimal("0.20"), null, new BigDecimal("0.20"), UnidadeProducao.KG, BigDecimal.ONE, true, null, 0L
+        );
+    }
+
+    private AtualizarModeloCultivoDTO dadosCriacao(String cultura, String categoria, int ciclo) {
+        return dadosCriacao(cultura, categoria, ciclo, null);
+    }
+
+    private AtualizarModeloCultivoDTO dadosCriacao(String cultura, String categoria, int ciclo, String uep) {
+        return new AtualizarModeloCultivoDTO(
+                cultura, "Lisa", categoria, ciclo,
+                new BigDecimal("0.30"), new BigDecimal("0.30"),
+                new BigDecimal("0.20"), null, new BigDecimal("0.20"),
+                UnidadeProducao.KG, BigDecimal.ONE, true, uep, null
         );
     }
 

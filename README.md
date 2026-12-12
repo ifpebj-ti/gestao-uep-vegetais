@@ -246,13 +246,10 @@ cp .env.example .env
 
 No PowerShell do Windows, use `Copy-Item .env.example .env`. Antes de iniciar:
 
-- Defina `JWT_SECRET` com um valor aleatório, longo e exclusivo. Não compartilhe
-  nem versione o arquivo `.env`.
-- `RATE_LIMIT_TRUSTED_PROXY_CIDRS` deve conter somente as redes dos proxies que
-  encaminham requisições ao frontend/API. O IP encaminhado só é usado quando o
-  endereço que conectou à API pertence a uma dessas redes; sem um proxy
-  confiável, a API usa o endereço da conexão. `RATE_LIMIT_CLEANUP_MS` controla a
-  limpeza dos contadores persistidos (padrão: uma hora).
+- Gere `JWT_SECRET` com `openssl rand -hex 32` e `DB_PASS` com
+  `openssl rand -hex 24`. O profile `prod` exige ao menos 32 bytes para o JWT
+  e 24 para o banco, e rejeita valores ausentes, curtos ou de exemplo. Não
+  compartilhe nem versione o arquivo `.env`.
 - Para criar o primeiro administrador, preencha `ADMIN_BOOTSTRAP_EMAIL` e
   `ADMIN_BOOTSTRAP_PASSWORD` com as credenciais que serão usadas na tela de
   login. O bootstrap só cria essa conta quando ainda não existe nenhum usuário
@@ -264,16 +261,6 @@ No PowerShell do Windows, use `Copy-Item .env.example .env`. Antes de iniciar:
   porta e inclua essa origem em `CORS_ALLOWED_ORIGINS`. Para executar o frontend
   pelo Vite em `http://localhost:5173`, use essa origem no `FRONTEND_URL` e
   permita-a em `CORS_ALLOWED_ORIGINS`.
-
-Os fluxos de login, cadastro, confirmação de e-mail, reenvio, convite de
-professor e envio de e-mail administrativo usam limites persistidos no
-PostgreSQL, compartilhados entre instâncias. O login permite até 10 tentativas
-por identidade em 15 minutos e aplica bloqueio progressivo após 5 falhas
-consecutivas: 1, 2, 4 e 8 minutos, chegando ao máximo de 15 minutos. Também há
-limites por IP e respostas HTTP `429` incluem `Retry-After`. O cadastro responde
-com a mesma mensagem e status para endereços institucionais novos e já
-cadastrados. As chaves armazenadas são HMAC, sem persistir IPs, e-mails ou tokens
-em texto aberto.
 
 Para habilitar o botão **Continuar com Google** (opção principal da tela inicial
 de login), crie um cliente OAuth do tipo aplicativo Web no Google Cloud e
