@@ -4,6 +4,7 @@ import com.gestao.uep.domain.usuario.Usuario;
 import java.util.UUID;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
+import com.gestao.uep.domain.usuario.dto.ConfirmacaoEmailDTO;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
 import com.gestao.uep.domain.usuario.dto.GoogleLoginDTO;
 import com.gestao.uep.domain.usuario.dto.RegistroDTO;
@@ -75,6 +76,9 @@ class AuthControllerTest {
     @Mock
     private GoogleIdentityService googleIdentityService;
 
+    @Mock
+    private AuditoriaService auditoria;
+
     private AuthController controller;
     private MockMvc mockMvc;
 
@@ -88,7 +92,9 @@ class AuthControllerTest {
                 emailInstitucionalService,
                 verificationTokenService,
                 emailService,
-                googleIdentityService
+                googleIdentityService,
+                auditoria,
+                org.springframework.transaction.support.TransactionOperations.withoutTransaction()
         );
 
         LocalValidatorFactoryBean validator = new LocalValidatorFactoryBean();
@@ -196,6 +202,11 @@ class AuthControllerTest {
         when(usuarioRepository.findByGoogleSubject("google-sub-ana")).thenReturn(null);
         when(passwordEncoder.encode(any())).thenReturn("senha-aleatoria-hash");
         when(tokenService.gerarToken(any(Usuario.class))).thenReturn("jwt-google");
+        org.mockito.Mockito.doAnswer(invocation -> {
+            Usuario novo = invocation.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(novo, "id", UUID.randomUUID());
+            return novo;
+        }).when(usuarioRepository).save(any(Usuario.class));
 
         var response = controller.loginComGoogle(new GoogleLoginDTO("credencial-valida"));
 
@@ -248,33 +259,16 @@ class AuthControllerTest {
     }
 
     @Test
-    void deveCadastrarAlunoComSenhaCriptografadaEEnviarConfirmacao() {
+    void deveInformarQueCadastroPublicoFoiDesativado() {
         RegistroDTO dados = new RegistroDTO(
                 "Maria",
                 " Maria@DISCENTE.IFPE.EDU.BR ",
                 "senha-segura"
         );
-        when(emailInstitucionalService.normalizar(dados.email()))
-                .thenReturn("maria@discente.ifpe.edu.br");
-        when(emailInstitucionalService.identificarPapel("maria@discente.ifpe.edu.br"))
-                .thenReturn(java.util.Optional.of(UsuarioRole.ALUNO));
-        when(usuarioRepository.findByEmail("maria@discente.ifpe.edu.br")).thenReturn(null);
-        when(passwordEncoder.encode(dados.senha())).thenReturn("hash-da-senha");
-        when(verificationTokenService.emitir(any(Usuario.class), org.mockito.ArgumentMatchers.eq(false)))
-                .thenReturn("token-bruto");
-
         var response = controller.registrar(dados);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
-
-        ArgumentCaptor<Usuario> captor = ArgumentCaptor.forClass(Usuario.class);
-        verify(usuarioRepository).save(captor.capture());
-        assertThat(captor.getValue().getNome()).isEqualTo("Maria");
-        assertThat(captor.getValue().getEmail()).isEqualTo("maria@discente.ifpe.edu.br");
-        assertThat(captor.getValue().getPassword()).isEqualTo("hash-da-senha");
-        assertThat(captor.getValue().getRole()).isEqualTo(UsuarioRole.ALUNO);
-        assertThat(captor.getValue().isEnabled()).isFalse();
-        verify(emailService).enviarConfirmacao("maria@discente.ifpe.edu.br", "token-bruto");
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        verifyNoInteractions(usuarioRepository, passwordEncoder, emailService, verificationTokenService);
     }
 
     @Test
@@ -286,8 +280,8 @@ class AuthControllerTest {
 
         var response = controller.registrar(dados);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.UNPROCESSABLE_ENTITY);
-        verifyNoInteractions(usuarioRepository, passwordEncoder, emailService);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        verifyNoInteractions(usuarioRepository, passwordEncoder, emailService, verificationTokenService);
     }
 
     @Test
@@ -304,15 +298,15 @@ class AuthControllerTest {
 
         var response = controller.registrar(dados);
 
-        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CONFLICT);
-        verifyNoInteractions(passwordEncoder, emailService);
+        assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
+        verifyNoInteractions(usuarioRepository, passwordEncoder, emailService, verificationTokenService);
     }
 
     @Test
     void deveConfirmarEmailComTokenValido() {
         when(verificationTokenService.confirmar("token-valido")).thenReturn(usuarioComum());
 
-        var response = controller.confirmarEmail("token-valido");
+        var response = controller.confirmarEmail(new ConfirmacaoEmailDTO("token-valido"));
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
         verify(verificationTokenService).confirmar("token-valido");
@@ -331,10 +325,10 @@ class AuthControllerTest {
         when(emailInstitucionalService.identificarPapel(pendente.getEmail()))
                 .thenReturn(java.util.Optional.of(UsuarioRole.ALUNO));
         when(usuarioRepository.findByEmail(pendente.getEmail())).thenReturn(pendente);
-        when(verificationTokenService.emitir(pendente, true)).thenReturn("novo-token");
+        when(verificationTokenService.reenviar(pendente, null)).thenReturn("novo-token");
 
         var response = controller.reenviarConfirmacao(
-                new ReenvioConfirmacaoDTO(pendente.getEmail())
+                new ReenvioConfirmacaoDTO(pendente.getEmail()), null
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
@@ -351,7 +345,7 @@ class AuthControllerTest {
                 .thenReturn(null);
 
         var response = controller.reenviarConfirmacao(
-                new ReenvioConfirmacaoDTO("desconhecido@discente.ifpe.edu.br")
+                new ReenvioConfirmacaoDTO("desconhecido@discente.ifpe.edu.br"), null
         );
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.ACCEPTED);
@@ -396,12 +390,13 @@ class AuthControllerTest {
     void deveRevogarSessaoESalvarNoLogout() {
         Usuario usuario = usuarioComum();
         long versaoInicial = usuario.getVersaoSessao();
-        when(usuarioRepository.findById(usuario.getId())).thenReturn(java.util.Optional.of(usuario));
+        when(usuarioRepository.findByIdForUpdate(usuario.getId())).thenReturn(usuario);
 
         var response = controller.logout(usuario);
 
         assertThat(response.getStatusCode()).isEqualTo(HttpStatus.OK);
-        assertThat(response.getBody()).containsEntry("message", "Sessao encerrada com sucesso");
+        assertThat(response.getBody())
+                .isEqualTo(java.util.Map.of("message", "Sessao encerrada com sucesso"));
         assertThat(usuario.getVersaoSessao()).isEqualTo(versaoInicial + 1);
         verify(usuarioRepository).save(usuario);
     }
