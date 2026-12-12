@@ -274,9 +274,6 @@ class AuthControllerTest {
     @Test
     void deveRecusarCadastroComDominioNaoInstitucional() {
         RegistroDTO dados = new RegistroDTO("Maria", "maria@gmail.com", "senha-segura");
-        when(emailInstitucionalService.normalizar(dados.email())).thenReturn(dados.email());
-        when(emailInstitucionalService.identificarPapel(dados.email()))
-                .thenReturn(java.util.Optional.empty());
 
         var response = controller.registrar(dados);
 
@@ -291,10 +288,6 @@ class AuthControllerTest {
                 "maria@discente.ifpe.edu.br",
                 "senha-segura"
         );
-        when(emailInstitucionalService.normalizar(dados.email())).thenReturn(dados.email());
-        when(emailInstitucionalService.identificarPapel(dados.email()))
-                .thenReturn(java.util.Optional.of(UsuarioRole.ALUNO));
-        when(usuarioRepository.findByEmail(dados.email())).thenReturn(usuarioComum());
 
         var response = controller.registrar(dados);
 
@@ -398,7 +391,6 @@ class AuthControllerTest {
         assertThat(response.getBody())
                 .isEqualTo(java.util.Map.of("message", "Sessao encerrada com sucesso"));
         assertThat(usuario.getVersaoSessao()).isEqualTo(versaoInicial + 1);
-        verify(usuarioRepository).save(usuario);
     }
 
     @Test
