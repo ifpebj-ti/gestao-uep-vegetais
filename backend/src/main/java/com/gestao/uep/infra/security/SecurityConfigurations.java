@@ -41,6 +41,9 @@ public class SecurityConfigurations {
     @Value("${app.cors.allowed-origins:" + DEFAULT_ALLOWED_ORIGINS + "}")
     private String configuredAllowedOrigins;
 
+    @Value("${app.security.csrf-cookie-secure:false}")
+    private boolean csrfCookieSecure;
+
     public SecurityConfigurations(SecurityFilter securityFilter) {
         this.securityFilter = securityFilter;
     }
@@ -52,9 +55,7 @@ public class SecurityConfigurations {
     public SecurityFilterChain securityFilterChain(
             HttpSecurity httpSecurity, ApiSecurityErrorHandler apiErrors
     ) throws Exception {
-        var csrfTokens = new CookieCsrfTokenRepository();
-        csrfTokens.setHeaderName(CSRF_HEADER);
-        csrfTokens.setCookieCustomizer(cookie -> cookie.path("/api").sameSite("Lax"));
+        var csrfTokens = csrfTokenRepository(csrfCookieSecure);
         var rotasAdministrativas = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
         var rotasFruticultura = PathPatternRequestMatcher.withDefaults().matcher("/api/fruticultura/**");
         var rotaAuthMe = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/me");
@@ -103,6 +104,13 @@ public class SecurityConfigurations {
                 )
                 .addFilterBefore(securityFilter, UsernamePasswordAuthenticationFilter.class)
                 .build();
+    }
+
+    static CookieCsrfTokenRepository csrfTokenRepository(boolean secureCookie) {
+        var csrfTokens = new CookieCsrfTokenRepository();
+        csrfTokens.setHeaderName(CSRF_HEADER);
+        csrfTokens.setCookieCustomizer(cookie -> cookie.path("/api").sameSite("Lax").secure(secureCookie));
+        return csrfTokens;
     }
 
     @Bean

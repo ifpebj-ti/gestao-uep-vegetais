@@ -71,6 +71,10 @@ jobs:
           cache: maven
 
       # Executa os testes unitários do backend sem depender do PostgreSQL
+      - name: Backend Authorization Policy Gate
+        working-directory: ./backend
+        run: mvn --batch-mode -Dgroups=authorization-policy -DfailIfNoTests=true test
+
       - name: Run Backend Tests & Coverage
         working-directory: ./backend
         run: mvn --batch-mode verify -Pintegration
