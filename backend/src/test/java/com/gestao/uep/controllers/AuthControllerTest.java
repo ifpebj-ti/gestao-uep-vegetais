@@ -19,6 +19,7 @@ import com.gestao.uep.services.EmailVerificationTokenService;
 import com.gestao.uep.services.GoogleAuthenticationException;
 import com.gestao.uep.services.GoogleIdentity;
 import com.gestao.uep.services.GoogleIdentityService;
+import com.gestao.uep.services.RateLimitService;
 import com.gestao.uep.services.TokenService;
 import jakarta.validation.Validation;
 import jakarta.validation.Validator;
@@ -77,6 +78,9 @@ class AuthControllerTest {
     private GoogleIdentityService googleIdentityService;
 
     @Mock
+    private RateLimitService rateLimitService;
+
+    @Mock
     private AuditoriaService auditoria;
 
     private AuthController controller;
@@ -93,6 +97,7 @@ class AuthControllerTest {
                 verificationTokenService,
                 emailService,
                 googleIdentityService,
+                rateLimitService,
                 auditoria,
                 org.springframework.transaction.support.TransactionOperations.withoutTransaction()
         );

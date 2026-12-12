@@ -1,5 +1,6 @@
 package com.gestao.uep.controllers;
 
+import com.gestao.uep.services.RateLimitExceededException;
 import org.springframework.core.Ordered;
 import org.springframework.core.annotation.Order;
 import org.springframework.http.HttpStatus;
@@ -24,5 +25,13 @@ public class AuthExceptionHandler {
         return ResponseEntity.status(HttpStatus.UNAUTHORIZED)
                 .contentType(MediaType.APPLICATION_JSON)
                 .body(ApiErrorResponse.of("CREDENCIAIS_INVALIDAS", "E-mail ou senha incorretos"));
+    }
+
+    @ExceptionHandler(RateLimitExceededException.class)
+    public ResponseEntity<ApiErrorResponse> limiteExcedido(RateLimitExceededException exception) {
+        return ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                .header("Retry-After", Long.toString(exception.getRetryAfterSeconds()))
+                .contentType(MediaType.APPLICATION_JSON)
+                .body(ApiErrorResponse.of("MUITAS_TENTATIVAS", exception.getMessage()));
     }
 }
