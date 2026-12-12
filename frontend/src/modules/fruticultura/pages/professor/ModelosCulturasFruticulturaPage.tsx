@@ -160,7 +160,11 @@ export const ModelosCulturasFruticulturaPage: React.FC = () => {
     setSalvando(true);
     try {
       if (editandoId) {
-        const atualizado = await canteiroService.updateModeloCultivo(editandoId, payload);
+        const modeloAtual = modelos.find((modelo) => modelo.id === editandoId);
+        const atualizado = await canteiroService.updateModeloCultivo(editandoId, {
+          ...payload,
+          versao: modeloAtual?.versao ?? 0,
+        });
         setModelos((prev) => prev.map((m) => (m.id === editandoId ? atualizado : m)));
       } else {
         const criado = await canteiroService.createModeloCultivo(payload);
