@@ -2,9 +2,9 @@ name: CodeQL Security Analysis
 
 on:
   push:
-    branches: [main]
+    branches: [main, master, develop]
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
   pull_request:
-    branches: [main]
   schedule:
     - cron: '30 3 * * 1'
 
@@ -55,7 +55,7 @@ jobs:
   security-gate:
     name: Block open high/critical CodeQL alerts
     needs: analyze
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+    if: github.event_name == 'pull_request' || github.event_name == 'push'
     runs-on: ubuntu-latest
     permissions:
       contents: read

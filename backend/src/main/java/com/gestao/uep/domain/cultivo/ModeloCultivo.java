@@ -14,6 +14,7 @@ import jakarta.persistence.ManyToOne;
 import jakarta.persistence.PrePersist;
 import jakarta.persistence.PreUpdate;
 import jakarta.persistence.Table;
+import jakarta.persistence.Version;
 import lombok.Getter;
 import lombok.NoArgsConstructor;
 import lombok.Setter;
@@ -72,6 +73,10 @@ public class ModeloCultivo {
 
     @Column(nullable = false)
     private boolean ativo = true;
+
+    @Version
+    @Column(name = "versao", nullable = false)
+    private Long versao;
 
     @Column(name = "criado_em", nullable = false)
     private Instant criadoEm;

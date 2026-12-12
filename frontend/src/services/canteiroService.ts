@@ -4,6 +4,7 @@ export type UnidadeProducao = 'KG' | 'UNIDADE' | 'MACO';
 
 export interface ModeloCultivoApi {
   id: string;
+  versao: number;
   cultura: string;
   variedade: string | null;
   categoria?: string;
@@ -50,18 +51,31 @@ export interface FichaCampoApi {
   controlePragas: string | null;
   limpaCapina: string | null;
   obs: string | null;
-  statusEntrega: 'pendente' | 'entregue' | 'aprovado' | string;
+  statusEntrega: 'pendente' | 'em_andamento' | 'entregue' | 'devolvida' | 'aprovado' | string;
   dataEntrega: string | null;
   vistoAssinado: boolean;
   dataVisto: string | null;
   parecer: string | null;
   updatedAt: string | null;
   updatedBy: string | null;
+  produzidoPor?: string | null;
+  entreguePor?: string | null;
+  aprovadoPor?: string | null;
+  cicloProducao?: number;
+  justificativaDevolucao?: string | null;
+  devolvidoPor?: string | null;
+  dataDevolucao?: string | null;
+  justificativaReabertura?: string | null;
+  reabertoPor?: string | null;
+  dataReabertura?: string | null;
   persistida: boolean;
   modeloCultivoId: string | null;
   areaCanteiroM2: number | null;
   plantasPorCanteiroValor: number | null;
   previsaoKg: PrevisaoColheitaApi | null;
+  podeAprovar?: boolean;
+  podeDevolver?: boolean;
+  podeReabrir?: boolean;
 }
 
 export interface AlteracaoFichaCampoApi {
@@ -78,15 +92,45 @@ export interface HistoricoFichaCampoApi {
   alteracoes: AlteracaoFichaCampoApi[];
 }
 
+export interface FichaCampoCicloApi {
+  id: string;
+  canteiroId: string;
+  cicloProducao: number;
+  cultura: string | null;
+  grupo: string | null;
+  statusEntrega: string;
+  dataEntrega: string | null;
+  vistoAssinado: boolean;
+  dataVisto: string | null;
+  parecer: string | null;
+  produzidoPor: string | null;
+  entreguePor: string | null;
+  aprovadoPor: string | null;
+  responsaveisSnapshot: string | null;
+  reabertoPor: string | null;
+  dataReabertura: string | null;
+  justificativaReabertura: string | null;
+  arquivadoEm: string;
+}
+
 export interface AlunoResumo {
   id: string;
   nome: string;
   email: string;
 }
 
+export interface ResponsaveisApi {
+  responsaveis: AlunoResumo[];
+  versao: number;
+}
+
 export const canteiroService = {
   getHistorico(canteiroId: string): Promise<HistoricoFichaCampoApi[]> {
     return apiClient.get<HistoricoFichaCampoApi[]>(`/canteiros/${canteiroId}/historico`);
+  },
+
+  getCiclos(canteiroId: string): Promise<FichaCampoCicloApi[]> {
+    return apiClient.get<FichaCampoCicloApi[]>(`/canteiros/${canteiroId}/ciclos`);
   },
 
   getFicha(canteiroId: string): Promise<FichaCampoApi> {
@@ -99,24 +143,33 @@ export const canteiroService = {
       turma: ficha.turma,
       canteiroCodigo: ficha.canteiroCodigo,
       cultura: ficha.cultura,
-      variedade: ficha.variedade,
       dataPlantio: ficha.dataPlantio,
       espacamento: ficha.espacamento,
       plantasPorCanteiro: ficha.plantasPorCanteiro,
-      previsaoColheita: ficha.previsaoColheita,
       adubacao: ficha.adubacao,
       controlePragas: ficha.controlePragas,
       limpaCapina: ficha.limpaCapina,
       obs: ficha.obs,
-      statusEntrega: ficha.statusEntrega,
-      dataEntrega: ficha.dataEntrega,
-      vistoAssinado: ficha.vistoAssinado,
-      dataVisto: ficha.dataVisto,
-      parecer: ficha.parecer,
       modeloCultivoId: ficha.modeloCultivoId,
       areaCanteiroM2: ficha.areaCanteiroM2,
       plantasPorCanteiroValor: ficha.plantasPorCanteiroValor,
     });
+  },
+
+  entregarFicha(canteiroId: string): Promise<FichaCampoApi> {
+    return apiClient.post<FichaCampoApi>(`/canteiros/${canteiroId}/ficha/entrega`);
+  },
+
+  devolverFicha(canteiroId: string, justificativa: string): Promise<FichaCampoApi> {
+    return apiClient.post<FichaCampoApi>(`/canteiros/${canteiroId}/ficha/devolucao`, { justificativa });
+  },
+
+  aprovarFicha(canteiroId: string, parecer: string): Promise<FichaCampoApi> {
+    return apiClient.post<FichaCampoApi>(`/canteiros/${canteiroId}/ficha/aprovacao`, { parecer });
+  },
+
+  reabrirFicha(canteiroId: string, justificativa: string): Promise<FichaCampoApi> {
+    return apiClient.post<FichaCampoApi>(`/canteiros/${canteiroId}/ficha/reabertura`, { justificativa });
   },
 
   getModelosCultivo(): Promise<ModeloCultivoApi[]> {
@@ -130,15 +183,17 @@ export const canteiroService = {
     return apiClient.put<ModeloCultivoApi>(`/modelos-cultivo/${id}`, modelo);
   },
 
-  getResponsaveis(canteiroId: string): Promise<AlunoResumo[]> {
-    return apiClient.get<AlunoResumo[]>(`/canteiros/${canteiroId}/responsaveis`);
+  getResponsaveis(canteiroId: string): Promise<ResponsaveisApi> {
+    return apiClient.get<ResponsaveisApi>(`/canteiros/${canteiroId}/responsaveis`);
   },
 
   getAlunos(): Promise<AlunoResumo[]> {
     return apiClient.get<AlunoResumo[]>('/usuarios/alunos');
   },
 
-  saveResponsaveis(canteiroId: string, alunoIds: string[]): Promise<AlunoResumo[]> {
-    return apiClient.put<AlunoResumo[]>(`/canteiros/${canteiroId}/responsaveis`, { alunoIds });
+  saveResponsaveis(canteiroId: string, alunoIds: string[], versao: number, confirmarRemocao = false): Promise<ResponsaveisApi> {
+    return apiClient.put<ResponsaveisApi>(`/canteiros/${canteiroId}/responsaveis`, {
+      alunoIds, versao, confirmarRemocao,
+    });
   },
 };

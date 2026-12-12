@@ -4,6 +4,7 @@ import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
+import com.gestao.uep.services.AuditoriaService;
 import com.gestao.uep.services.EmailInstitucionalService;
 import jakarta.validation.Validator;
 import org.springframework.boot.ApplicationArguments;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 @Component
 @Profile("bootstrap")
@@ -27,15 +29,18 @@ public class AdminBootstrap implements ApplicationRunner {
     private final EmailInstitucionalService emails;
     private final PasswordEncoder passwordEncoder;
     private final Validator validator;
+    private final AuditoriaService auditoria;
 
     public AdminBootstrap(Environment ambiente, JdbcTemplate jdbc, UsuarioRepository usuarios,
-                          EmailInstitucionalService emails, PasswordEncoder passwordEncoder, Validator validator) {
+                          EmailInstitucionalService emails, PasswordEncoder passwordEncoder, Validator validator,
+                          AuditoriaService auditoria) {
         this.ambiente = ambiente;
         this.jdbc = jdbc;
         this.usuarios = usuarios;
         this.emails = emails;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
+        this.auditoria = auditoria;
     }
 
     @Override
@@ -65,6 +70,8 @@ public class AdminBootstrap implements ApplicationRunner {
 
         Usuario administrador = new Usuario("Administrador", email, passwordEncoder.encode(senha), UsuarioRole.ADMIN, true);
         administrador.exigirTrocaSenhaInicial();
-        usuarios.save(administrador);
+        Usuario admin = usuarios.save(administrador);
+        auditoria.registrarSistema("admin.conta.criada", "conta", admin.getId().toString(), null,
+                Map.of("papel", admin.getRole(), "ativo", admin.isAtivo()), "SUCESSO");
     }
 }

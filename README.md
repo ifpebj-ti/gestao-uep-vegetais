@@ -246,6 +246,9 @@ cp .env.example .env
 
 No PowerShell do Windows, use `Copy-Item .env.example .env`. Antes de iniciar:
 
+- Gere `JWT_SECRET` com `openssl rand -hex 32` e `DB_PASS` com
+  `openssl rand -hex 24`. O profile `prod` exige ao menos 32 bytes para o JWT
+  e 24 para o banco, rejeitando valores ausentes, curtos ou de exemplo.
 - Defina `JWT_SECRET` com um valor aleatório, longo e exclusivo. Não compartilhe
   nem versione o arquivo `.env`.
 - O Compose inicia no profile `prod` e não cria contas de demonstração nem um

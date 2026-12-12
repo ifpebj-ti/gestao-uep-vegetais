@@ -148,7 +148,7 @@ describe('CanteiroDetailPage', () => {
       autorPapel: 'ALUNO',
       alteracoes: [{ campo: 'cultura', valorAnterior: 'Alface', valorNovo: 'Batata' }],
     }]);
-    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue({ responsaveis: [], versao: 0 });
     vi.spyOn(canteiroService, 'getAlunos').mockResolvedValue([]);
 
     renderCanteiroPage();
@@ -183,7 +183,7 @@ describe('CanteiroDetailPage', () => {
     vi.spyOn(canteiroService, 'getFicha').mockResolvedValue(ficha);
     vi.spyOn(canteiroService, 'saveFicha').mockResolvedValue(ficha);
     const getHistorico = vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue({ responsaveis: [], versao: 0 });
     vi.spyOn(canteiroService, 'getAlunos').mockResolvedValue([]);
 
     renderCanteiroPage();

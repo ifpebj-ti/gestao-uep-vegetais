@@ -1,9 +1,11 @@
 package com.gestao.uep.domain.usuario;
 
 import jakarta.persistence.LockModeType;
+import jakarta.persistence.QueryHint;
 import org.springframework.data.jpa.repository.Lock;
 import org.springframework.data.jpa.repository.JpaRepository;
 import org.springframework.data.jpa.repository.Query;
+import org.springframework.data.jpa.repository.QueryHints;
 import org.springframework.data.repository.query.Param;
 import java.util.UUID;
 import java.util.List;
@@ -57,6 +59,7 @@ public interface UsuarioRepository extends JpaRepository<Usuario, UUID> {
     Usuario findByIdForUpdate(@Param("id") UUID id);
 
     @Lock(LockModeType.PESSIMISTIC_WRITE)
+    @QueryHints(@QueryHint(name = "jakarta.persistence.lock.timeout", value = "5000"))
     @Query("select u from Usuario u where u.id in :ids order by u.id asc")
     List<Usuario> findAllByIdInForUpdate(@Param("ids") List<UUID> ids);
 }
