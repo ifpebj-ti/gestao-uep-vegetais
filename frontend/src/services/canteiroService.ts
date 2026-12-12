@@ -176,6 +176,12 @@ export const canteiroService = {
     return apiClient.get<ModeloCultivoApi[]>('/modelos-cultivo');
   },
 
+  createModeloCultivo(
+    modelo: Omit<ModeloCultivoApi, 'id' | 'ativo'> & { ativo?: boolean },
+  ): Promise<ModeloCultivoApi> {
+    return apiClient.post<ModeloCultivoApi>('/modelos-cultivo', modelo);
+  },
+
   updateModeloCultivo(
     id: string,
     modelo: Omit<ModeloCultivoApi, 'id' | 'ativo'> & { ativo?: boolean },

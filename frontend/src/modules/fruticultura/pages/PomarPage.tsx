@@ -242,6 +242,16 @@ export const PomarPage: React.FC = () => {
                 <RefreshCw className="h-3.5 w-3.5" />
                 <span>Atualizar</span>
               </button>
+              {isAluno && (
+                <button
+                  type="button"
+                  onClick={() => navigate('/fruticultura/aluno/turmas')}
+                  className="inline-flex items-center gap-2 rounded-xl bg-[#27633b] px-4 py-2.5 text-xs font-bold text-white shadow-md hover:bg-[#1a4428] transition cursor-pointer"
+                >
+                  <ExternalLink className="h-3.5 w-3.5" />
+                  <span>Ir para Minhas Turmas</span>
+                </button>
+              )}
               {isProfessor && (
                 <button
                   type="button"
@@ -400,15 +410,29 @@ export const PomarPage: React.FC = () => {
                 {selectedQuadra.podeEditar && isProfessor && (
                   <div className="pt-2 border-t border-slate-100">
                     <button
+                      type="button"
                       onClick={() =>
-                        navigate(
-                          `/fruticultura/professor/configuracoes?quadra=${encodeURIComponent(selectedQuadra.id)}&editar=true`
-                        )
+                        navigate(`/fruticultura/professor/areas/${encodeURIComponent(selectedQuadra.id)}`)
                       }
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 px-3 text-xs font-bold text-[#27633b] hover:bg-emerald-100 transition cursor-pointer"
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#27633b] py-3 px-4 text-xs font-bold text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] transition cursor-pointer"
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>Editar esta quadra & plantio</span>
+                      <span>Ver mais</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
+                    </button>
+                  </div>
+                )}
+
+                {isAluno && selectedQuadra.designadaAoAluno && (
+                  <div className="pt-2 border-t border-slate-100">
+                    <button
+                      type="button"
+                      onClick={() =>
+                        navigate(`/fruticultura/aluno/areas/${encodeURIComponent(selectedQuadra.id)}`)
+                      }
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#27633b] py-3 px-4 text-xs font-bold text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] transition cursor-pointer"
+                    >
+                      <span>Ver mais</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}

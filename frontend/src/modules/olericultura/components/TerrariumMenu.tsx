@@ -24,12 +24,16 @@ export interface TerrariumMenuProps {
   isOpen: boolean;
   onClose: () => void;
   onFocusLocation?: (locationId: 'agua' | 'composteira' | 'recepcao') => void;
+  alunoViewMode?: 'meus_canteiros' | 'mapa_geral';
+  onSelectAlunoViewMode?: (mode: 'meus_canteiros' | 'mapa_geral') => void;
 }
 
 export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
   isOpen,
   onClose,
   onFocusLocation,
+  alunoViewMode,
+  onSelectAlunoViewMode,
 }) => {
   const navigate = useNavigate();
   const location = useLocation();
@@ -166,94 +170,178 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
               Módulos do Terrarium
             </div>
 
-            {/* Active Route: Mapa */}
-            {isMapActive ? (
-              <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-3 font-bold text-[#27633b]">
-                <div className="flex items-center gap-3">
-                  <Compass className="h-4 w-4" />
-                  <span>{perfil === 'aluno' ? 'Meus Canteiros & Mapa' : 'Mapa'}</span>
-                </div>
-                <span className="h-2 w-2 rounded-full bg-[#27633b]" />
-              </div>
+            {perfil === 'aluno' ? (
+              <>
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onSelectAlunoViewMode) {
+                      onSelectAlunoViewMode('mapa_geral');
+                    } else {
+                      navigate('/olericultura/aluno/mapa');
+                    }
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+                    isMapActive && alunoViewMode !== 'meus_canteiros'
+                      ? 'bg-emerald-50 font-bold text-[#27633b]'
+                      : 'font-semibold text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Compass className="h-4 w-4 text-emerald-700" />
+                    <span>Mapa da UEP</span>
+                  </div>
+                  {isMapActive && alunoViewMode !== 'meus_canteiros' ? (
+                    <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('/olericultura/aluno/turmas')}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+                    location.pathname.includes('/olericultura/aluno/turmas')
+                      ? 'bg-emerald-50 font-bold text-[#27633b]'
+                      : 'font-semibold text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <GraduationCap className="h-4 w-4 text-emerald-700" />
+                    <span>Minhas Turmas</span>
+                  </div>
+                  {location.pathname.includes('/olericultura/aluno/turmas') ? (
+                    <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  )}
+                </button>
+
+                <button
+                  type="button"
+                  onClick={() => {
+                    onClose();
+                    if (onSelectAlunoViewMode) {
+                      onSelectAlunoViewMode('meus_canteiros');
+                    } else {
+                      navigate('/olericultura/aluno/mapa?view=canteiros');
+                    }
+                  }}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+                    isMapActive && alunoViewMode === 'meus_canteiros'
+                      ? 'bg-emerald-50 font-bold text-[#27633b]'
+                      : 'font-semibold text-slate-700 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Sprout className="h-4 w-4 text-emerald-700" />
+                    <span>Meus Canteiros</span>
+                  </div>
+                  {isMapActive && alunoViewMode === 'meus_canteiros' ? (
+                    <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+                  ) : (
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  )}
+                </button>
+              </>
             ) : (
-              <button
-                onClick={() => handleNavigate(mapPath)}
-                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-              >
-                <div className="flex items-center gap-3">
-                  <Compass className="h-4 w-4 text-emerald-700" />
-                  <span>{perfil === 'aluno' ? 'Meus Canteiros & Mapa' : 'Mapa'}</span>
-                </div>
-                <ChevronRight className="h-4 w-4 text-slate-400" />
-              </button>
+              <>
+                {/* Active Route: Mapa */}
+                {isMapActive ? (
+                  <div className="flex items-center justify-between rounded-xl bg-emerald-50 px-3.5 py-3 font-bold text-[#27633b]">
+                    <div className="flex items-center gap-3">
+                      <Compass className="h-4 w-4" />
+                      <span>Mapa</span>
+                    </div>
+                    <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+                  </div>
+                ) : (
+                  <button
+                    onClick={() => handleNavigate(mapPath)}
+                    className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                  >
+                    <div className="flex items-center gap-3">
+                      <Compass className="h-4 w-4 text-emerald-700" />
+                      <span>Mapa</span>
+                    </div>
+                    <ChevronRight className="h-4 w-4 text-slate-400" />
+                  </button>
+                )}
+
+                <button
+                  onClick={() => handleNavigate('/gestao-canteiros')}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Sprout className="h-4 w-4 text-emerald-700" />
+                    <span>Gestão de Canteiros</span>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                </button>
+
+                <button
+                  onClick={() => handleNavigate('/colheita')}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Scale className="h-4 w-4 text-emerald-700" />
+                    <span>Colheita</span>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                </button>
+
+                <button
+                  onClick={() => alert('Módulo de Modelos de Culturas em desenvolvimento')}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Leaf className="h-4 w-4 text-emerald-600" />
+                    <span>Modelos de Culturas</span>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                </button>
+
+                <button
+                  onClick={() => handleNavigate('/olericultura/professor/irrigacao')}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Droplets className="h-4 w-4 text-sky-600/70" />
+                    <span>Irrigação &amp; Reservatório</span>
+                  </div>
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    Em breve
+                  </span>
+                </button>
+
+                <button
+                  onClick={() => handleFocusItem('composteira')}
+                  className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+                >
+                  <div className="flex items-center gap-3">
+                    <Layers className="h-4 w-4 text-amber-700" />
+                    <span>Compostagem & Minhocário</span>
+                  </div>
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                </button>
+              </>
             )}
-
-            <button
-              onClick={() => handleNavigate(perfil === 'aluno' ? '/olericultura/aluno/gestao-canteiros' : '/gestao-canteiros')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Sprout className="h-4 w-4 text-emerald-700" />
-                <span>Gestão de Canteiros</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </button>
-
-            <button
-              onClick={() => handleNavigate(perfil === 'aluno' ? '/olericultura/aluno/colheita' : '/colheita')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Scale className="h-4 w-4 text-emerald-700" />
-                <span>Colheita</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </button>
-
-            <button
-              onClick={() => alert('Módulo de Modelos de Culturas em desenvolvimento')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Leaf className="h-4 w-4 text-emerald-600" />
-                <span>Modelos de Culturas</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </button>
-
-            <button
-              onClick={() => handleFocusItem('agua')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Droplets className="h-4 w-4 text-sky-600" />
-                <span>Irrigação & Reservatório</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </button>
-
-            <button
-              onClick={() => handleFocusItem('composteira')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <div className="flex items-center gap-3">
-                <Layers className="h-4 w-4 text-amber-700" />
-                <span>Compostagem & Minhocário</span>
-              </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
-            </button>
 
             <div className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3">
               Sistema
             </div>
 
-            <button
-              onClick={() => handleNavigate('/olericultura/configuracoes')}
-              className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
-            >
-              <Settings className="h-4 w-4 text-slate-500" />
-              <span>Configurações & Layout 3D</span>
-            </button>
+            {perfil === 'professor' && (
+              <button
+                onClick={() => handleNavigate('/olericultura/configuracoes')}
+                className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <Settings className="h-4 w-4 text-slate-500" />
+                <span>Configurações & Layout 3D</span>
+              </button>
+            )}
 
             <button
               onClick={() => {

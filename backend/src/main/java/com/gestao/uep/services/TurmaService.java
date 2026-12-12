@@ -9,6 +9,7 @@ import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.Uep;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -28,11 +29,33 @@ public class TurmaService {
 
     private final TurmaRepository turmaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final AlunoUepVinculoService alunoUepVinculoService;
     private final AuditoriaService auditoria;
 
-    public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository, AuditoriaService auditoria) {
+    public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository) {
+        this(turmaRepository, usuarioRepository, null, null);
+    }
+
+    public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository,
+                        AlunoUepVinculoService alunoUepVinculoService) {
+        this(turmaRepository, usuarioRepository, alunoUepVinculoService, null);
+    }
+
+    public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository,
+                        AuditoriaService auditoria) {
+        this(turmaRepository, usuarioRepository, null, auditoria);
+    }
+
+    @Autowired
+    public TurmaService(
+            TurmaRepository turmaRepository,
+            UsuarioRepository usuarioRepository,
+            AlunoUepVinculoService alunoUepVinculoService,
+            AuditoriaService auditoria
+    ) {
         this.turmaRepository = turmaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.alunoUepVinculoService = alunoUepVinculoService;
         this.auditoria = auditoria;
     }
 
@@ -86,6 +109,10 @@ public class TurmaService {
             throw new IllegalStateException("Turma com UEP inválida");
         }
         String uepAnterior = aluno.getUep();
+        if (alunoUepVinculoService != null
+                && !alunoUepVinculoService.possuiVinculoCompativelComUep(aluno.getId(), turma.getUep())) {
+            throw new AccessDeniedException("Aluno ja possui vinculo ativo em outra UEP");
+        }
         aluno.alterarUep(turma.getUep());
         boolean novoVinculo = turma.getAlunos().add(aluno);
         usuarioRepository.save(aluno);

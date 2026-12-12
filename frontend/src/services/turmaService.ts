@@ -1,4 +1,38 @@
 import { UepType } from '../types/uep';
+import { ApiError, apiClient } from './apiClient';
+
+export interface TurmaApi {
+  id: string;
+  codigo: string;
+  nome: string;
+  professorId: string;
+  professorNome: string;
+  uep: UepType | string;
+  anoSemestre: string;
+  quantidadeAlunos: number;
+  criadaEm: string;
+}
+
+export interface CriarTurmaApiInput {
+  nome: string;
+  anoSemestre: string;
+}
+
+const CODIGO_TURMA_API_REGEX = /^[A-Z0-9]{8}$/;
+
+export function obterAnoSemestreAtual(): string {
+  const agora = new Date();
+  const semestre = agora.getMonth() < 6 ? 1 : 2;
+  return `${agora.getFullYear()}.${semestre}`;
+}
+
+export function normalizarCodigoTurma(codigo: string): string {
+  return codigo.trim().toUpperCase();
+}
+
+export function isCodigoTurmaValido(codigo: string): boolean {
+  return CODIGO_TURMA_API_REGEX.test(normalizarCodigoTurma(codigo));
+}
 
 export interface Turma {
   id: string;
@@ -451,6 +485,54 @@ export const turmaService = {
 
     const todos = lerJSON<RegistroHistoricoAluno[]>(STORAGE_KEY_HISTORICO, []);
     salvarJSON(STORAGE_KEY_HISTORICO, [novo, ...todos]);
+  },
+
+  // --------------------------------------------------------------------------
+  // INTEGRAÇÃO COM API REAL (/api/turmas) — SEM DADOS LOCAIS OU SEEDS
+  // --------------------------------------------------------------------------
+  async listarTurmasApi(): Promise<TurmaApi[]> {
+    const dados = await apiClient.get<TurmaApi[]>('/turmas');
+    if (!Array.isArray(dados)) {
+      throw new ApiError(
+        'Contrato inválido recebido da API de turmas.',
+        200,
+        dados,
+        'INVALID_RESPONSE'
+      );
+    }
+    return dados;
+  },
+
+  async criarTurmaApi(dados: CriarTurmaApiInput): Promise<TurmaApi> {
+    const nome = dados.nome.trim();
+    const anoSemestre = dados.anoSemestre.trim();
+
+    if (!nome) {
+      throw new Error('Informe o nome da turma.');
+    }
+    if (nome.length > 120) {
+      throw new Error('O nome da turma deve ter no máximo 120 caracteres.');
+    }
+    if (!anoSemestre) {
+      throw new Error('Informe o ano/semestre da turma.');
+    }
+    if (anoSemestre.length > 20) {
+      throw new Error('O ano/semestre deve ter no máximo 20 caracteres.');
+    }
+
+    return apiClient.post<TurmaApi>('/turmas', {
+      nome,
+      anoSemestre,
+    });
+  },
+
+  async entrarPorCodigoApi(codigo: string): Promise<TurmaApi> {
+    const normalizado = normalizarCodigoTurma(codigo);
+    if (!CODIGO_TURMA_API_REGEX.test(normalizado)) {
+      throw new Error('Informe um código de turma válido com 8 letras ou números.');
+    }
+
+    return apiClient.post<TurmaApi>('/turmas/entrar', { codigo: normalizado });
   },
 };
 

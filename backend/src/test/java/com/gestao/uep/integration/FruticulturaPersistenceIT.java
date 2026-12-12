@@ -21,12 +21,16 @@ import com.gestao.uep.domain.fruticultura.dto.ManejoPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.PlantaPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarInputDTO;
 import com.gestao.uep.domain.fruticultura.dto.QuadraPomarResponsaveisDTO;
+import com.gestao.uep.domain.turma.dto.CriarTurmaDTO;
+import com.gestao.uep.domain.turma.dto.EntrarTurmaDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.services.CanteiroService;
 import com.gestao.uep.services.FruticulturaConflictException;
 import com.gestao.uep.services.FruticulturaService;
+import com.gestao.uep.services.ModeloCultivoService;
+import com.gestao.uep.services.TurmaService;
 import org.flywaydb.core.Flyway;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -42,6 +46,7 @@ import java.math.BigDecimal;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.util.List;
+import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -54,6 +59,8 @@ class FruticulturaPersistenceIT {
     @Autowired private DataSource dataSource;
     @Autowired private FruticulturaService fruticulturaService;
     @Autowired private CanteiroService canteiroService;
+    @Autowired private TurmaService turmaService;
+    @Autowired private ModeloCultivoService modeloCultivoService;
     @Autowired private UsuarioRepository usuarioRepository;
     @Autowired private CanteiroRepository canteiroRepository;
     @Autowired private QuadraPomarRepository quadraRepository;
@@ -133,14 +140,19 @@ class FruticulturaPersistenceIT {
     void exercitaCrudJpaConcorrenciaOtimistaSoftDeleteEIntegridadeEmPostgres() {
         Usuario profFrut = salvarUsuario("Prof IT Frut", "prof.it.frut@belojardim.ifpe.edu.br",
                 UsuarioRole.PROFESSOR, "fruticultura");
+        String sufixo = UUID.randomUUID().toString().substring(0, 8);
+        String codigoQuadra = "ITQ-" + sufixo.toUpperCase();
+        String canteiroIdCross = "it-oler-cross-" + sufixo;
+        String canteiroCodigoCross = "OL" + sufixo.substring(0, 6).toUpperCase();
+
         Usuario profOler = salvarUsuario("Prof IT Oler", "prof.it.oler@belojardim.ifpe.edu.br",
                 UsuarioRole.PROFESSOR, "olericultura");
-        Usuario alunoA = salvarUsuario("Aluno A", "aluno.a.it@discente.ifpe.edu.br", UsuarioRole.ALUNO, null);
-        Usuario alunoB = salvarUsuario("Aluno B", "aluno.b.it@discente.ifpe.edu.br", UsuarioRole.ALUNO, null);
+        Usuario alunoA = salvarUsuario("Aluno A", "aluno.a." + sufixo + "@discente.ifpe.edu.br", UsuarioRole.ALUNO, null);
+        Usuario alunoB = salvarUsuario("Aluno B", "aluno.b." + sufixo + "@discente.ifpe.edu.br", UsuarioRole.ALUNO, null);
 
         // 1. Criacao com passoX=0 quando colunas=1 (compatibilidade PR #227)
         QuadraPomarInputDTO novaQuadra = new QuadraPomarInputDTO(
-                "ITQ1", "Quadra Integracao", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+                codigoQuadra, "Quadra Integracao", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
                 List.of("Goiaba", "Acerola"), 10, 20, 3, 2,
                 new BigDecimal("15.500"), new BigDecimal("16.000"),
                 new BigDecimal("20.000"), new BigDecimal("20.000"), BigDecimal.ZERO, null
@@ -152,7 +164,7 @@ class FruticulturaPersistenceIT {
 
         // 2. Atualizacao incrementa versao e rejeita versao antiga (409)
         QuadraPomarInputDTO atualizacao = new QuadraPomarInputDTO(
-                "ITQ1", "Quadra Integracao v1", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+                codigoQuadra, "Quadra Integracao v1", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
                 List.of("Goiaba"), 12, 22, 3, 2,
                 new BigDecimal("15.500"), new BigDecimal("16.000"),
                 new BigDecimal("20.000"), new BigDecimal("20.000"), new BigDecimal("2.500"), versaoInicial
@@ -168,12 +180,12 @@ class FruticulturaPersistenceIT {
         // 3. Concorrencia otimista real no PostgreSQL via @Version do Hibernate
         QuadraPomar copia1 = quadraRepository.findAtivaComCulturasById(quadraCriada.id()).orElseThrow();
         QuadraPomar copia2 = quadraRepository.findAtivaComCulturasById(quadraCriada.id()).orElseThrow();
-        copia1.atualizar("ITQ1", "Concorrente 1", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+        copia1.atualizar(codigoQuadra, "Concorrente 1", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
                 List.of("Goiaba"), 12, 22, 3, 2, new BigDecimal("15.500"), new BigDecimal("16.000"),
                 new BigDecimal("20.000"), new BigDecimal("20.000"), BigDecimal.ZERO, profFrut);
         quadraRepository.saveAndFlush(copia1);
 
-        copia2.atualizar("ITQ1", "Concorrente 2", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
+        copia2.atualizar(codigoQuadra, "Concorrente 2", TipoQuadraPomar.FRUTEIRA, TipoFruteira.GOIABA,
                 List.of("Goiaba"), 12, 22, 3, 2, new BigDecimal("15.500"), new BigDecimal("16.000"),
                 new BigDecimal("20.000"), new BigDecimal("20.000"), BigDecimal.ZERO, profFrut);
         assertThatThrownBy(() -> quadraRepository.saveAndFlush(copia2))
@@ -227,18 +239,73 @@ class FruticulturaPersistenceIT {
         );
         assertThat(responsaveis).hasSize(2);
 
-        // Aluno A enxerga apenas a si proprio em responsaveis (privacidade) e nao acessa equipamentos
+        // Aluno A enxerga todo o mapa, mas recebe vinculo apenas na sua quadra (privacidade) e nao acessa equipamentos
         var quadrasDoAlunoA = fruticulturaService.listarQuadras(alunoA);
-        assertThat(quadrasDoAlunoA).singleElement().satisfies(q -> {
-            assertThat(q.id()).isEqualTo(quadraCriada.id());
+        assertThat(quadrasDoAlunoA).hasSizeGreaterThan(1);
+        assertThat(quadrasDoAlunoA).filteredOn(q -> q.id().equals(quadraCriada.id())).singleElement().satisfies(q -> {
             assertThat(q.responsaveis()).extracting(r -> r.id()).containsExactly(alunoA.getId());
         });
+        assertThat(quadrasDoAlunoA).filteredOn(q -> !q.id().equals(quadraCriada.id()))
+                .allSatisfy(q -> {
+                    assertThat(q.responsaveis()).isEmpty();
+                    assertThat(q.plantas()).isEmpty();
+                });
         assertThatThrownBy(() -> fruticulturaService.listarEquipamentos(alunoA))
                 .isInstanceOf(AccessDeniedException.class);
 
+        // Aluno A vinculado pode registrar manejo na propria quadra, mas nao em outra quadra
+        var manejoAluno = fruticulturaService.criarManejo(
+                quadraCriada.id(),
+                new ManejoPomarInputDTO(null, TipoManejoPomar.IRRIGACAO, "Irrigacao registrada pelo aluno",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                alunoA
+        );
+        assertThat(manejoAluno.responsavelId()).isEqualTo(alunoA.getId());
+        // Aluno B (mesma quadra) nao pode remover manejo criado por Aluno A; Aluno A pode remover o proprio
+        assertThatThrownBy(() -> fruticulturaService.removerManejo(manejoAluno.id(), alunoB))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> fruticulturaService.removerManejo(manejo.id(), alunoA))
+                .isInstanceOf(AccessDeniedException.class);
+        fruticulturaService.removerManejo(manejoAluno.id(), alunoA);
+        assertThat(fruticulturaService.listarManejos(quadraCriada.id(), alunoA)).hasSize(1);
+
+        assertThatThrownBy(() -> fruticulturaService.criarManejo(
+                "banana",
+                new ManejoPomarInputDTO(null, TipoManejoPomar.PODA, "Nao autorizado",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                alunoA
+        )).isInstanceOf(AccessDeniedException.class);
+
+        // Aluno matriculado em turma de Fruticultura (sem quadra vinculada) recebe lista vazia e modelos de Fruticultura
+        Usuario alunoTurma = salvarUsuario("Aluno Turma Frut", "aluno.turma." + sufixo + "@discente.ifpe.edu.br",
+                UsuarioRole.ALUNO, null);
+        var turmaFrut = turmaService.criar(profFrut, new CriarTurmaDTO("Fruticultura IT " + sufixo, "2026.2"));
+        turmaService.entrar(alunoTurma, new EntrarTurmaDTO(turmaFrut.codigo()));
+        assertThat(fruticulturaService.listarQuadras(alunoTurma))
+                .isNotEmpty()
+                .allSatisfy(q -> {
+                    assertThat(q.responsaveis()).isEmpty();
+                    assertThat(q.plantas()).isEmpty();
+                });
+        assertThat(modeloCultivoService.listarAtivos(alunoTurma))
+                .allSatisfy(m -> assertThat(m.uep()).isEqualTo("fruticultura"));
+        assertThatThrownBy(() -> fruticulturaService.buscarQuadra(quadraCriada.id(), alunoTurma))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> fruticulturaService.criarManejo(
+                quadraCriada.id(),
+                new ManejoPomarInputDTO(null, TipoManejoPomar.PODA, "Sem vinculo",
+                        Instant.now(), SituacaoManejoPomar.CONCLUIDO),
+                alunoTurma
+        )).isInstanceOf(AccessDeniedException.class);
+
         // Bloqueio cross-UEP: Aluno A (vinculado a Fruticultura) nao pode ser vinculado a Olericultura
+        // nem ingressar em turma de Olericultura
+        var turmaOler = turmaService.criar(profOler, new CriarTurmaDTO("Olericultura IT " + sufixo, "2026.2"));
+        assertThatThrownBy(() -> turmaService.entrar(alunoA, new EntrarTurmaDTO(turmaOler.codigo())))
+                .isInstanceOf(AccessDeniedException.class);
+
         Canteiro canteiroOler = canteiroRepository.saveAndFlush(
-                new Canteiro("it-oler-cross", "OLCR", "Canteiro Cross", "olericultura"));
+                new Canteiro(canteiroIdCross, canteiroCodigoCross, "Canteiro Cross", "olericultura"));
         assertThatThrownBy(() -> canteiroService.substituirResponsaveis(
                 canteiroOler.getId(), new ResponsaveisDTO(List.of(alunoA.getId()), 0L, false), profOler))
                 .isInstanceOf(AccessDeniedException.class);
@@ -246,10 +313,10 @@ class FruticulturaPersistenceIT {
                 .extracting(Usuario::getId)
                 .doesNotContain(alunoA.getId());
 
-        // 6. Soft-delete de quadra libera reutilizacao do codigo ITQ1
+        // 6. Soft-delete de quadra libera reutilizacao do mesmo codigo
         fruticulturaService.removerQuadra(quadraCriada.id(), profFrut);
         var reutilizada = fruticulturaService.criarQuadra(novaQuadra, profFrut);
-        assertThat(reutilizada.codigo()).isEqualTo("ITQ1");
+        assertThat(reutilizada.codigo()).isEqualTo(codigoQuadra);
         assertThat(reutilizada.id()).isNotEqualTo(quadraCriada.id());
 
         // 7. Equipamento: CRUD, @Version e soft-delete

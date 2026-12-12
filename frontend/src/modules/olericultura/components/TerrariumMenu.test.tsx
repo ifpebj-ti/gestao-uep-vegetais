@@ -4,6 +4,7 @@ import { MemoryRouter } from 'react-router-dom';
 import packageJson from '../../../../package.json';
 import { TerrariumMenu } from './TerrariumMenu';
 import { AuthProvider } from '../../../contexts/AuthContext';
+import * as AuthContextModule from '../../../contexts/AuthContext';
 
 describe('TerrariumMenu', () => {
   beforeEach(() => {
@@ -63,7 +64,7 @@ describe('TerrariumMenu', () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
-  it('deve chamar onFocusLocation ao clicar em Irrigação & Reservatório', () => {
+  it('deve exibir Irrigação & Reservatório como Em breve e navegar para a tela em desenvolvimento ao clicar', () => {
     const handleClose = vi.fn();
     const handleFocus = vi.fn();
     renderTerrariumMenu(true, handleClose, handleFocus);
@@ -71,9 +72,56 @@ describe('TerrariumMenu', () => {
     const btnIrrigacao = screen.getByRole('button', {
       name: /irrigação & reservatório/i,
     });
+    expect(btnIrrigacao).toHaveTextContent(/em breve/i);
     fireEvent.click(btnIrrigacao);
 
-    expect(handleFocus).toHaveBeenCalledWith('agua');
+    expect(handleFocus).not.toHaveBeenCalled();
+    expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('deve exibir apenas Meus Canteiros, Mapa da UEP e Sair da Conta para ALUNO de Olericultura', () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno',
+        nome: 'Estudante IFPE',
+        email: 'aluno@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    const handleClose = vi.fn();
+    const handleSelectMode = vi.fn();
+    render(
+      <MemoryRouter initialEntries={['/olericultura/aluno/mapa']}>
+        <TerrariumMenu
+          isOpen={true}
+          onClose={handleClose}
+          alunoViewMode="meus_canteiros"
+          onSelectAlunoViewMode={handleSelectMode}
+        />
+      </MemoryRouter>
+    );
+
+    expect(screen.getByText('Mapa da UEP')).toBeInTheDocument();
+    expect(screen.getByText('Minhas Turmas')).toBeInTheDocument();
+    expect(screen.getByText('Meus Canteiros')).toBeInTheDocument();
+    expect(screen.getByText('Sair da Conta')).toBeInTheDocument();
+
+    expect(screen.queryByText(/Gestão de Canteiros/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/^Colheita$/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Modelos de Culturas/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Irrigação & Reservatório/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Compostagem & Minhocário/i)).not.toBeInTheDocument();
+    expect(screen.queryByText(/Configurações & Layout 3D/i)).not.toBeInTheDocument();
+
+    fireEvent.click(screen.getByText('Mapa da UEP'));
+    expect(handleSelectMode).toHaveBeenCalledWith('mapa_geral');
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });

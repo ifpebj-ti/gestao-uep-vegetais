@@ -11,9 +11,13 @@ import {
   UserCheck,
   X,
   AlertCircle,
+  Menu,
+  Sprout,
 } from 'lucide-react';
 import { CANTEIROS_DATA } from '../../data/horticulturaData';
 import { FichaCampoOlericultura, FichaCampoData } from '../../components/FichaCampoOlericultura';
+import { TerrariumMenu } from '../../components/TerrariumMenu';
+import { APP_CONFIG } from '../../../../config/constants';
 import { Button } from '../../../../components/Button';
 import { BackButton } from '../../../../components/BackButton';
 import { useAuth } from '../../../../contexts/AuthContext';
@@ -235,6 +239,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
   );
 
   // Modal para Aluno Criar Nova Tarefa
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [modalNovaTarefa, setModalNovaTarefa] = useState(false);
   const [tituloTarefa, setTituloTarefa] = useState('');
   const [descTarefa, setDescTarefa] = useState('');
@@ -286,17 +291,48 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
 
   return (
     <div className="min-h-screen bg-[#f4f1e7] text-slate-800 font-sans">
-      {/* Topo / Navegação */}
-      <header className="sticky top-0 z-20 flex h-16 items-center justify-between border-b border-emerald-950/10 bg-white/90 px-4 backdrop-blur-md sm:px-6 shadow-xs">
+      {/* Topo no padrão Fruticultura (Menu + Voltar + Marca) */}
+      <header className="mx-auto flex max-w-5xl items-center justify-between px-4 pt-4 sm:px-6 lg:px-8">
         <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen(true)}
+            aria-label="Abrir menu de navegação do sistema"
+            className="group flex h-11 items-center gap-2 rounded-2xl bg-[#27633b] px-4 text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] hover:scale-105 active:scale-95 transition cursor-pointer"
+            title="Menu do Sistema Terrarium"
+          >
+            <Menu className="h-4 w-4 transition group-hover:rotate-6" />
+            <span className="text-xs font-bold tracking-wider uppercase">Menu</span>
+          </button>
+
           <BackButton to="/olericultura/aluno/mapa" />
+        </div>
+
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-900/10 bg-white/90 px-4 py-2 shadow-sm backdrop-blur-md">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#27633b] to-[#4ade80] text-white shadow-sm">
+            <Sprout className="h-4 w-4" />
+          </div>
+          <div className="text-right">
+            <span className="block text-sm font-bold text-[#27633b] leading-tight">
+              {APP_CONFIG.name}
+            </span>
+            <p className="text-[10px] font-semibold text-emerald-900/70 tracking-wide uppercase">
+              Canteiro {canteiro.codigo} &bull; UEP Olericultura
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8 space-y-6">
+        {/* Cabeçalho do Canteiro */}
+        <section className="flex flex-wrap items-center justify-between gap-4 rounded-3xl border border-stone-200/80 bg-white p-6 shadow-sm">
           <div>
             <div className="flex items-center gap-2">
-              <span className="font-extrabold text-slate-900 text-lg">
+              <span className="font-extrabold text-slate-900 text-xl sm:text-2xl">
                 Canteiro {canteiro.codigo}
               </span>
               <span
-                className="inline-flex items-center gap-1 rounded-full px-2 py-0.5 text-[11px] font-bold"
+                className="inline-flex items-center gap-1 rounded-full px-2.5 py-0.5 text-[11px] font-bold"
                 style={{
                   backgroundColor: `${canteiro.statusColor}18`,
                   color: canteiro.statusColor,
@@ -305,13 +341,11 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
                 {canteiro.statusLabel}
               </span>
             </div>
-            <p className="text-[11px] text-slate-500">
+            <p className="mt-1 text-xs text-slate-500">
               Cultura: <strong>{canteiro.cultura}</strong> {canteiro.variedade && `(${canteiro.variedade})`}
             </p>
           </div>
-        </div>
 
-        <div className="flex items-center gap-2">
           <Button
             type="button"
             variant="primary"
@@ -321,10 +355,8 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
           >
             Adicionar Tarefa
           </Button>
-        </div>
-      </header>
+        </section>
 
-      <main className="mx-auto max-w-5xl p-4 sm:p-6 lg:p-8 space-y-6">
         {/* Card Resumo do Canteiro */}
         <div className="rounded-3xl border border-stone-200/80 bg-white p-6 shadow-sm">
           <div className="grid grid-cols-1 gap-4 sm:grid-cols-3">
@@ -683,6 +715,8 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
           </div>
         </div>
       )}
+
+      <TerrariumMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
     </div>
   );
 };
