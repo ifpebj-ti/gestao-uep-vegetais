@@ -19,6 +19,12 @@
   - Rótulos institucionais genéricos não pessoais (`Terrarium`, `IFPE Campus Belo Jardim`) e geometria neutra do mapa 3D.
 - **Conteúdo proibido no bundle público:** e-mails institucionais reais ou de demonstração (`*@*ifpe.edu.br`), contas de teste, nomes pessoais operacionais, códigos demo (`AGRO-459`, `FRUT-102`), seeds operacionais, IDs previsíveis de seed, regras de promoção de papel por domínio e qualquer credencial, segredo, chave privada ou hash de senha.
 - **Limites com a Issue #218:** o transporte atual mantém JWT via cabeçalho `Authorization: Bearer` em `sessionStorage`/`localStorage`. A decisão e eventual migração para cookies `HttpOnly`/`Secure`/`SameSite` e o threat model de armazenamento no navegador são tratados na Issue #218.
+- A API usa JWT no cabeçalho `Authorization` e `SessionCreationPolicy.STATELESS`. O CSRF continua habilitado com cookie `XSRF-TOKEN` e cabeçalho `X-XSRF-TOKEN` para métodos inseguros; isso não cria uma sessão de autenticação.
+- CORS aceita somente as origens definidas em `CORS_ALLOWED_ORIGINS`, não aceita `*` e limita métodos e cabeçalhos à API. Credenciais são permitidas para que o navegador envie o cookie CSRF de mesma origem.
+- A cadeia aplica `X-Content-Type-Options`, `X-Frame-Options: DENY`, HSTS, política de referrer restritiva e CSP sem conteúdo por padrão. A página backend de confirmação em `/api/auth/confirmacao` usa CSP própria para liberar somente script e chamadas de API de mesma origem, `Referrer-Policy: no-referrer` e `Cache-Control: no-store`.
+- Erros MVC e de Spring Security retornam JSON `{codigo, erro, requestId}` com mensagens seguras. O `requestId` corresponde ao cabeçalho `X-Request-Id`; respostas 401 mantêm `WWW-Authenticate: Bearer` nas rotas protegidas.
+- Confirmações novas usam token versionado no fragmento da URL, removem-no do histórico antes do envio e exigem clique para confirmar por POST com CSRF. Tokens novos expiram em uma hora. O GET legado só consome tokens sem prefixo ainda válidos pela expiração persistida; convites docentes permanecem válidos por 24 horas.
+- `SecurityConfigurationsTest` verifica a lista de origens, rejeição de origem não autorizada, ausência de credenciais e limites de métodos/cabeçalhos. A configuração da cadeia é declarativa e revisada junto ao código.
 
 ## CI/CD e Code Scanning
 

@@ -467,7 +467,7 @@ describe('authService', () => {
         json: async () => ({ codigo: 'EMAIL_NAO_VERIFICADO' }),
       });
       await expect(authService.login({ email: 'a@b.c', senha: '123' })).rejects.toThrow(
-        /confirme seu e-mail institucional/i
+        /e-mail ou senha incorretos/i
       );
 
       // Google 401 e 500

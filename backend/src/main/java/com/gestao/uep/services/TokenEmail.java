@@ -10,7 +10,9 @@ import java.util.HexFormat;
 
 final class TokenEmail {
 
-    static final Duration VALIDADE = Duration.ofHours(24);
+    static final Duration VALIDADE_CONFIRMAR_EMAIL = Duration.ofHours(1);
+    static final Duration VALIDADE_CONVITE = Duration.ofHours(24);
+    private static final String PREFIXO_CONFIRMAR_EMAIL = "ce2_";
 
     private static final SecureRandom RANDOM = new SecureRandom();
 
@@ -21,6 +23,14 @@ final class TokenEmail {
         byte[] bytes = new byte[32];
         RANDOM.nextBytes(bytes);
         return Base64.getUrlEncoder().withoutPadding().encodeToString(bytes);
+    }
+
+    static String gerarConfirmacao() {
+        return PREFIXO_CONFIRMAR_EMAIL + gerar();
+    }
+
+    static boolean ehLegadoConfirmacao(String token) {
+        return token != null && !token.isBlank() && !token.startsWith(PREFIXO_CONFIRMAR_EMAIL);
     }
 
     static String hash(String token) {

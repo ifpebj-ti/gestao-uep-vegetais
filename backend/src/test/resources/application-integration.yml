@@ -8,3 +8,8 @@ spring:
       ddl-auto: validate
   flyway:
     clean-disabled: true
+
+api:
+  security:
+    token:
+      secret: ${JWT_SECRET:integration-only-uep-jwt-secret-2026-12-09}

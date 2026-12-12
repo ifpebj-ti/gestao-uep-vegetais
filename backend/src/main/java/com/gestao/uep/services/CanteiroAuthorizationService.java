@@ -36,20 +36,17 @@ public class CanteiroAuthorizationService {
     }
 
     public boolean eProfessor(Usuario usuario) {
-        return usuario != null
-                && (usuario.getRole() == UsuarioRole.PROFESSOR || eAdmin(usuario));
+        return usuario != null && usuario.getRole() == UsuarioRole.PROFESSOR;
     }
 
     public boolean podeEditar(Canteiro canteiro, Usuario usuario) {
         return podeLer(canteiro, usuario)
-                && (eAdmin(usuario)
-                || (eProfessor(usuario) && mesmaUep(canteiro.getUep(), usuario.getUep()))
+                && ((eProfessor(usuario) && mesmaUep(canteiro.getUep(), usuario.getUep()))
                 || responsavelDoCanteiro(canteiro, usuario));
     }
 
     public boolean podeLer(Canteiro canteiro, Usuario usuario) {
-        if (canteiro == null || usuario == null) return false;
-        if (eAdmin(usuario)) return true;
+        if (canteiro == null || usuario == null || eAdmin(usuario)) return false;
         if (usuario.getRole() == UsuarioRole.PROFESSOR) {
             return mesmaUep(canteiro.getUep(), usuario.getUep());
         }
@@ -68,10 +65,41 @@ public class CanteiroAuthorizationService {
         }
     }
 
+    public boolean podeEntregar(Canteiro canteiro, Usuario usuario) {
+        return canteiro != null
+                && usuario != null
+                && usuario.isEnabled()
+                && responsavelDoCanteiro(canteiro, usuario);
+    }
+
+    public void exigirEntrega(Canteiro canteiro, Usuario usuario) {
+        if (!podeEntregar(canteiro, usuario)) {
+            throw new AccessDeniedException("Somente aluno responsavel pode entregar a ficha");
+        }
+    }
+
+    /**
+     * Aprovação pedagógica de fichas de campo é restrita exclusivamente a PROFESSOR
+     * autorizado na UEP do canteiro. ADMIN não possui acesso pedagógico nem pode aprovar fichas.
+     */
+    public boolean podeAprovarDocente(Canteiro canteiro, Usuario usuario) {
+        return canteiro != null
+                && usuario != null
+                && usuario.isEnabled()
+                && usuario.getId() != null
+                && usuario.getRole() == UsuarioRole.PROFESSOR
+                && mesmaUep(canteiro.getUep(), usuario.getUep());
+    }
+
+    public void exigirAprovacaoDocente(Canteiro canteiro, Usuario usuario) {
+        if (!podeAprovarDocente(canteiro, usuario)) {
+            throw new AccessDeniedException("Somente professor autorizado da UEP pode aprovar a ficha");
+        }
+    }
+
     public void exigirAdministracao(Canteiro canteiro, Usuario usuario) {
-        if (!eAdmin(usuario)
-                && (usuario == null || usuario.getRole() != UsuarioRole.PROFESSOR
-                || !mesmaUep(canteiro == null ? null : canteiro.getUep(), usuario.getUep()))) {
+        if (usuario == null || usuario.getRole() != UsuarioRole.PROFESSOR
+                || !mesmaUep(canteiro == null ? null : canteiro.getUep(), usuario.getUep())) {
             throw new AccessDeniedException("Usuario nao possui permissao administrativa para este canteiro");
         }
     }
@@ -82,9 +110,8 @@ public class CanteiroAuthorizationService {
                 || aluno.getId() == null || !aluno.isEnabled()) {
             return false;
         }
-        if (!eAdmin(operador)
-                && (operador == null || operador.getRole() != UsuarioRole.PROFESSOR
-                || !mesmaUep(canteiro.getUep(), operador.getUep()))) {
+        if (operador == null || operador.getRole() != UsuarioRole.PROFESSOR
+                || !mesmaUep(canteiro.getUep(), operador.getUep())) {
             return false;
         }
         return vinculoService.possuiVinculoCompativelComUep(aluno.getId(), canteiro.getUep());
@@ -92,8 +119,8 @@ public class CanteiroAuthorizationService {
 
     public void exigirModelo(ModeloCultivo modelo, Usuario usuario) {
         if (modelo == null || usuario == null
-                || (!eAdmin(usuario) && (usuario.getRole() != UsuarioRole.PROFESSOR
-                || !mesmaUep(modelo.getUep(), usuario.getUep())))) {
+                || usuario.getRole() != UsuarioRole.PROFESSOR
+                || !mesmaUep(modelo.getUep(), usuario.getUep())) {
             throw new AccessDeniedException("Usuario nao possui acesso a este modelo de cultivo");
         }
     }
@@ -106,9 +133,6 @@ public class CanteiroAuthorizationService {
 
     public String uepParaCriacao(Usuario usuario, String uepInformada) {
         exigirProfessor(usuario);
-        if (eAdmin(usuario)) {
-            return Uep.exigirValida(uepInformada);
-        }
         if (!Uep.valida(usuario.getUep())) {
             throw new AccessDeniedException("Professor sem UEP persistida");
         }

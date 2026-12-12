@@ -4,6 +4,7 @@ import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.dto.LoginDTO;
+import com.gestao.uep.services.AuditoriaService;
 import com.gestao.uep.services.EmailInstitucionalService;
 import jakarta.validation.Validator;
 import org.springframework.boot.ApplicationArguments;
@@ -16,6 +17,7 @@ import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.nio.charset.StandardCharsets;
+import java.util.Map;
 
 @Component
 @Profile("!homologation")
@@ -27,15 +29,18 @@ public class AdminBootstrap implements ApplicationRunner {
     private final EmailInstitucionalService emails;
     private final PasswordEncoder passwordEncoder;
     private final Validator validator;
+    private final AuditoriaService auditoria;
 
     public AdminBootstrap(Environment ambiente, JdbcTemplate jdbc, UsuarioRepository usuarios,
-                          EmailInstitucionalService emails, PasswordEncoder passwordEncoder, Validator validator) {
+                          EmailInstitucionalService emails, PasswordEncoder passwordEncoder, Validator validator,
+                          AuditoriaService auditoria) {
         this.ambiente = ambiente;
         this.jdbc = jdbc;
         this.usuarios = usuarios;
         this.emails = emails;
         this.passwordEncoder = passwordEncoder;
         this.validator = validator;
+        this.auditoria = auditoria;
     }
 
     @Override
@@ -60,6 +65,9 @@ public class AdminBootstrap implements ApplicationRunner {
             throw new IllegalStateException("O e-mail de bootstrap já está em uso por outra conta");
         }
 
-        usuarios.save(new Usuario("Administrador", email, passwordEncoder.encode(senha), UsuarioRole.ADMIN, true));
+        Usuario admin = usuarios.save(new Usuario("Administrador", email, passwordEncoder.encode(senha),
+                UsuarioRole.ADMIN, true));
+        auditoria.registrarSistema("admin.conta.criada", "conta", admin.getId().toString(), null,
+                Map.of("papel", admin.getRole(), "ativo", admin.isAtivo()), "SUCESSO");
     }
 }

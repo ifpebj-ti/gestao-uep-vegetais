@@ -534,7 +534,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
     vi.spyOn(canteiroService, 'getFicha').mockRejectedValue(new Error('sem ficha'));
     vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue({ responsaveis: [], versao: 0 });
     vi.spyOn(canteiroService, 'getAlunos').mockResolvedValue([]);
     vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
 

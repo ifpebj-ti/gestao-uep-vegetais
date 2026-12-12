@@ -49,6 +49,9 @@ public class HistoricoFichaCampo {
     @Column(name = "data_hora", nullable = false)
     private Instant dataHora;
 
+    @Column(name = "ciclo_producao")
+    private Integer cicloProducao;
+
     @OneToMany(mappedBy = "evento", cascade = CascadeType.ALL, orphanRemoval = true)
     private List<AlteracaoFichaCampo> alteracoes = new ArrayList<>();
 

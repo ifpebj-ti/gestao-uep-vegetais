@@ -22,6 +22,12 @@ const rotulosCampos: Record<string, string> = {
   vistoAssinado: 'Visto assinado',
   dataVisto: 'Data do visto',
   parecer: 'Parecer',
+  cicloProducao: 'Ciclo de produção',
+  justificativaDevolucao: 'Justificativa da devolução',
+  dataDevolucao: 'Data da devolução',
+  justificativaReabertura: 'Justificativa da reabertura',
+  dataReabertura: 'Data da reabertura',
+  responsaveis: 'Responsáveis do canteiro',
   areaCanteiroM2: 'Área do canteiro (m²)',
   plantasPorCanteiroValor: 'Quantidade de plantas por canteiro',
   plantasPorHaValor: 'Quantidade de plantas por hectare',
@@ -78,7 +84,7 @@ export const HistoricoFichaTimeline: React.FC<HistoricoFichaTimelineProps> = ({
                 {evento.autorNome} <span className="font-normal text-slate-500">({rotularPapel(evento.autorPapel)})</span>
               </p>
               <time dateTime={evento.dataHora} className="mt-0.5 block text-[11px] text-slate-500">
-                {new Date(evento.dataHora).toLocaleString('pt-BR')}
+                {new Date(evento.dataHora).toLocaleString('pt-BR', { timeZone: 'America/Recife' })}
               </time>
               <ul className="mt-2 space-y-1.5 text-xs">
                 {evento.alteracoes.map((alteracao, alteracaoIndice) => (

@@ -240,7 +240,7 @@ class FruticulturaPersistenceIT {
         Canteiro canteiroOler = canteiroRepository.saveAndFlush(
                 new Canteiro("it-oler-cross", "OLCR", "Canteiro Cross", "olericultura"));
         assertThatThrownBy(() -> canteiroService.substituirResponsaveis(
-                canteiroOler.getId(), new ResponsaveisDTO(List.of(alunoA.getId())), profOler))
+                canteiroOler.getId(), new ResponsaveisDTO(List.of(alunoA.getId()), 0L, false), profOler))
                 .isInstanceOf(AccessDeniedException.class);
         assertThat(usuarioRepository.findAllDisponiveisParaUep(UsuarioRole.ALUNO, "olericultura"))
                 .extracting(Usuario::getId)
