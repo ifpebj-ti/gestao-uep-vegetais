@@ -172,6 +172,7 @@ describe('canteiroService ficha API', () => {
     expect(getSpy).toHaveBeenCalledWith('/modelos-cultivo');
 
     await canteiroService.updateModeloCultivo('m-1', {
+      versao: 0,
       cultura: 'Alface',
       variedade: 'Crespa',
       espacamentoLinhasM: 0.25,
@@ -191,7 +192,11 @@ describe('canteiroService ficha API', () => {
     await canteiroService.getAlunos();
     expect(getSpy).toHaveBeenCalledWith('/usuarios/alunos');
 
-    await canteiroService.saveResponsaveis('c-99', ['a-1', 'a-2']);
-    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-99/responsaveis', { alunoIds: ['a-1', 'a-2'] });
+    await canteiroService.saveResponsaveis('c-99', ['a-1', 'a-2'], 0);
+    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-99/responsaveis', {
+      alunoIds: ['a-1', 'a-2'],
+      versao: 0,
+      confirmarRemocao: false,
+    });
   });
 });
