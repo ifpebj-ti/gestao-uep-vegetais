@@ -17,7 +17,9 @@ import com.gestao.uep.services.EmailVerificationTokenService;
 import com.gestao.uep.services.GoogleAuthenticationException;
 import com.gestao.uep.services.GoogleIdentity;
 import com.gestao.uep.services.GoogleIdentityService;
+import com.gestao.uep.services.RateLimitService;
 import com.gestao.uep.services.TokenService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -25,8 +27,10 @@ import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.mail.MailException;
 import org.springframework.security.authentication.AuthenticationManager;
+import org.springframework.security.authentication.BadCredentialsException;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.security.core.AuthenticationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.security.web.csrf.CsrfToken;
 import org.springframework.transaction.annotation.Transactional;
@@ -43,6 +47,7 @@ import java.nio.charset.StandardCharsets;
 import java.util.LinkedHashMap;
 import java.util.Map;
 import java.util.UUID;
+import java.time.Duration;
 
 /**
  * Controller REST para autenticacao e verificacao de usuarios.
@@ -66,6 +71,7 @@ public class AuthController {
     private final EmailVerificationTokenService verificationTokenService;
     private final EmailService emailService;
     private final GoogleIdentityService googleIdentityService;
+    private final RateLimitService rateLimitService;
     private final AuditoriaService auditoria;
     private final TransactionOperations transacoes;
 
@@ -78,6 +84,7 @@ public class AuthController {
             EmailVerificationTokenService verificationTokenService,
             EmailService emailService,
             GoogleIdentityService googleIdentityService,
+            RateLimitService rateLimitService,
             AuditoriaService auditoria,
             TransactionOperations transacoes
     ) {
@@ -89,6 +96,7 @@ public class AuthController {
         this.verificationTokenService = verificationTokenService;
         this.emailService = emailService;
         this.googleIdentityService = googleIdentityService;
+        this.rateLimitService = rateLimitService;
         this.auditoria = auditoria;
         this.transacoes = transacoes;
     }
@@ -101,25 +109,42 @@ public class AuthController {
     }
 
     @PostMapping("/login")
-    public ResponseEntity<LoginResponseDTO> login(@RequestBody @Valid LoginDTO dados) {
+    public ResponseEntity<LoginResponseDTO> login(@RequestBody @Valid LoginDTO dados, HttpServletRequest request) {
+        String email = emailInstitucionalService.normalizar(dados.email());
+        rateLimitService.requireAllowed("auth-login", clientIp(request), email,
+                30, 10, Duration.ofMinutes(15));
         if (dados.senha().getBytes(StandardCharsets.UTF_8).length > 72) {
+            rateLimitService.recordLoginFailure(email);
             throw new IllegalArgumentException("A senha deve ter no máximo 72 bytes em UTF-8");
         }
         var usernamePassword = new UsernamePasswordAuthenticationToken(
-                emailInstitucionalService.normalizar(dados.email()), dados.senha()
+                email, dados.senha()
         );
 
-        var auth = authenticationManager.authenticate(usernamePassword);
+        final org.springframework.security.core.Authentication auth;
+        try {
+            auth = authenticationManager.authenticate(usernamePassword);
+        } catch (AuthenticationException exception) {
+            rateLimitService.recordLoginFailure(email);
+            throw new BadCredentialsException("Credenciais invalidas");
+        }
         var usuario = (Usuario) auth.getPrincipal();
+        rateLimitService.recordLoginSuccess(email);
 
         String token = tokenService.gerarToken(usuario);
 
         return respostaLogin(usuario, token);
     }
 
+    public ResponseEntity<LoginResponseDTO> login(LoginDTO dados) {
+        return login(dados, null);
+    }
+
     @PostMapping("/login/google")
     @Transactional
-    public ResponseEntity<?> loginComGoogle(@RequestBody @Valid GoogleLoginDTO dados) {
+    public ResponseEntity<?> loginComGoogle(@RequestBody @Valid GoogleLoginDTO dados, HttpServletRequest request) {
+        rateLimitService.requireAllowed("auth-google-login", clientIp(request), null,
+                30, 30, Duration.ofMinutes(15));
         final GoogleIdentity identidade;
         try {
             identidade = googleIdentityService.validar(dados.credential());
@@ -185,28 +210,55 @@ public class AuthController {
         return respostaLogin(usuario, tokenService.gerarToken(usuario));
     }
 
+    public ResponseEntity<?> loginComGoogle(GoogleLoginDTO dados) {
+        return loginComGoogle(dados, null);
+    }
+
     @PostMapping("/registrar")
-    public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados) {
+    public ResponseEntity<?> registrar(@RequestBody @Valid RegistroDTO dados, HttpServletRequest request) {
+        rateLimitService.requireAllowed("auth-register", clientIp(request), null,
+                20, 20, Duration.ofHours(1));
         return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_CADASTRO_PUBLICO));
     }
 
+    public ResponseEntity<?> registrar(RegistroDTO dados) {
+        return registrar(dados, null);
+    }
+
     @GetMapping("/confirmar-email")
-    public ResponseEntity<?> confirmarEmailLegado(@RequestParam(required = false) String token) {
+    public ResponseEntity<?> confirmarEmailLegado(@RequestParam(required = false) String token,
+                                                  HttpServletRequest request) {
+        rateLimitService.requireAllowed("auth-confirm", clientIp(request), null,
+                60, 10, Duration.ofMinutes(15));
         verificationTokenService.confirmarLegado(token);
         return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
     }
 
+    public ResponseEntity<?> confirmarEmailLegado(String token) {
+        return confirmarEmailLegado(token, null);
+    }
+
     @PostMapping("/confirmar-email")
-    public ResponseEntity<?> confirmarEmail(@RequestBody @Valid ConfirmacaoEmailDTO dados) {
+    public ResponseEntity<?> confirmarEmail(@RequestBody @Valid ConfirmacaoEmailDTO dados,
+                                            HttpServletRequest request) {
+        rateLimitService.requireAllowed("auth-confirm", clientIp(request), null,
+                60, 10, Duration.ofMinutes(15));
         verificationTokenService.confirmar(dados.token());
         return ResponseEntity.ok(Map.of("message", "E-mail confirmado com sucesso"));
     }
 
+    public ResponseEntity<?> confirmarEmail(ConfirmacaoEmailDTO dados) {
+        return confirmarEmail(dados, null);
+    }
+
     @PostMapping("/reenviar-confirmacao")
     public ResponseEntity<?> reenviarConfirmacao(
-            @RequestBody @Valid ReenvioConfirmacaoDTO dados, @AuthenticationPrincipal Usuario ator
+            @RequestBody @Valid ReenvioConfirmacaoDTO dados, @AuthenticationPrincipal Usuario ator,
+            HttpServletRequest request
     ) {
         String email = emailInstitucionalService.normalizar(dados.email());
+        rateLimitService.requireAllowed("auth-resend-confirmation", clientIp(request), email,
+                20, 3, Duration.ofHours(1));
         boolean dominioDeCadastroPublico = emailInstitucionalService.identificarPapel(email).isPresent();
         if (!dominioDeCadastroPublico && !emailInstitucionalService.aceitaEmailDocenteAdministrativo(email)) {
             return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
@@ -228,6 +280,10 @@ public class AuthController {
         }
 
         return ResponseEntity.accepted().body(Map.of("message", RESPOSTA_REENVIO));
+    }
+
+    public ResponseEntity<?> reenviarConfirmacao(ReenvioConfirmacaoDTO dados, Usuario ator) {
+        return reenviarConfirmacao(dados, ator, null);
     }
 
     @GetMapping("/me")
@@ -283,5 +339,9 @@ public class AuthController {
         return ResponseEntity.ok(
                 new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(), usuario.getUep())
         );
+    }
+
+    private String clientIp(HttpServletRequest request) {
+        return request == null ? "unknown" : rateLimitService.clientIp(request);
     }
 }

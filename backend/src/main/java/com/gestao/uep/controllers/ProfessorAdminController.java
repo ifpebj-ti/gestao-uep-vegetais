@@ -5,6 +5,8 @@ import com.gestao.uep.domain.usuario.dto.DadosProfessorDTO;
 import com.gestao.uep.domain.usuario.dto.ProfessorAdminDTO;
 import com.gestao.uep.services.ProfessorAdminService;
 import com.gestao.uep.services.ProfessorAdminService.ResultadoAlteracao;
+import com.gestao.uep.services.RateLimitService;
+import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
@@ -22,15 +24,22 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
 import java.util.UUID;
+import java.time.Duration;
 
 @RestController
 @RequestMapping("/api/admin/professores")
 public class ProfessorAdminController {
 
     private final ProfessorAdminService professores;
+    private final RateLimitService rateLimitService;
 
     public ProfessorAdminController(ProfessorAdminService professores) {
+        this(professores, null);
+    }
+
+    public ProfessorAdminController(ProfessorAdminService professores, RateLimitService rateLimitService) {
         this.professores = professores;
+        this.rateLimitService = rateLimitService;
     }
 
     @GetMapping
@@ -40,16 +49,19 @@ public class ProfessorAdminController {
 
     @PostMapping
     public ResponseEntity<RespostaAlteracao> criar(
-            @AuthenticationPrincipal Usuario administrador, @RequestBody @Valid DadosProfessorDTO dados
+            @AuthenticationPrincipal Usuario administrador, @RequestBody @Valid DadosProfessorDTO dados,
+            HttpServletRequest request
     ) {
+        limitarEnvioDeEmail(administrador, request, dados.email());
         return responderAlteracao(professores.criar(administrador, dados), HttpStatus.CREATED);
     }
 
     @PutMapping("/{id}")
     public ResponseEntity<RespostaAlteracao> atualizar(
             @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id,
-            @RequestBody @Valid DadosProfessorDTO dados
+            @RequestBody @Valid DadosProfessorDTO dados, HttpServletRequest request
     ) {
+        limitarEnvioDeEmail(administrador, request, dados.email());
         return responderAlteracao(professores.atualizar(administrador, id, dados), HttpStatus.OK);
     }
 
@@ -63,8 +75,9 @@ public class ProfessorAdminController {
 
     @PostMapping("/{id}/reenviar-convite")
     public ResponseEntity<RespostaAlteracao> reenviarConvite(
-            @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id
+            @AuthenticationPrincipal Usuario administrador, @PathVariable UUID id, HttpServletRequest request
     ) {
+        limitarEnvioDeEmail(administrador, request, id.toString());
         return responderAlteracao(professores.reenviarConvite(administrador, id), HttpStatus.OK);
     }
 
@@ -89,6 +102,18 @@ public class ProfessorAdminController {
                 ? "Os dados foram salvos, mas o convite não pôde ser enviado. Use Reenviar convite."
                 : "Os dados foram salvos, mas o e-mail de confirmação não pôde ser enviado. Solicite o reenvio para o novo endereço.";
         return ResponseEntity.accepted().body(new RespostaAlteracao(professor, false, mensagem));
+    }
+
+    private void limitarEnvioDeEmail(Usuario administrador, HttpServletRequest request, String destino) {
+        if (rateLimitService == null) {
+            return;
+        }
+        rateLimitService.requireAllowed("admin-email", rateLimitService.clientIp(request), destino,
+                60, 10, Duration.ofHours(1));
+        if (administrador != null && administrador.getId() != null) {
+            rateLimitService.requireAllowed("admin-email-admin", administrador.getId().toString(),
+                    50, Duration.ofHours(1));
+        }
     }
 
     public record AlterarUepDTO(@NotBlank(message = "Informe a UEP do professor") String uep) {
