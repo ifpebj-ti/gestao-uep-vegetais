@@ -1,4 +1,4 @@
-import React, { useCallback, useEffect, useState } from 'react';
+import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { useParams, useNavigate } from 'react-router-dom';
 import { CANTEIROS_DATA, CanteiroData, obterSetorPorCultura } from '../../data/horticulturaData';
 import {
@@ -22,6 +22,7 @@ import { HistoricoFichaTimeline } from '../../components/HistoricoFichaTimeline'
 import {
   AlunoResumo,
   FichaCampoApi,
+  FichaCampoCicloApi,
   HistoricoFichaCampoApi,
   ModeloCultivoApi,
   canteiroService,
@@ -60,6 +61,7 @@ export const CanteiroDetailPage: React.FC = () => {
       : 'aluno';
   const backPath = profile === 'aluno' ? '/olericultura/aluno/mapa' : '/mapa';
   const [fichaInicial, setFichaInicial] = useState<FichaCampoData | null>(null);
+  const [ciclosArquivados, setCiclosArquivados] = useState<FichaCampoCicloApi[]>([]);
   const [podeEditar, setPodeEditar] = useState(false);
   const [carregandoFicha, setCarregandoFicha] = useState(false);
   const [erroFicha, setErroFicha] = useState('');
@@ -67,6 +69,8 @@ export const CanteiroDetailPage: React.FC = () => {
   const [alunos, setAlunos] = useState<AlunoResumo[]>([]);
   const [idsResponsaveis, setIdsResponsaveis] = useState<string[]>([]);
   const [salvandoEquipe, setSalvandoEquipe] = useState(false);
+  const salvandoEquipeRef = useRef(false);
+  const [versaoEquipe, setVersaoEquipe] = useState(0);
   const [mensagemEquipe, setMensagemEquipe] = useState('');
   const [modelosCultivo, setModelosCultivo] = useState<ModeloCultivoApi[]>([]);
   const [modeloSelecionado, setModeloSelecionado] = useState<ModeloCultivoApi | null>(null);
@@ -124,7 +128,15 @@ export const CanteiroDetailPage: React.FC = () => {
       dataVisto: dados.dataVisto || undefined,
       parecer: dados.parecer || undefined,
     },
+    cicloProducao: dados.cicloProducao,
+    justificativaDevolucao: dados.justificativaDevolucao,
+    dataDevolucao: dados.dataDevolucao,
+    justificativaReabertura: dados.justificativaReabertura,
+    dataReabertura: dados.dataReabertura,
     persistida: dados.persistida,
+    podeAprovar: dados.podeAprovar,
+    podeDevolver: dados.podeDevolver,
+    podeReabrir: dados.podeReabrir,
     updatedAt: dados.updatedAt,
     updatedBy: dados.updatedBy,
     modeloCultivoId: dados.modeloCultivoId,
@@ -164,11 +176,18 @@ export const CanteiroDetailPage: React.FC = () => {
       })
       .finally(() => { if (ativo) setCarregandoHistoricoFicha(false); });
 
+    if (typeof canteiroService.getCiclos === 'function') {
+      canteiroService.getCiclos(id)
+        .then((ciclos) => { if (ativo && Array.isArray(ciclos)) setCiclosArquivados(ciclos); })
+        .catch(() => { if (ativo) setCiclosArquivados([]); });
+    }
+
       canteiroService.getResponsaveis(id)
-        .then((atuais) => {
+        .then((estado) => {
           if (!ativo) return;
-          setResponsaveis(atuais);
-          setIdsResponsaveis(atuais.map((aluno) => aluno.id));
+          setResponsaveis(estado.responsaveis);
+          setIdsResponsaveis(estado.responsaveis.map((aluno) => aluno.id));
+          setVersaoEquipe(estado.versao);
         })
         .catch(() => {
           if (ativo) setResponsaveis([]);
@@ -228,6 +247,39 @@ export const CanteiroDetailPage: React.FC = () => {
     await carregarHistoricoFicha(id);
   };
 
+  const entregarFicha = async () => {
+    if (!id) return;
+    const entregue = await canteiroService.entregarFicha(id);
+    setFichaInicial(converterFicha(entregue));
+    await carregarHistoricoFicha(id);
+  };
+
+  const aprovarFicha = async (parecer: string) => {
+    if (!id) return;
+    const aprovada = await canteiroService.aprovarFicha(id, parecer);
+    setFichaInicial(converterFicha(aprovada));
+    await carregarHistoricoFicha(id);
+  };
+
+  const devolverFicha = async (justificativa: string) => {
+    if (!id) return;
+    const devolvida = await canteiroService.devolverFicha(id, justificativa);
+    setFichaInicial(converterFicha(devolvida));
+    await carregarHistoricoFicha(id);
+  };
+
+  const reabrirFicha = async (justificativa: string) => {
+    if (!id) return;
+    const reaberta = await canteiroService.reabrirFicha(id, justificativa);
+    setFichaInicial(converterFicha(reaberta));
+    await carregarHistoricoFicha(id);
+    if (typeof canteiroService.getCiclos === 'function') {
+      canteiroService.getCiclos(id)
+        .then((ciclos) => { if (Array.isArray(ciclos)) setCiclosArquivados(ciclos); })
+        .catch(() => {});
+    }
+  };
+
   const salvarModelo = async (modelo: ModeloCultivoApi) => {
     const atualizado = await canteiroService.updateModeloCultivo(modelo.id, modelo);
     setModelosCultivo((atuais) => atuais.map((item) => item.id === atualizado.id ? atualizado : item));
@@ -235,16 +287,32 @@ export const CanteiroDetailPage: React.FC = () => {
   };
 
   const salvarEquipe = async () => {
-    if (!id || idsResponsaveis.length > 3) return;
+    if (!id || idsResponsaveis.length > 3 || salvandoEquipeRef.current) return;
+    const removidos = responsaveis.filter((aluno) => !idsResponsaveis.includes(aluno.id)).length;
+    const remocaoTotal = responsaveis.length > 0 && idsResponsaveis.length === 0;
+    const confirmarRemocao = removidos > 1 || remocaoTotal;
+    if (confirmarRemocao && !window.confirm(`Confirma a remoção de ${removidos} responsáveis desta equipe?`)) return;
+    salvandoEquipeRef.current = true;
     setSalvandoEquipe(true);
     setMensagemEquipe('');
     try {
-      await canteiroService.saveResponsaveis(id, idsResponsaveis);
-      setResponsaveis(alunos.filter((aluno) => idsResponsaveis.includes(aluno.id)));
+      const estado = await canteiroService.saveResponsaveis(id, idsResponsaveis, versaoEquipe, confirmarRemocao);
+      setResponsaveis(estado.responsaveis);
+      setIdsResponsaveis(estado.responsaveis.map((aluno) => aluno.id));
+      setVersaoEquipe(estado.versao);
       setMensagemEquipe('Equipe responsável salva com sucesso.');
     } catch (erro) {
+      if (erro instanceof ApiError && erro.status === 409) {
+        const estado = await canteiroService.getResponsaveis(id).catch(() => null);
+        if (estado) {
+          setResponsaveis(estado.responsaveis);
+          setIdsResponsaveis(estado.responsaveis.map((aluno) => aluno.id));
+          setVersaoEquipe(estado.versao);
+        }
+      }
       setMensagemEquipe(erro instanceof Error ? erro.message : 'Não foi possível salvar a equipe.');
     } finally {
+      salvandoEquipeRef.current = false;
       setSalvandoEquipe(false);
     }
   };
@@ -499,8 +567,16 @@ export const CanteiroDetailPage: React.FC = () => {
               canteiro={canteiro}
               perfil={profile}
               fichaInicial={fichaInicial}
+              ciclosArquivados={ciclosArquivados}
               podeEditar={user ? podeEditar : false}
               onSalvar={user ? salvarFicha : undefined}
+              onEntregar={user && profile === 'aluno' ? entregarFicha : undefined}
+              onDevolver={user && profile === 'professor' ? devolverFicha : undefined}
+              onAprovar={user && profile === 'professor' ? aprovarFicha : undefined}
+              onReabrir={user && profile === 'professor' ? reabrirFicha : undefined}
+              podeAprovar={Boolean(user && profile === 'professor' && fichaInicial?.podeAprovar)}
+              podeDevolver={Boolean(user && profile === 'professor' && fichaInicial?.podeDevolver)}
+              podeReabrir={Boolean(user && profile === 'professor' && fichaInicial?.podeReabrir)}
               modelosCultivo={modelosCultivo}
               onSalvarModelo={profile === 'professor' ? salvarModelo : undefined}
               onModeloSelecionado={setModeloSelecionado}

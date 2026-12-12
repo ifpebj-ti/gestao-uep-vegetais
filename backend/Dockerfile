@@ -43,8 +43,8 @@ WORKDIR /app
 # Atualiza os pacotes de segurança da base Ubuntu (ex.: glibc/libc6/libc-bin/locales)
 # e limpa caches/índices do APT na mesma camada para manter a imagem enxuta e atualizada.
 RUN apt-get update \
+    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget libc-bin libc6 locales \
     && DEBIAN_FRONTEND=noninteractive apt-get dist-upgrade -y --no-install-recommends \
-    && DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends wget \
     && apt-get autoremove -y --purge \
     && apt-get clean \
     && rm -rf /var/lib/apt/lists/*

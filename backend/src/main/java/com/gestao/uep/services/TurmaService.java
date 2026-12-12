@@ -14,8 +14,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.security.SecureRandom;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.Objects;
+import java.util.UUID;
 
 @Service
 public class TurmaService {
@@ -24,10 +28,12 @@ public class TurmaService {
 
     private final TurmaRepository turmaRepository;
     private final UsuarioRepository usuarioRepository;
+    private final AuditoriaService auditoria;
 
-    public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository) {
+    public TurmaService(TurmaRepository turmaRepository, UsuarioRepository usuarioRepository, AuditoriaService auditoria) {
         this.turmaRepository = turmaRepository;
         this.usuarioRepository = usuarioRepository;
+        this.auditoria = auditoria;
     }
 
     @Transactional
@@ -39,23 +45,27 @@ public class TurmaService {
         turma.setProfessor(professor);
         turma.setUep(professor.getUep());
         turma.setAnoSemestre(dados.anoSemestre().trim());
-        return TurmaDTO.from(turmaRepository.save(turma));
+        Turma salva = turmaRepository.save(turma);
+        auditoria.registrar(professor, "turma.criada", "turma", salva.getId().toString(), null, Map.of(
+                "professorId", professor.getId(),
+                "uep", salva.getUep(),
+                "anoSemestre", salva.getAnoSemestre()
+        ), "SUCESSO");
+        return TurmaDTO.from(salva);
     }
 
     @Transactional(readOnly = true)
     public List<TurmaDTO> listar(Usuario usuario) {
         if (usuario == null) throw new AccessDeniedException("Usuário não autenticado");
         List<Turma> turmas;
-        if (usuario.getRole() == UsuarioRole.ADMIN) {
-            turmas = turmaRepository.findAllByOrderByCriadaEmDesc();
-        } else if (usuario.getRole() == UsuarioRole.PROFESSOR) {
+        if (usuario.getRole() == UsuarioRole.PROFESSOR) {
             turmas = Uep.valida(usuario.getUep())
                     ? turmaRepository.findAllByProfessorIdAndUepOrderByCriadaEmDesc(usuario.getId(), usuario.getUep())
                     : List.of();
         } else if (usuario.getRole() == UsuarioRole.ALUNO) {
             turmas = turmaRepository.findAllByAlunos_IdOrderByCriadaEmDesc(usuario.getId());
         } else {
-            throw new AccessDeniedException("Acesso restrito a professores, alunos e administradores");
+            throw new AccessDeniedException("Acesso restrito a professores e alunos");
         }
         return turmas.stream().map(TurmaDTO::from).toList();
     }
@@ -75,10 +85,27 @@ public class TurmaService {
         if (!Uep.valida(turma.getUep())) {
             throw new IllegalStateException("Turma com UEP inválida");
         }
+        String uepAnterior = aluno.getUep();
         aluno.alterarUep(turma.getUep());
-        turma.getAlunos().add(aluno);
+        boolean novoVinculo = turma.getAlunos().add(aluno);
         usuarioRepository.save(aluno);
-        return TurmaDTO.from(turmaRepository.save(turma));
+        Turma salva = turmaRepository.save(turma);
+        if (novoVinculo || !Objects.equals(uepAnterior, aluno.getUep())) {
+            auditoria.registrar(alunoAutenticado, "turma.aluno.vinculado", "turma", salva.getId().toString(),
+                    estadoVinculo(salva, aluno.getId(), uepAnterior, !novoVinculo),
+                    estadoVinculo(salva, aluno.getId(), aluno.getUep(), true), "SUCESSO");
+        }
+        return TurmaDTO.from(salva);
+    }
+
+    private Map<String, Object> estadoVinculo(Turma turma, UUID alunoId, String alunoUep, boolean vinculado) {
+        Map<String, Object> estado = new LinkedHashMap<>();
+        estado.put("alunoId", alunoId);
+        estado.put("uep", turma.getUep());
+        estado.put("anoSemestre", turma.getAnoSemestre());
+        estado.put("alunoUep", alunoUep);
+        estado.put("vinculado", vinculado);
+        return estado;
     }
 
     private void exigirProfessor(Usuario usuario) {

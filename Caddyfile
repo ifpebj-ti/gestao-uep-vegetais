@@ -1,3 +1,12 @@
 terrarium-uep.duckdns.org {
-    reverse_proxy frontend:80
+    header >Strict-Transport-Security "max-age=31536000; includeSubDomains"
+
+    @api path /api /api/*
+    handle @api {
+        reverse_proxy backend:8080
+    }
+
+    handle {
+        reverse_proxy frontend:80
+    }
 }

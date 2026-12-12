@@ -2,18 +2,25 @@ package com.gestao.uep.controllers;
 
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
 import com.gestao.uep.domain.canteiro.dto.AtualizarFichaCampoDTO;
+import com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroDetalheDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.DevolverFichaCampoDTO;
+import com.gestao.uep.domain.canteiro.dto.FichaCampoCicloDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.HistoricoFichaCampoDTO;
+import com.gestao.uep.domain.canteiro.dto.ReabrirFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
+import com.gestao.uep.domain.canteiro.dto.ResponsaveisRespostaDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.services.CanteiroService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PutMapping;
+import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
@@ -59,6 +66,14 @@ public class CanteiroController {
         return service.buscarHistorico(id, usuario);
     }
 
+    @GetMapping("/{id}/ciclos")
+    public List<FichaCampoCicloDTO> listarCiclos(
+            @PathVariable String id,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.listarCiclos(id, usuario);
+    }
+
     @PutMapping("/{id}/ficha")
     public FichaCampoDTO atualizarFicha(
             @PathVariable String id,
@@ -68,23 +83,55 @@ public class CanteiroController {
         return service.atualizarFicha(id, dados, usuario);
     }
 
-    @GetMapping("/{id}/responsaveis")
-    public List<AlunoResumoDTO> listarResponsaveis(
+    @PostMapping("/{id}/ficha/entrega")
+    public FichaCampoDTO entregarFicha(
             @PathVariable String id,
             @AuthenticationPrincipal Usuario usuario
     ) {
-        service.buscarDetalhe(id, usuario);
-        return service.responsaveis(id).stream().map(AlunoResumoDTO::from).toList();
+        return service.entregarFicha(id, usuario);
+    }
+
+    @PostMapping("/{id}/ficha/devolucao")
+    public FichaCampoDTO devolverFicha(
+            @PathVariable String id,
+            @RequestBody @Valid DevolverFichaCampoDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.devolverFicha(id, dados, usuario);
+    }
+
+    @PostMapping("/{id}/ficha/aprovacao")
+    public FichaCampoDTO aprovarFicha(
+            @PathVariable String id,
+            @RequestBody @Valid AprovarFichaCampoDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.aprovarFicha(id, dados, usuario);
+    }
+
+    @PostMapping("/{id}/ficha/reabertura")
+    public FichaCampoDTO reabrirFicha(
+            @PathVariable String id,
+            @RequestBody @Valid ReabrirFichaCampoDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.reabrirFicha(id, dados, usuario);
+    }
+
+    @GetMapping("/{id}/responsaveis")
+    public ResponsaveisRespostaDTO listarResponsaveis(
+            @PathVariable String id,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.buscarResponsaveis(id, usuario);
     }
 
     @PutMapping("/{id}/responsaveis")
-    public List<AlunoResumoDTO> substituirResponsaveis(
+    public ResponseEntity<ResponsaveisRespostaDTO> substituirResponsaveis(
             @PathVariable String id,
-            @RequestBody ResponsaveisDTO dados,
+            @RequestBody @Valid ResponsaveisDTO dados,
             @AuthenticationPrincipal Usuario usuario
     ) {
-        return service.substituirResponsaveis(id, dados, usuario).stream()
-                .map(AlunoResumoDTO::from)
-                .toList();
+        return ResponseEntity.ok(service.substituirResponsaveisComResposta(id, dados, usuario));
     }
 }
