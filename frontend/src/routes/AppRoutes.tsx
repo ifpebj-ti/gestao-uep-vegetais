@@ -4,6 +4,7 @@ import { AuthProvider } from '../contexts/AuthContext';
 import { UepProvider } from '../contexts/UepContext';
 import { ProtectedRoute } from './ProtectedRoute';
 import { LoginPage } from '../modules/auth/pages/LoginPage';
+import { TrocaSenhaInicialPage } from '../modules/auth/pages/TrocaSenhaInicialPage';
 import { AdminDashboardPage } from '../modules/admin/pages/AdminDashboardPage';
 import { AlunoMapaPage } from '../modules/olericultura/pages/aluno/AlunoMapaPage';
 import { AlunoCanteiroDetailPage } from '../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage';
@@ -68,6 +69,9 @@ export default function AppRoutes() {
               {/* Autenticação */}
               <Route path="/" element={<Navigate to="/login" replace />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/troca-senha-inicial" element={<TrocaSenhaInicialPage />} />
+              </Route>
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage />} />
               <Route path="/aceitar-convite" element={<AcceptInvitationPage />} />

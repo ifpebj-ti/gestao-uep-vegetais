@@ -11,6 +11,7 @@ public record LoginResponseDTO(
         String nome,
         String email,
         UsuarioRole role,
-        String uep
+        String uep,
+        boolean trocaSenhaObrigatoria
 ) {
 }

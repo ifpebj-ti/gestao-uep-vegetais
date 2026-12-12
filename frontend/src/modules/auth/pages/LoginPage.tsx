@@ -16,6 +16,7 @@ interface LoginPageProps {
 
 interface LocationState {
     from?: { pathname: string };
+    passwordChanged?: boolean;
 }
 
 const LEGACY_OLERICULTURA_PROFESSOR_PREFIXES = [
@@ -109,6 +110,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const didNavigateStepsRef = useRef(false);
 
     useEffect(() => {
+        if ((location.state as LocationState | null)?.passwordChanged) {
+            setSuccessMessage('Senha alterada. Entre com sua nova senha para continuar.');
+        }
+    }, [location.state]);
+
+    useEffect(() => {
         return () => {
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
         };
@@ -137,6 +144,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     };
 
     const redirectAfterLogin = (user: UserSession) => {
+        if (user.trocaSenhaObrigatoria) {
+            navigate('/troca-senha-inicial', { replace: true });
+            return;
+        }
         const role = identifyRoleByEmail(user.email, user.role);
 
         // O Admin só tem acesso ao painel de administração (/admin) e não ao mapa

@@ -88,4 +88,17 @@ class UsuarioTest {
         assertThatThrownBy(() -> professor.alterarUep(null))
                 .isInstanceOf(IllegalArgumentException.class);
     }
+
+    @Test
+    void trocaInicialDeSenhaRevogaSessoesELiberaConta() {
+        Usuario usuario = new Usuario("Admin", "admin@belojardim.ifpe.edu.br", "hash", UsuarioRole.ADMIN);
+        usuario.exigirTrocaSenhaInicial();
+
+        assertThat(usuario.isTrocaSenhaObrigatoria()).isTrue();
+        usuario.concluirTrocaSenhaInicial("novo-hash");
+
+        assertThat(usuario.isTrocaSenhaObrigatoria()).isFalse();
+        assertThat(usuario.getPassword()).isEqualTo("novo-hash");
+        assertThat(usuario.getVersaoSessao()).isEqualTo(1);
+    }
 }
