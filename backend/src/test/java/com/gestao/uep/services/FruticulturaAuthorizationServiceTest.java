@@ -205,13 +205,18 @@ class FruticulturaAuthorizationServiceTest {
     }
 
     @Test
-    void adminTemAcessoTransversal() {
+    void adminNaoPossuiAcessoPedagogicoAFruticultura() {
         Usuario admin = new Usuario("Admin", "admin@ifpe.edu.br", "hash", UsuarioRole.ADMIN);
 
-        assertThat(service.podeLer(quadra, admin)).isTrue();
-        assertThat(service.podeEditar(quadra, admin)).isTrue();
-        assertThatCode(() -> service.exigirAcessoEquipamentos(admin)).doesNotThrowAnyException();
-        assertThatCode(() -> service.exigirAcessoQuadraPorId("banana", admin)).doesNotThrowAnyException();
+        assertThat(service.podeAcessarPomar(admin)).isFalse();
+        assertThat(service.podeLer(quadra, admin)).isFalse();
+        assertThat(service.podeEditar(quadra, admin)).isFalse();
+        assertThatThrownBy(() -> service.exigirAcessoEquipamentos(admin))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAcessoQuadraPorId("banana", admin))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirEdicaoFruticultura(admin))
+                .isInstanceOf(AccessDeniedException.class);
     }
 
     private Usuario professorComUep(String uep) {

@@ -30,6 +30,7 @@ import { HistoricoFichaTimeline } from '../../components/HistoricoFichaTimeline'
 import {
   canteiroService,
   FichaCampoApi,
+  FichaCampoCicloApi,
   HistoricoFichaCampoApi,
   ModeloCultivoApi,
 } from '../../../../services/canteiroService';
@@ -90,6 +91,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
   }, []);
 
   const [fichaInicial, setFichaInicial] = useState<FichaCampoData | null>(null);
+  const [ciclosArquivados, setCiclosArquivados] = useState<FichaCampoCicloApi[]>([]);
   const [carregandoFicha, setCarregandoFicha] = useState(true);
   const [erroFicha, setErroFicha] = useState<string | null>(null);
 
@@ -114,7 +116,15 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
       dataVisto: dados.dataVisto || undefined,
       parecer: dados.parecer || undefined,
     },
+    cicloProducao: dados.cicloProducao,
+    justificativaDevolucao: dados.justificativaDevolucao,
+    dataDevolucao: dados.dataDevolucao,
+    justificativaReabertura: dados.justificativaReabertura,
+    dataReabertura: dados.dataReabertura,
     persistida: dados.persistida,
+    podeAprovar: dados.podeAprovar,
+    podeDevolver: dados.podeDevolver,
+    podeReabrir: dados.podeReabrir,
     updatedAt: dados.updatedAt,
     updatedBy: dados.updatedBy,
     modeloCultivoId: dados.modeloCultivoId,
@@ -149,6 +159,12 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
         if (ativo) setErroHistoricoFicha('Não foi possível carregar as alterações da ficha.');
       })
       .finally(() => { if (ativo) setCarregandoHistoricoFicha(false); });
+
+    if (typeof canteiroService.getCiclos === 'function') {
+      canteiroService.getCiclos(canteiro.id)
+        .then((ciclos) => { if (ativo && Array.isArray(ciclos)) setCiclosArquivados(ciclos); })
+        .catch(() => { if (ativo) setCiclosArquivados([]); });
+    }
 
     return () => { ativo = false; };
   }, [canteiro.id]);
@@ -196,9 +212,18 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
       acao: 'Ficha de Campo Preenchida',
       detalhes: `Ficha do canteiro ${canteiro.codigo} atualizada (${ficha.cultura}${
         ficha.variedade ? ` - ${ficha.variedade}` : ''
-      }). Status: ${ficha.statusEntrega}.`,
+      }). Status: ${fichaCanonica.statusEntrega}.`,
     });
 
+    recarregarDados();
+    return fichaCanonica;
+  };
+
+  const handleEntregarFicha = async (): Promise<FichaCampoData> => {
+    const entregue = await canteiroService.entregarFicha(canteiro.id);
+    const fichaCanonica = converterFicha(entregue);
+    setFichaInicial(fichaCanonica);
+    await carregarHistoricoFicha();
     recarregarDados();
     return fichaCanonica;
   };
@@ -425,7 +450,9 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: (typeof CANTEIROS_DATA)[number] 
                 perfil="aluno"
                 podeEditar={true}
                 fichaInicial={fichaInicial}
+                ciclosArquivados={ciclosArquivados}
                 onSalvar={handleSalvarFicha}
+                onEntregar={handleEntregarFicha}
                 modelosCultivo={modelosCultivo}
               />
             ) : null}

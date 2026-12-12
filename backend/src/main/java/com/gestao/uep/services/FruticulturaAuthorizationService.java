@@ -67,15 +67,14 @@ public class FruticulturaAuthorizationService {
     }
 
     public boolean podeAcessarPomar(Usuario usuario) {
-        return eAdmin(usuario)
-                || eProfessorFruticultura(usuario)
+        return eProfessorFruticultura(usuario)
                 || eAlunoComVinculoFruticultura(usuario)
                 || eAlunoMatriculadoEmTurmaFruticultura(usuario);
     }
 
     public boolean podeLer(QuadraPomar quadra, Usuario usuario) {
         if (quadra == null || !quadra.isAtivo() || usuario == null || !usuario.isEnabled()) return false;
-        if (eAdmin(usuario) || eProfessorFruticultura(usuario)) return true;
+        if (eProfessorFruticultura(usuario)) return true;
         return usuario.getRole() == UsuarioRole.ALUNO
                 && usuario.getId() != null
                 && responsavelRepository.existsByQuadraIdAndUsuarioIdAndQuadraAtivoTrue(
@@ -83,11 +82,11 @@ public class FruticulturaAuthorizationService {
     }
 
     public boolean podeEditar(QuadraPomar quadra, Usuario usuario) {
-        return quadra != null && quadra.isAtivo() && (eAdmin(usuario) || eProfessorFruticultura(usuario));
+        return quadra != null && quadra.isAtivo() && eProfessorFruticultura(usuario);
     }
 
     public boolean podeVincularAluno(Usuario aluno, Usuario operador) {
-        if (!eAdmin(operador) && !eProfessorFruticultura(operador)) {
+        if (!eProfessorFruticultura(operador)) {
             return false;
         }
         if (aluno == null || aluno.getRole() != UsuarioRole.ALUNO
@@ -109,7 +108,7 @@ public class FruticulturaAuthorizationService {
      */
     public void exigirAcessoQuadraPorId(String quadraId, Usuario usuario) {
         exigirAcessoLeituraPomar(usuario);
-        if (eAdmin(usuario) || eProfessorFruticultura(usuario)) {
+        if (eProfessorFruticultura(usuario)) {
             return;
         }
         if (quadraId == null || quadraId.isBlank()
@@ -132,18 +131,18 @@ public class FruticulturaAuthorizationService {
     }
 
     /**
-     * Sala de Equipamentos: restrita explicitamente a Professor de Fruticultura e ADMIN.
+     * Sala de Equipamentos: restrita explicitamente a Professor de Fruticultura.
      */
     public void exigirAcessoEquipamentos(Usuario usuario) {
-        if (!eAdmin(usuario) && !eProfessorFruticultura(usuario)) {
+        if (!eProfessorFruticultura(usuario)) {
             throw new AccessDeniedException(
-                    "Somente professores de Fruticultura ou ADMIN podem acessar a Sala de Equipamentos");
+                    "Somente professores de Fruticultura podem acessar a Sala de Equipamentos");
         }
     }
 
     public void exigirEdicaoFruticultura(Usuario usuario) {
-        if (!eAdmin(usuario) && !eProfessorFruticultura(usuario)) {
-            throw new AccessDeniedException("Somente professores de Fruticultura ou ADMIN podem editar este recurso");
+        if (!eProfessorFruticultura(usuario)) {
+            throw new AccessDeniedException("Somente professores de Fruticultura podem editar este recurso");
         }
     }
 

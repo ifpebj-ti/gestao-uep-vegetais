@@ -175,7 +175,9 @@ export const AdminDashboardPage: React.FC = () => {
       return;
     }
 
-    if (!isEmailInstitucionalDocente(emailLimpo)) {
+    const emailMudou = !professorEditando ||
+      emailLimpo !== professorEditando.email.trim().toLowerCase();
+    if (emailMudou && !isEmailInstitucionalDocente(emailLimpo)) {
       setErroModal(
         'O professor deve ser cadastrado exclusivamente com e-mail institucional (@belojardim.ifpe.edu.br ou @ifpe.edu.br).'
       );

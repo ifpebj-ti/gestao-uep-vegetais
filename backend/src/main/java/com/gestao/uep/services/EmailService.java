@@ -5,6 +5,9 @@ import org.springframework.mail.SimpleMailMessage;
 import org.springframework.mail.javamail.JavaMailSender;
 import org.springframework.stereotype.Service;
 
+import java.net.URLEncoder;
+import java.nio.charset.StandardCharsets;
+
 /**
  * Responsavel por enviar os e-mails transacionais de autenticacao.
  */
@@ -26,7 +29,8 @@ public class EmailService {
     }
 
     public void enviarConfirmacao(String email, String token) {
-        String link = frontendUrl + "/confirm-email?token=" + token;
+        String tokenCodificado = URLEncoder.encode(token, StandardCharsets.UTF_8);
+        String link = frontendUrl + "/api/auth/confirmacao#token=" + tokenCodificado;
 
         SimpleMailMessage mensagem = new SimpleMailMessage();
         mensagem.setFrom(remetente);
@@ -36,7 +40,7 @@ public class EmailService {
                 + "Ola!\n\n"
                 + "Confirme seu e-mail institucional para ativar sua conta no Terrarium:\n\n"
                 + link + "\n\n"
-                + "Este link expira em 24 horas e so pode ser usado uma vez.\n\n"
+                + "Este link expira em 1 hora e so pode ser usado uma vez.\n\n"
                 + "Se voce nao solicitou este cadastro, ignore esta mensagem.");
 
         mailSender.send(mensagem);

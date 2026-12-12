@@ -32,7 +32,7 @@ public interface QuadraPomarResponsavelRepository extends JpaRepository<QuadraPo
             + "where r.usuario.id = :usuarioId and r.quadra.ativo = true")
     boolean existsByUsuarioIdAndQuadraAtivoTrue(@Param("usuarioId") UUID usuarioId);
 
-    void deleteAllByQuadraId(String quadraId);
+    List<QuadraPomarResponsavel> deleteAllByQuadraId(String quadraId);
 
     @Query("select r.quadra.id from QuadraPomarResponsavel r "
             + "where r.usuario.id = :usuarioId and r.quadra.ativo = true")
