@@ -92,6 +92,10 @@ public class SecurityConfigurations {
                         // Rotas de sessao que exigem autenticacao
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/mfa/status").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/mfa/setup", "/api/auth/mfa/enable",
+                                "/api/auth/mfa/disable").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/mfa/verify-login").permitAll()
                         // Rotas publicas de autenticacao
                         .requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email",

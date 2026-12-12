@@ -8,6 +8,7 @@ import {
   LogOut,
   Settings,
   Wrench,
+  ShieldCheck,
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -113,6 +114,14 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
           <div className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3">
             Sistema
           </div>
+
+          <button
+            onClick={() => handleNavigate('/account/security')}
+            className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+          >
+            <ShieldCheck className="h-4 w-4 text-emerald-700" />
+            <span>Segurança da Conta</span>
+          </button>
 
           {isProfessor && (
             <button

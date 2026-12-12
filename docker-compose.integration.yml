@@ -26,6 +26,7 @@ services:
       DB_NAME: ${INTEGRATION_DB_NAME:-gestao_uep_test}
       DB_USER: ${INTEGRATION_DB_USER:-postgres}
       DB_PASS: ${INTEGRATION_DB_PASSWORD:-postgres}
+      MFA_ENCRYPTION_KEY: ${INTEGRATION_MFA_ENCRYPTION_KEY:-integration-only-mfa-encryption-key-32-bytes}
     depends_on:
       database:
         condition: service_healthy

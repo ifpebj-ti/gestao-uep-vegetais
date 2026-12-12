@@ -25,6 +25,7 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   });
@@ -95,4 +96,3 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     expect((primeira as HTMLInputElement).checked).toBe(!initialChecked);
   });
 });
-

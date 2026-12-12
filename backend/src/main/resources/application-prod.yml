@@ -16,6 +16,8 @@ api:
   security:
     token:
       secret: "${JWT_SECRET}"
+    mfa:
+      encryption-key: "${MFA_ENCRYPTION_KEY}"
 
 app:
   security:

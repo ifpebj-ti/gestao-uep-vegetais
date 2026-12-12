@@ -4,6 +4,7 @@ on:
   push:
     branches: ["main", "master", "develop"]
   pull_request:
+    branches: ["main", "master", "develop"]
   workflow_dispatch:
 
 permissions: {}
@@ -160,17 +161,14 @@ jobs:
         run: |
           set -euo pipefail
           mkdir -p ci-security
-          db_pass="$(openssl rand -hex 24)"
-          jwt_secret="$(openssl rand -hex 32)"
-          echo "::add-mask::${db_pass}"
-          echo "::add-mask::${jwt_secret}"
           cat > .env <<EOF
           DB_HOST=database
           DB_PORT=5432
           DB_NAME=gestao_uep_ci
           DB_USER=postgres
-          DB_PASS=${db_pass}
-          JWT_SECRET=${jwt_secret}
+          DB_PASS=ci-dast-${GITHUB_RUN_ID}
+          JWT_SECRET=ci-dast-${GITHUB_RUN_ID}
+          MFA_ENCRYPTION_KEY=ci-dast-mfa-encryption-key-${GITHUB_RUN_ID}-isolated-test
           GOOGLE_CLIENT_ID=
           FRONTEND_URL=http://frontend
           CORS_ALLOWED_ORIGINS=http://frontend

@@ -21,6 +21,7 @@ describe('TurmaDetalheProfessorPage - Gestão de Alunos da Turma', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   });
@@ -108,6 +109,7 @@ describe('TurmaDetalheProfessorPage - Gestão de Alunos da Turma', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -117,4 +119,3 @@ describe('TurmaDetalheProfessorPage - Gestão de Alunos da Turma', () => {
     expect(screen.queryByText(/alunos da turma/i)).not.toBeInTheDocument();
   });
 });
-

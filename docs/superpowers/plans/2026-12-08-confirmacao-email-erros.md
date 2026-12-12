@@ -202,4 +202,3 @@ Commit: `docs(auth): document secure confirmation and API errors`
 - Full backend suite: 319 passed, 0 failed.
 - `git diff --check`: passed.
 - `git diff --exit-code -- frontend/`: passed with no frontend changes.
-

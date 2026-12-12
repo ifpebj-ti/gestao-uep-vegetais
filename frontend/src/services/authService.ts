@@ -15,6 +15,24 @@ export interface LoginResponse {
   uep?: 'olericultura' | 'fruticultura' | string;
 }
 
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  challengeToken: string;
+  expiresInSeconds: number;
+}
+
+export type LoginResult = LoginResponse | MfaChallengeResponse;
+
+export interface MfaSetupResponse {
+  secret: string;
+  provisioningUri: string;
+  qrCodeSvg: string;
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean;
+}
+
 export interface UserSession {
   token: string;
   nome: string;
@@ -149,6 +167,18 @@ export interface ValidarSessaoOptions extends AuthOperationOptions {
 
 const STORAGE_KEY = APP_CONFIG.storageKeys.session;
 
+export function isMfaChallenge(result: LoginResult): result is MfaChallengeResponse {
+  return 'mfaRequired' in result && result.mfaRequired === true;
+}
+
+function authorizationHeader(): Record<string, string> {
+  const session = authService.getSession();
+  if (!session?.token) {
+    throw new Error('É necessário entrar novamente para alterar a segurança da conta.');
+  }
+  return { Authorization: `Bearer ${session.token}` };
+}
+
 export const authService = {
   currentRequestId: 0,
 
@@ -165,7 +195,7 @@ export const authService = {
     this.currentRequestId++;
   },
 
-  async login(credentials: LoginCredentials): Promise<LoginResponse> {
+  async login(credentials: LoginCredentials): Promise<LoginResult> {
     const { email, senha, rememberMe = false } = credentials;
     const reqId = this.currentRequestId;
 
@@ -196,9 +226,9 @@ export const authService = {
       );
     }
 
-    const data: LoginResponse = await response.json();
+    const data: LoginResult = await response.json();
 
-    if (this.isCurrentRequest(reqId)) {
+    if (!isMfaChallenge(data) && this.isCurrentRequest(reqId)) {
       this.saveSession(data, rememberMe, { requestId: reqId });
     }
     return data;
@@ -207,7 +237,7 @@ export const authService = {
   async loginWithGoogle(
     credential: string,
     rememberMe = false
-  ): Promise<LoginResponse> {
+  ): Promise<LoginResult> {
     const reqId = this.currentRequestId;
 
     let response: Response;
@@ -242,12 +272,80 @@ export const authService = {
       );
     }
 
-    const data: LoginResponse = await response.json();
+    const data: LoginResult = await response.json();
 
-    if (this.isCurrentRequest(reqId)) {
+    if (!isMfaChallenge(data) && this.isCurrentRequest(reqId)) {
       this.saveSession(data, rememberMe, { requestId: reqId });
     }
     return data;
+  },
+
+  async verifyMfaLogin(challengeToken: string, code: string): Promise<LoginResponse> {
+    let response: Response;
+    try {
+      response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/verify-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeToken, code }),
+      });
+    } catch {
+      throw new Error('Não foi possível conectar ao servidor. Verifique sua conexão com a internet.');
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.token) {
+      throw new Error(data?.erro || 'Código inválido ou desafio expirado. Entre novamente.');
+    }
+    return data as LoginResponse;
+  },
+
+  async getMfaStatus(): Promise<MfaStatusResponse> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/status`, {
+      headers: authorizationHeader(),
+      cache: 'no-store',
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || typeof data?.enabled !== 'boolean') {
+      throw new Error(data?.erro || 'Não foi possível consultar a segurança da conta.');
+    }
+    return data as MfaStatusResponse;
+  },
+
+  async startMfaSetup(): Promise<MfaSetupResponse> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/setup`, {
+      method: 'POST',
+      headers: { ...authorizationHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || typeof data?.qrCodeSvg !== 'string') {
+      throw new Error(data?.erro || 'Não foi possível iniciar a configuração do autenticador.');
+    }
+    return data as MfaSetupResponse;
+  },
+
+  async enableMfa(code: string): Promise<{ recoveryCodes: string[] }> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/enable`, {
+      method: 'POST',
+      headers: { ...authorizationHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !Array.isArray(data?.recoveryCodes)) {
+      throw new Error(data?.erro || 'Não foi possível ativar a autenticação em dois fatores.');
+    }
+    return data as { recoveryCodes: string[] };
+  },
+
+  async disableMfa(code: string): Promise<void> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/disable`, {
+      method: 'POST',
+      headers: { ...authorizationHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.erro || 'Não foi possível desativar a autenticação em dois fatores.');
+    }
   },
 
   async register(data: RegisterData): Promise<{ message: string }> {
