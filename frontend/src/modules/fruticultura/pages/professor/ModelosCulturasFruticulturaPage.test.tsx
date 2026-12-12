@@ -9,6 +9,7 @@ import { ApiError } from '../../../../services/apiClient';
 describe('ModelosCulturasFruticulturaPage', () => {
   const modeloExistente: ModeloCultivoApi = {
     id: 'mod-1',
+    versao: 0,
     cultura: 'Goiaba',
     variedade: 'Paluma',
     categoria: 'Frutífera',

@@ -36,6 +36,7 @@ describe('AlunoModelosCulturasFruticulturaPage', () => {
     vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([
       {
         id: 'mod-1',
+        versao: 0,
         cultura: 'Goiaba',
         variedade: 'Paluma',
         categoria: 'Frutífera',
