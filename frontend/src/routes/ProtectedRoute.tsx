@@ -53,6 +53,10 @@ export const ProtectedRoute: React.FC<ProtectedRouteProps> = ({
     return <Navigate to="/login" state={{ from: location }} replace />;
   }
 
+  if (user.trocaSenhaObrigatoria && location.pathname !== '/troca-senha-inicial') {
+    return <Navigate to="/troca-senha-inicial" replace />;
+  }
+
   // Validação estrita do papel (role) sem inferência por e-mail ou dados de cliente
   if (!isValidRole(user.role)) {
     const roleDisplay =

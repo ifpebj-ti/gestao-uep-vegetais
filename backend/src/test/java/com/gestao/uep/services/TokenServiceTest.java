@@ -60,6 +60,16 @@ class TokenServiceTest {
     }
 
     @Test
+    void deveIncluirObrigatoriedadeDeTrocaInicialNoToken() {
+        Usuario usuario = usuarioComum();
+        usuario.exigirTrocaSenhaInicial();
+
+        String token = tokenService.gerarToken(usuario);
+
+        assertThat(JWT.decode(token).getClaim("trocaSenhaObrigatoria").asBoolean()).isTrue();
+    }
+
+    @Test
     void deveRejeitarTokenAssinadoComOutroSegredo() {
         String token = JWT.create()
                 .withIssuer("gestao-uep-api")
