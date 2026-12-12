@@ -63,7 +63,7 @@ describe('TerrariumMenu', () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
-  it('deve chamar onFocusLocation ao clicar em Irrigação & Reservatório', () => {
+  it('deve exibir Irrigação & Reservatório como Em breve e navegar para a tela em desenvolvimento ao clicar', () => {
     const handleClose = vi.fn();
     const handleFocus = vi.fn();
     renderTerrariumMenu(true, handleClose, handleFocus);
@@ -71,9 +71,10 @@ describe('TerrariumMenu', () => {
     const btnIrrigacao = screen.getByRole('button', {
       name: /irrigação & reservatório/i,
     });
+    expect(btnIrrigacao).toHaveTextContent(/em breve/i);
     fireEvent.click(btnIrrigacao);
 
-    expect(handleFocus).toHaveBeenCalledWith('agua');
+    expect(handleFocus).not.toHaveBeenCalled();
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 });

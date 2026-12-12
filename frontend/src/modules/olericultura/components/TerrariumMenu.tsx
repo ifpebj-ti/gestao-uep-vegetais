@@ -222,14 +222,22 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
             </button>
 
             <button
-              onClick={() => handleFocusItem('agua')}
-              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              onClick={() =>
+                handleNavigate(
+                  perfil === 'aluno'
+                    ? '/olericultura/aluno/irrigacao'
+                    : '/olericultura/professor/irrigacao'
+                )
+              }
+              className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
             >
               <div className="flex items-center gap-3">
-                <Droplets className="h-4 w-4 text-sky-600" />
-                <span>Irrigação & Reservatório</span>
+                <Droplets className="h-4 w-4 text-sky-600/70" />
+                <span>Irrigação &amp; Reservatório</span>
               </div>
-              <ChevronRight className="h-4 w-4 text-slate-400" />
+              <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                Em breve
+              </span>
             </button>
 
             <button

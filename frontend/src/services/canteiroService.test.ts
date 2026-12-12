@@ -125,4 +125,52 @@ describe('canteiroService ficha API', () => {
     await expect(canteiroService.getCiclos('canteiro-1')).resolves.toEqual([]);
     expect(apiClient.get).toHaveBeenCalledWith('/canteiros/canteiro-1/ciclos');
   });
+
+  it('lista, cria e atualiza modelos de cultivo via API', async () => {
+    const modeloInput = {
+      cultura: 'Goiaba',
+      variedade: 'Paluma',
+      categoria: 'Frutífera',
+      cicloDias: 180,
+      espacamentoLinhasM: 4,
+      espacamentoPlantasM: 4,
+      produtividadeKgPorPlanta: 12,
+      pesoMedioKgPorUnidade: null,
+      pesoMedioKgPorPlanta: 12,
+      unidadeProducao: 'KG' as const,
+      fatorAproveitamento: 0.85,
+      ativo: true,
+    };
+    const modeloCriado = { id: 'mod-1', ...modeloInput };
+
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValueOnce([modeloCriado]);
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(modeloCriado);
+    const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValueOnce(modeloCriado);
+
+    await expect(canteiroService.getModelosCultivo()).resolves.toEqual([modeloCriado]);
+    expect(getSpy).toHaveBeenCalledWith('/modelos-cultivo');
+
+    await expect(canteiroService.createModeloCultivo(modeloInput)).resolves.toEqual(modeloCriado);
+    expect(postSpy).toHaveBeenCalledWith('/modelos-cultivo', modeloInput);
+
+    await expect(canteiroService.updateModeloCultivo('mod-1', modeloInput)).resolves.toEqual(
+      modeloCriado
+    );
+    expect(putSpy).toHaveBeenCalledWith('/modelos-cultivo/mod-1', modeloInput);
+  });
+
+  it('consulta e salva responsáveis e lista alunos da UEP via API', async () => {
+    const alunos = [{ id: 'a1', nome: 'Discente Teste', email: 'aluno@exemplo.edu' }];
+    const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue(alunos);
+    const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValue(alunos);
+
+    await expect(canteiroService.getResponsaveis('c-01')).resolves.toEqual(alunos);
+    expect(getSpy).toHaveBeenCalledWith('/canteiros/c-01/responsaveis');
+
+    await expect(canteiroService.getAlunos()).resolves.toEqual(alunos);
+    expect(getSpy).toHaveBeenCalledWith('/usuarios/alunos');
+
+    await expect(canteiroService.saveResponsaveis('c-01', ['a1'])).resolves.toEqual(alunos);
+    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-01/responsaveis', { alunoIds: ['a1'] });
+  });
 });
