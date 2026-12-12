@@ -660,7 +660,11 @@ class FruticulturaServiceTest {
                 "banana", "P-01", EstadoPlantaPomar.REMOVIDA)).thenReturn(false);
         when(plantaRepository.existsByQuadraIdAndColunaAndLinhaAndEstadoNot(
                 "banana", 1, 1, EstadoPlantaPomar.REMOVIDA)).thenReturn(false);
-        when(plantaRepository.saveAndFlush(any(PlantaPomar.class))).thenAnswer(inv -> inv.getArgument(0));
+        when(plantaRepository.saveAndFlush(any(PlantaPomar.class))).thenAnswer(invocation -> {
+            PlantaPomar salva = invocation.getArgument(0);
+            ReflectionTestUtils.setField(salva, "id", UUID.randomUUID());
+            return salva;
+        });
 
         var criada = service.criarPlanta("banana", plantaInput(null), professor);
         assertThat(criada.codigo()).isEqualTo("P-01");
