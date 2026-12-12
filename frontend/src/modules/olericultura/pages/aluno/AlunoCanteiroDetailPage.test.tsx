@@ -20,7 +20,7 @@ const fichaApi = (overrides: Partial<FichaCampoApi> = {}): FichaCampoApi => ({
   controlePragas: 'Controle API',
   limpaCapina: 'Capina API',
   obs: 'Observação API',
-  statusEntrega: 'entregue',
+  statusEntrega: 'pendente',
   dataEntrega: '2026-10-11',
   vistoAssinado: true,
   dataVisto: '2026-10-12',
@@ -172,7 +172,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     expect(await screen.findByText(/ficha de campo oficial do canteiro/i)).toBeInTheDocument();
     expect(screen.getByDisplayValue('Grupo API')).toBeInTheDocument();
     expect(screen.getByDisplayValue('10/12/2026')).toBeInTheDocument();
-    expect(screen.getByLabelText(/status da ficha/i)).toHaveValue('entregue');
+    expect(screen.getByLabelText(/status da ficha/i)).toHaveTextContent('Pendente');
     expect(canteiroService.getFicha).toHaveBeenCalledWith('c-01');
   });
 
@@ -218,12 +218,12 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     await waitFor(() => expect(screen.getByLabelText('Cultura')).toHaveValue('Cultura editada'));
     await waitFor(() => expect(canteiroService.getHistorico).toHaveBeenCalledTimes(2));
     expect(canteiroService.saveFicha).toHaveBeenCalledWith('c-01', expect.objectContaining({
-      cultura: 'Cultura editada ',
+      cultura: 'Cultura editada',
       turma: 'Turma API',
       modeloCultivoId: 'modelo-api',
       areaCanteiroM2: 8.5,
       previsaoKg: fichaApi().previsaoKg,
-      statusEntrega: 'entregue',
+      statusEntrega: 'pendente',
     }));
     expect(localStorage.getItem('terrarium_ficha_c-01')).toBeNull();
   });
@@ -232,6 +232,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     vi.mocked(canteiroService.getModelosCultivo).mockResolvedValue([
       {
         id: 'modelo-cenoura',
+        versao: 0,
         cultura: 'Cenoura Baby',
         variedade: 'Daucus carota subsp. sativus',
         espacamentoLinhasM: 0.2,

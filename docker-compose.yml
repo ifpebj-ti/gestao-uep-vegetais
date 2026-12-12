@@ -49,11 +49,11 @@ services:
       - SPRING_PROFILES_ACTIVE=prod
       - DB_HOST=database
       - DB_PORT=5432
-      - DB_NAME=${DB_NAME:-gestao_uep}
-      - DB_USER=${DB_USER:-postgres}
-      - DB_PASS=${DB_PASS:-postgres}
-      - JWT_SECRET=${JWT_SECRET}
-      - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:-${JWT_SECRET}}
+      - DB_NAME=${DB_NAME:?DB_NAME must be set}
+      - DB_USER=${DB_USER:?DB_USER must be set}
+      - DB_PASS=${DB_PASS:?DB_PASS must be set}
+      - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
+      - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY must be set}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - MAIL_HOST=mailpit
       - MAIL_PORT=1025
@@ -104,9 +104,9 @@ services:
     container_name: gestao-uep-database
     restart: unless-stopped
     environment:
-      POSTGRES_DB: ${DB_NAME:-gestao_uep}
-      POSTGRES_USER: ${DB_USER:-postgres}
-      POSTGRES_PASSWORD: ${DB_PASS:-postgres}
+      POSTGRES_DB: ${DB_NAME:?DB_NAME must be set}
+      POSTGRES_USER: ${DB_USER:?DB_USER must be set}
+      POSTGRES_PASSWORD: ${DB_PASS:?DB_PASS must be set}
     volumes:
       - pgdata:/var/lib/postgresql/data
     networks:

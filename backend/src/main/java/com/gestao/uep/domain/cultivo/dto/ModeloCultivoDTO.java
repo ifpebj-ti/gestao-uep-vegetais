@@ -20,7 +20,8 @@ public record ModeloCultivoDTO(
         BigDecimal pesoMedioKgPorPlanta,
         UnidadeProducao unidadeProducao,
         BigDecimal fatorAproveitamento,
-        boolean ativo
+        boolean ativo,
+        Long versao
 ) {
 
     public static ModeloCultivoDTO from(ModeloCultivo modelo) {
@@ -38,7 +39,8 @@ public record ModeloCultivoDTO(
                 modelo.getPesoMedioKgPorPlanta(),
                 modelo.getUnidadeProducao(),
                 modelo.getFatorAproveitamento(),
-                modelo.isAtivo()
+                modelo.isAtivo(),
+                modelo.getVersao()
         );
     }
 }

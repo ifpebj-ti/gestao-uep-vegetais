@@ -216,9 +216,6 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
-      if (errorData?.codigo === 'EMAIL_NAO_VERIFICADO') {
-        throw new Error('Confirme seu e-mail institucional antes de entrar.');
-      }
       if (response.status === 401 || response.status === 403) {
         throw new Error('E-mail ou senha incorretos.');
       }

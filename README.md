@@ -246,8 +246,10 @@ cp .env.example .env
 
 No PowerShell do Windows, use `Copy-Item .env.example .env`. Antes de iniciar:
 
-- Defina `JWT_SECRET` com um valor aleatório, longo e exclusivo. Não compartilhe
-  nem versione o arquivo `.env`.
+- Gere `JWT_SECRET` com `openssl rand -hex 32` e `DB_PASS` com
+  `openssl rand -hex 24`. O profile `prod` exige ao menos 32 bytes para o JWT
+  e 24 para o banco, e rejeita valores ausentes, curtos ou de exemplo. Não
+  compartilhe nem versione o arquivo `.env`.
 - Para criar o primeiro administrador, preencha `ADMIN_BOOTSTRAP_EMAIL` e
   `ADMIN_BOOTSTRAP_PASSWORD` com as credenciais que serão usadas na tela de
   login. O bootstrap só cria essa conta quando ainda não existe nenhum usuário
