@@ -579,9 +579,9 @@ export const CronogramaSemanal: React.FC<CronogramaSemanalProps> = ({
                           • {canteiro.variedade}
                         </p>
                         <div className="flex items-center gap-1 text-[11px] font-medium text-slate-600 mt-1">
-                          <span className="text-slate-400">Aluno(a):</span>
+                          <span className="text-slate-400">Responsável:</span>
                           <span className="font-bold text-slate-800">
-                            {canteiro.estudanteLider}
+                            {canteiro.estudanteLider || 'Não atribuído'}
                           </span>
                         </div>
                       </div>
@@ -786,8 +786,11 @@ export const CronogramaSemanal: React.FC<CronogramaSemanalProps> = ({
             <div className="flex items-center gap-2.5 text-xs">
               <UserCheck className="h-4 w-4 text-[#1a5d33]" />
               <div>
-                <span className="text-slate-500 text-[11px] block">Aluno(a) Líder do Canteiro:</span>
-                <strong className="text-slate-900">{modalDetalhe.canteiro.estudanteLider}</strong> ({modalDetalhe.canteiro.turma})
+                <span className="text-slate-500 text-[11px] block">Responsável pelo Canteiro:</span>
+                <strong className="text-slate-900">
+                  {modalDetalhe.canteiro.estudanteLider || 'Equipe não atribuída'}
+                </strong>
+                {modalDetalhe.canteiro.turma ? ` (${modalDetalhe.canteiro.turma})` : ''}
               </div>
             </div>
 
@@ -865,12 +868,12 @@ export const CronogramaSemanal: React.FC<CronogramaSemanalProps> = ({
             </div>
           )}
 
-          {/* Parecer Docente & Visto do Professor George Guimarães */}
+          {/* Parecer Docente & Visto */}
           <div className="rounded-2xl border border-emerald-900/15 bg-emerald-50/40 p-4 space-y-3">
             <div className="flex items-center justify-between">
               <span className="text-xs font-bold text-slate-900 flex items-center gap-1.5">
                 <CheckCircle2 className="h-4 w-4 text-emerald-700" />
-                Visto Docente de Acompanhamento (Prof. George Guimarães)
+                Visto Docente de Acompanhamento
               </span>
 
               <button

@@ -21,6 +21,9 @@ const ConfirmEmailPage = React.lazy(() =>
 const AcceptInvitationPage = React.lazy(() =>
   import('../modules/auth/pages/AcceptInvitationPage').then((m) => ({ default: m.AcceptInvitationPage }))
 );
+const AlunoOnboardingPage = React.lazy(() =>
+  import('../modules/auth/pages/AlunoOnboardingPage').then((m) => ({ default: m.AlunoOnboardingPage }))
+);
 const MfaChallengePage = React.lazy(() =>
   import('../modules/auth/pages/MfaChallengePage').then((m) => ({ default: m.MfaChallengePage }))
 );
@@ -82,6 +85,10 @@ export default function AppRoutes() {
               <Route path="/confirm-email" element={<ConfirmEmailPage />} />
               <Route path="/aceitar-convite" element={<AcceptInvitationPage />} />
               <Route path="/mfa-challenge" element={<MfaChallengePage />} />
+
+              <Route element={<ProtectedRoute allowedRoles={['ALUNO']} />}>
+                <Route path="/aluno/entrar-turma" element={<AlunoOnboardingPage />} />
+              </Route>
 
               <Route element={<ProtectedRoute />}>
                 <Route path="/account/security" element={<AccountSecurityPage />} />

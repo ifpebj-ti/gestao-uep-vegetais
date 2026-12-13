@@ -578,7 +578,7 @@ export const authService = {
       const validated = validateAndSanitizeSession(rawSession);
 
       if (!validated) {
-        this.logout();
+        this.clearLocalSession();
         return null;
       }
 
@@ -628,7 +628,7 @@ export const authService = {
     };
 
     if (!session || !session.token) {
-      this.logout();
+      this.clearLocalSession();
       return null;
     }
 
@@ -647,7 +647,7 @@ export const authService = {
 
       // 401 ou 403: Rejeição criptográfica ou autorização negada pelo Spring Security
       if (response.status === 401 || response.status === 403) {
-        this.logout();
+        this.clearLocalSession();
         return null;
       }
 
@@ -655,7 +655,7 @@ export const authService = {
       if (response.ok) {
         const perfilBackend = await response.json().catch(() => null);
         if (!perfilBackend || typeof perfilBackend !== 'object') {
-          this.logout();
+          this.clearLocalSession();
           return null;
         }
 
@@ -663,14 +663,14 @@ export const authService = {
         const validRoles = ['ADMIN', 'PROFESSOR', 'ALUNO', 'USUARIO'];
         const rawRole = typeof perfilBackend.role === 'string' ? perfilBackend.role.toUpperCase().trim() : '';
         if (!rawRole || !validRoles.includes(rawRole)) {
-          this.logout();
+          this.clearLocalSession();
           return null;
         }
 
         // Validação estrita do e-mail retornado pelo backend (sem fallback para storage local)
         const rawEmail = typeof perfilBackend.email === 'string' ? perfilBackend.email.trim() : '';
         if (!rawEmail || !rawEmail.includes('@')) {
-          this.logout();
+          this.clearLocalSession();
           return null;
         }
 
@@ -697,7 +697,8 @@ export const authService = {
         }
 
         if (opts.persist !== false) {
-          this.saveSession(updated, false, opts);
+          const persistInLocalStorage = Boolean(localStorage.getItem(STORAGE_KEY));
+          this.saveSession(updated, persistInLocalStorage, opts);
         }
         return updated;
       }
@@ -714,11 +715,11 @@ export const authService = {
               'Sessão local rejeitada por ausência de validação autoritativa.'
           );
         }
-        this.logout();
+        this.clearLocalSession();
         return null;
       }
 
-      this.logout();
+      this.clearLocalSession();
       return null;
     } catch (err: unknown) {
       if (err instanceof Error && err.name === 'AbortError') {
@@ -734,7 +735,22 @@ export const authService = {
     }
   },
 
-  logout(): void {
+  getRawStoredToken(): string | null {
+    try {
+      const data =
+        localStorage.getItem(STORAGE_KEY) ??
+        sessionStorage.getItem(STORAGE_KEY);
+      if (!data) return null;
+      const parsed = JSON.parse(data) as { token?: unknown } | null;
+      return typeof parsed?.token === 'string' && parsed.token.trim()
+        ? parsed.token.trim()
+        : null;
+    } catch {
+      return null;
+    }
+  },
+
+  clearLocalSession(): void {
     this.invalidateRequests();
     // 1. Remove chaves de autenticação do usuário
     localStorage.removeItem(STORAGE_KEY);
@@ -758,6 +774,25 @@ export const authService = {
     // Remove chaves legadas de layout local (o PostgreSQL e a unica fonte oficial do layout).
     localStorage.removeItem('terrarium_canteiros_layout_v1');
     localStorage.removeItem('terrarium_terreno_dimensoes_v1');
+  },
+
+  async logout(): Promise<void> {
+    const token = this.getRawStoredToken();
+    // Encerra a sessao local imediatamente; a revogacao remota e best-effort.
+    this.clearLocalSession();
+    try {
+      if (token) {
+        await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/logout`, {
+          method: 'POST',
+          headers: {
+            'Content-Type': 'application/json',
+            Authorization: `Bearer ${token}`,
+          },
+        });
+      }
+    } catch {
+      // Falha de rede ou sessão já revogada no servidor não impede o logout local
+    }
   },
 
   isAuthenticated(): boolean {

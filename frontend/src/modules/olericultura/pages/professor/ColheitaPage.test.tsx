@@ -3,11 +3,51 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Routes, Route } from 'react-router-dom';
 import { AuthProvider } from '../../../../contexts/AuthContext';
 import { ColheitaPage } from './ColheitaPage';
+import { adicionarRegistroColheita } from '../../data/colheitaStore';
 
 describe('ColheitaPage', () => {
   beforeEach(() => {
     vi.restoreAllMocks();
     window.localStorage.clear();
+    adicionarRegistroColheita({
+      canteiroId: 'c-01',
+      canteiroCodigo: 'C01',
+      cultura: 'Alface Crespa',
+      variedade: 'Lactuca sativa L.',
+      turma: 'Turma A',
+      responsavel: 'Equipe C01',
+      dataColheita: '28/10/2026',
+      kgProduzidos: 24.5,
+      kgPrevistos: 23.0,
+      destino: 'Refeitório',
+      status: 'colhido',
+    });
+    adicionarRegistroColheita({
+      canteiroId: 'c-06',
+      canteiroCodigo: 'C06',
+      cultura: 'Couve Manteiga',
+      variedade: 'Brassica oleracea',
+      turma: 'Turma B',
+      responsavel: 'Equipe C06',
+      dataColheita: '25/10/2026',
+      kgProduzidos: 38.4,
+      kgPrevistos: 36.0,
+      destino: 'Refeitório',
+      status: 'colhido',
+    });
+    adicionarRegistroColheita({
+      canteiroId: 'c-14',
+      canteiroCodigo: 'C14',
+      cultura: 'Tomate Cereja',
+      variedade: 'Solanum lycopersicum',
+      turma: 'Turma C',
+      responsavel: 'Equipe C14',
+      dataColheita: '26/10/2026',
+      kgProduzidos: 44.0,
+      kgPrevistos: 42.0,
+      destino: 'Refeitório',
+      status: 'colhido',
+    });
   });
 
   const renderColheitaPage = () => {
