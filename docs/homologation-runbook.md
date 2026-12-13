@@ -16,14 +16,22 @@ nao acessa recursos de producao e nao faz push ou deploy.
   publica dumps SQL, cookies, tokens ou senhas como artefatos.
 - `down -v` deve ser usado somente com o projeto de homologacao validado.
 
-## Compor PRs aprovadas
+## Modos de execução
 
-Em um checkout descartavel baseado na `main`, informe PRs abertas, nao-draft,
-aprovadas e na ordem de dependencia:
+O workflow testa a `main` limpa por padrão. Isso evita depender de uma PR que
+já tenha sido mesclada ou fechada. No GitHub Actions, deixe `pull_requests`
+vazio para esse modo.
+
+Quando for necessário testar uma composição antes do merge, informe somente
+PRs abertas, não-draft, aprovadas e na ordem de dependência:
 
 ```bash
 bash .github/scripts/prepare-homologation.sh 228,229,230,255
 ```
+
+Nesse caso, informe a mesma lista no input `pull_requests` do workflow
+`Full-stack Homologation`. A composição é opcional; as validações de review,
+SHA e conflito continuam obrigatórias.
 
 O script consulta o PR pela API REST e percorre todas as páginas de reviews.
 Para aceitar uma PR, exige pelo menos um review `APPROVED` ativo, da review

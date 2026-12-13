@@ -4,9 +4,9 @@ on:
   workflow_dispatch:
     inputs:
       pull_requests:
-        description: "PRs aprovadas para compor localmente, em ordem, separadas por virgula"
-        required: true
-        default: "255"
+        description: "PRs abertas e aprovadas para compor localmente; vazio testa a main limpa"
+        required: false
+        default: ""
         type: string
       contract_probes:
         description: "Probes anonimos no formato /path|status[,status];..."
@@ -73,10 +73,15 @@ jobs:
           fetch-depth: 0
 
       - name: Compose approved pull requests locally
+        if: inputs.pull_requests != ''
         env:
           PULL_REQUESTS: ${{ inputs.pull_requests }}
           GH_TOKEN: ${{ github.token }}
         run: bash .github/scripts/prepare-homologation.sh "${PULL_REQUESTS}"
+
+      - name: Confirm clean main homologation
+        if: inputs.pull_requests == ''
+        run: echo "Nenhuma PR informada; homologando a main limpa."
 
       - name: Remove checkout credentials before executing composed code
         shell: bash
