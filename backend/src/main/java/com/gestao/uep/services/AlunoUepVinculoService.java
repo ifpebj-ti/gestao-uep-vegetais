@@ -2,7 +2,9 @@ package com.gestao.uep.services;
 
 import com.gestao.uep.domain.canteiro.CanteiroResponsavelRepository;
 import com.gestao.uep.domain.fruticultura.QuadraPomarResponsavelRepository;
+import com.gestao.uep.domain.turma.TurmaRepository;
 import com.gestao.uep.domain.usuario.Uep;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
 import java.util.LinkedHashSet;
@@ -19,13 +21,24 @@ public class AlunoUepVinculoService {
 
     private final CanteiroResponsavelRepository canteiroResponsavelRepository;
     private final QuadraPomarResponsavelRepository quadraResponsavelRepository;
+    private final TurmaRepository turmaRepository;
 
     public AlunoUepVinculoService(
             CanteiroResponsavelRepository canteiroResponsavelRepository,
             QuadraPomarResponsavelRepository quadraResponsavelRepository
     ) {
+        this(canteiroResponsavelRepository, quadraResponsavelRepository, null);
+    }
+
+    @Autowired
+    public AlunoUepVinculoService(
+            CanteiroResponsavelRepository canteiroResponsavelRepository,
+            QuadraPomarResponsavelRepository quadraResponsavelRepository,
+            TurmaRepository turmaRepository
+    ) {
         this.canteiroResponsavelRepository = canteiroResponsavelRepository;
         this.quadraResponsavelRepository = quadraResponsavelRepository;
+        this.turmaRepository = turmaRepository;
     }
 
     public boolean possuiVinculoCompativelComUep(UUID alunoId, String uepDestino) {
@@ -58,6 +71,13 @@ public class AlunoUepVinculoService {
         if (quadraResponsavelRepository != null
                 && quadraResponsavelRepository.existsByUsuarioIdAndQuadraAtivoTrue(alunoId)) {
             ueps.add(Uep.FRUTICULTURA);
+        }
+        if (turmaRepository != null) {
+            for (String uepTurma : turmaRepository.findUepsByAlunoId(alunoId)) {
+                if (Uep.valida(uepTurma)) {
+                    ueps.add(uepTurma);
+                }
+            }
         }
         return List.copyOf(ueps);
     }

@@ -5,6 +5,7 @@ import com.gestao.uep.domain.fruticultura.QuadraPomar;
 import com.gestao.uep.domain.fruticultura.QuadraPomarResponsavelRepository;
 import com.gestao.uep.domain.fruticultura.TipoFruteira;
 import com.gestao.uep.domain.fruticultura.TipoQuadraPomar;
+import com.gestao.uep.domain.turma.TurmaRepository;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import org.junit.jupiter.api.BeforeEach;
@@ -32,14 +33,18 @@ class FruticulturaAuthorizationServiceTest {
     @Mock
     private CanteiroResponsavelRepository canteiroResponsavelRepository;
 
+    @Mock
+    private TurmaRepository turmaRepository;
+
+    private AlunoUepVinculoService vinculoService;
     private FruticulturaAuthorizationService service;
     private QuadraPomar quadra;
 
     @BeforeEach
     void setUp() {
-        AlunoUepVinculoService vinculoService = new AlunoUepVinculoService(
-                canteiroResponsavelRepository, responsavelRepository);
-        service = new FruticulturaAuthorizationService(responsavelRepository, vinculoService);
+        vinculoService = new AlunoUepVinculoService(
+                canteiroResponsavelRepository, responsavelRepository, turmaRepository);
+        service = new FruticulturaAuthorizationService(responsavelRepository, vinculoService, turmaRepository);
         quadra = new QuadraPomar(
                 "banana", "BA", "Banana", TipoQuadraPomar.FRUTEIRA, TipoFruteira.BANANA,
                 List.of("Banana"), 1, 1, 4, 2,
@@ -124,6 +129,42 @@ class FruticulturaAuthorizationServiceTest {
         assertThatThrownBy(() -> service.exigirAcessoQuadraPorId("banana", aluno))
                 .isInstanceOf(AccessDeniedException.class);
         assertThatThrownBy(() -> service.exigirAcessoEquipamentos(aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void permiteAlunoMatriculadoEmTurmaFruticulturaAcessarPomarMasBloqueiaQuadraNaoVinculada() {
+        Usuario aluno = aluno("00000000-0000-0000-0000-000000000705");
+        when(responsavelRepository.existsByUsuarioIdAndQuadraAtivoTrue(aluno.getId())).thenReturn(false);
+        when(turmaRepository.existsByAlunos_IdAndUep(aluno.getId(), "fruticultura")).thenReturn(true);
+        when(responsavelRepository.existsByQuadraIdAndUsuarioIdAndQuadraAtivoTrue("banana", aluno.getId()))
+                .thenReturn(false);
+        when(canteiroResponsavelRepository.findUepsByUsuarioId(aluno.getId())).thenReturn(List.of());
+        when(turmaRepository.findUepsByAlunoId(aluno.getId())).thenReturn(List.of("fruticultura"));
+
+        assertThatCode(() -> service.exigirAcessoLeituraPomar(aluno)).doesNotThrowAnyException();
+        assertThat(vinculoService.uepsDoAluno(aluno.getId())).containsExactly("fruticultura");
+        assertThatThrownBy(() -> service.exigirAcessoQuadraPorId("banana", aluno))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirRegistroManejo("banana", aluno))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirAcessoEquipamentos(aluno))
+                .isInstanceOf(AccessDeniedException.class);
+    }
+
+    @Test
+    void permiteAlunoVinculadoRegistrarManejoNaPropriaQuadraEBloqueiaOutrasQuadras() {
+        Usuario aluno = aluno("00000000-0000-0000-0000-000000000706");
+        when(responsavelRepository.existsByUsuarioIdAndQuadraAtivoTrue(aluno.getId())).thenReturn(true);
+        when(responsavelRepository.existsByQuadraIdAndUsuarioIdAndQuadraAtivoTrue("banana", aluno.getId()))
+                .thenReturn(true);
+        when(responsavelRepository.existsByQuadraIdAndUsuarioIdAndQuadraAtivoTrue("manga", aluno.getId()))
+                .thenReturn(false);
+
+        assertThatCode(() -> service.exigirRegistroManejo("banana", aluno)).doesNotThrowAnyException();
+        assertThatThrownBy(() -> service.exigirRegistroManejo("manga", aluno))
+                .isInstanceOf(AccessDeniedException.class);
+        assertThatThrownBy(() -> service.exigirEdicaoFruticultura(aluno))
                 .isInstanceOf(AccessDeniedException.class);
     }
 

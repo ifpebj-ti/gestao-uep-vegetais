@@ -23,6 +23,7 @@ Todos exigem Bearer token e usam o principal autenticado para descobrir usuário
 - `GET|POST /api/fruticultura/quadras/{quadraId}/plantas`
 - `PUT /api/fruticultura/plantas/{id}` com `versao`
 - `GET|POST /api/fruticultura/quadras/{quadraId}/manejos`
+- `DELETE /api/fruticultura/manejos/{id}`
 - `GET|POST /api/fruticultura/equipamentos`
 - `PUT /api/fruticultura/equipamentos/{id}` com `versao`
 - `DELETE /api/fruticultura/equipamentos/{id}`
@@ -32,7 +33,7 @@ Todos exigem Bearer token e usam o principal autenticado para descobrir usuário
 - **ADMIN**: bloqueado com `403 Forbidden` em todas as rotas pedagógicas da Fruticultura (sem acesso transversal às UEPs), permanecendo restrito ao módulo administrativo (`/api/admin/professores`).
 - **PROFESSOR de Fruticultura**: leitura e gestão completa do terreno (`/terreno`), do Pomar (`/quadras`, `/plantas`, `/manejos`) e da Sala de Equipamentos (`/equipamentos`) para qualquer professor ativo vinculado à UEP Fruticultura.
 - **PROFESSOR de Olericultura ou sem UEP**: bloqueado com `403 Forbidden` antes de qualquer consulta de domínio (sem enumeração de IDs).
-- **ALUNO**: acesso de leitura ao terreno (`GET /api/fruticultura/terreno`) e às quadras derivado exclusivamente de vínculos persistidos em `quadra_pomar_responsaveis` (não exige `usuarios.uep = 'fruticultura'`). Alunos sem vínculo ativo recebem `403 Forbidden`. Alunos não têm acesso à Sala de Equipamentos (`/equipamentos`) nem a operações de escrita (incluindo `PUT /api/fruticultura/terreno`). Vínculos cross-UEP entre Olericultura e Fruticultura são bloqueados com lock pessimista transacional. Na resposta de quadras para `ALUNO`, apenas o próprio vínculo é exibido (sem expor e-mails/UUIDs de outros alunos).
+- **ALUNO**: acesso de leitura ao terreno (`GET /api/fruticultura/terreno`) e às quadras derivado exclusivamente de vínculos persistidos em `quadra_pomar_responsaveis` (não exige `usuarios.uep = 'fruticultura'`). Alunos sem vínculo ativo recebem `403 Forbidden`. O registro de manejos exige vínculo ativo na quadra; a exclusão é limitada ao próprio autor ainda vinculado, ao professor de Fruticultura ou ao ADMIN. Alunos não têm acesso à Sala de Equipamentos (`/equipamentos`) nem a operações de escrita em terreno, quadras ou plantas. Vínculos cross-UEP entre Olericultura e Fruticultura são bloqueados com lock pessimista transacional. Na resposta de quadras para `ALUNO`, apenas o próprio vínculo é exibido (sem expor e-mails/UUIDs de outros alunos).
 
 ## Estados para o frontend
 

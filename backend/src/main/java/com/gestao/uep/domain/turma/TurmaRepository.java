@@ -19,4 +19,7 @@ public interface TurmaRepository extends JpaRepository<Turma, UUID> {
     List<Turma> findAllByProfessorIdAndUepOrderByCriadaEmDesc(UUID professorId, String uep);
     List<Turma> findAllByAlunos_IdOrderByCriadaEmDesc(UUID alunoId);
     List<Turma> findAllByOrderByCriadaEmDesc();
+    boolean existsByAlunos_IdAndUep(UUID alunoId, String uep);
+    @Query("select distinct t.uep from Turma t join t.alunos a where a.id = :alunoId")
+    List<String> findUepsByAlunoId(@Param("alunoId") UUID alunoId);
 }
