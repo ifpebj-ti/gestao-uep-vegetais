@@ -43,11 +43,20 @@ jobs:
 
             git pull --ff-only origin main
             compose_files=(-f docker-compose.yml)
-            observability_enabled="$(awk -F= '$1 == "ENABLE_OBSERVABILITY" { print $2 }' .env | tail -n 1 || true)"
-            if [ "${observability_enabled}" = "true" ]; then
-              compose_files+=( -f docker-compose.observability.yml )
-              echo "Observabilidade habilitada pela configuracao da VM."
-            fi
+            observability_enabled="$(awk -F= '$1 ~ /^[[:space:]]*ENABLE_OBSERVABILITY[[:space:]]*$/ { sub(/^[^=]*=/, ""); gsub(/^[[:space:]"\x27]+|[[:space:]"\x27\r]+$/, ""); val=$0 } END { print val }' .env || true)"
+            case "${observability_enabled}" in
+              true)
+                compose_files+=( -f docker-compose.observability.yml )
+                echo "Observabilidade habilitada pela configuracao da VM."
+                ;;
+              false|"")
+                echo "Observabilidade desabilitada (compose base apenas)."
+                ;;
+              *)
+                echo "ERRO: ENABLE_OBSERVABILITY possui valor invalido: '${observability_enabled}'. Use 'true' ou 'false'." >&2
+                exit 1
+                ;;
+            esac
             docker compose "${compose_files[@]}" config --quiet
             docker compose "${compose_files[@]}" up -d --build --remove-orphans
             docker compose "${compose_files[@]}" ps

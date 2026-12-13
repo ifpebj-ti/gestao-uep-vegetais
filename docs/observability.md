@@ -3,44 +3,115 @@
 ## Objetivo e limites
 
 Este stack fornece sinais operacionais para diagnosticar disponibilidade,
-latencia, erros HTTP, banco e correlacao de requisicoes. Ele nao transforma
-logs em trilha de auditoria e nao deve receber senha, token, corpo de
-requisicao, query string ou dados pessoais desnecessarios.
+latencia, erros HTTP, saude do PostgreSQL e correlacao de requisicoes. Ele nao
+substitui a auditoria administrativa (Issue #243) e nao deve receber senha,
+token, cookie, corpo de requisicao, query string ou dados pessoais
+desnecessarios.
 
-O overlay e opcional. A aplicacao continua funcionando com o compose base e
-com `OTEL_SDK_ENABLED=false`.
+O overlay e estritamente opcional (`ENABLE_OBSERVABILITY=true`). Com o compose
+base (`ENABLE_OBSERVABILITY=false` ou ausente) e `OTEL_SDK_ENABLED=false`, a
+aplicacao continua funcionando sem dependencia de Prometheus, Grafana ou Tempo.
 
-## Arquitetura
+## Arquitetura, redes e portas
 
-- Spring Boot Actuator e Micrometer exportam `/actuator/prometheus` e as
-  metricas detalhadas em `/actuator/metrics`.
-- Spring Boot OpenTelemetry cria traces e os envia por OTLP HTTP para o Tempo
-  quando `OTEL_SDK_ENABLED=true`.
-- Prometheus coleta o backend, o postgres-exporter e probes Blackbox para
-  Caddy, frontend e health do backend.
-- Grafana provisiona Prometheus, Tempo e o dashboard operacional.
-- Alertmanager envia alertas para o webhook interno configurado.
-- Docker limita cada arquivo de log a 10 MB, com no maximo 5 arquivos por
-  servico.
+### Componentes e fluxos
 
-O endpoint direto do backend e acessivel apenas pela rede interna do compose.
-O Caddy preserva o prefixo `/api`; por isso `/api/actuator/prometheus` e
-`/api/actuator/metrics` continuam exigindo autenticacao.
+- **Backend (Spring Boot Actuator + Micrometer + OpenTelemetry)**:
+  - exporta `/actuator/health`, `/actuator/metrics` e `/actuator/prometheus`
+    (com histogramas `http_server_requests_seconds_bucket` habilitados);
+  - envia traces via OTLP HTTP para `http://tempo:4318/v1/traces` quando
+    `OTEL_SDK_ENABLED=true` (amostragem inicial `OTEL_TRACES_SAMPLER_ARG=0.1`,
+    10%);
+  - falhas de comunicacao com o Tempo nao interrompem requisicoes HTTP.
+- **Prometheus (`prom/prometheus:v3.5.0`)**:
+  - coleta `backend:8080/actuator/prometheus`, `postgres-exporter:9187` e
+    probes Blackbox (`http://caddy:8088/healthz`, `http://frontend/`,
+    `http://backend:8080/actuator/health`);
+  - avalia `observability/prometheus/alerts.yml` e envia alertas ao
+    Alertmanager.
+- **Blackbox Exporter (`prom/blackbox-exporter:v0.27.0`)**:
+  - executa probes HTTP `200` somente em rotas de saude/homepage, sem acessar
+    rotas administrativas;
+  - sonda o Caddy pela porta interna `8088` (`/healthz`), nao publicada no host.
+- **PostgreSQL Exporter (`quay.io/prometheuscommunity/postgres-exporter:v0.17.1`)**:
+  - conecta-se ao PostgreSQL 16 usando usuario exclusivo de observabilidade
+    (`obs_exporter` por padrao), com role `pg_monitor` e **sem** permissao de
+    superusuario, leitura ou escrita nas tabelas de negocio.
+- **Tempo (`grafana/tempo:2.8.2`)**: recebe traces OTLP HTTP na porta interna
+  `4318` e serve consultas ao Grafana na porta interna `3200`.
+- **Alertmanager (`prom/alertmanager:v0.28.1`)**: agrupa alertas por
+  `alertname` e `severity`, expande `ALERTMANAGER_WEBHOOK_URL` em tempo de
+  execucao e envia estados novos e resolvidos (`send_resolved: true`).
+- **Grafana (`grafana/grafana:12.0.1`)**: autenticacao obrigatoria
+  (`GF_AUTH_ANONYMOUS_ENABLED=false`, `GF_USERS_ALLOW_SIGN_UP=false`),
+  datasources `Prometheus` e `Tempo` e dashboard `Terrarium - Visao operacional`
+  provisionados automaticamente em `/etc/grafana/dashboards` (read-only).
 
-## Ativar localmente ou na VM
+### Isolamento de redes e portas
 
-Preencha no `.env` os valores abaixo. O webhook deve apontar para um canal
-interno controlado pela equipe:
+| Rede Docker | Tipo | Servicos conectados |
+|---|---|---|
+| `app-network` (`gestao-uep-network`) | `bridge` | `caddy`, `frontend`, `backend`, `database`, `mailpit` |
+| `observability-network` (`gestao-uep-observability`) | `bridge` | `prometheus`, `alertmanager`, `blackbox-exporter`, `postgres-exporter`, `tempo`, `grafana`, `backend`, `frontend`, `caddy` |
+| `observability-db-network` (`gestao-uep-observability-db`) | `bridge` (`internal: true`) | **Apenas `database` e `postgres-exporter`** |
+
+- O `database` **nao** participa da `observability-network`: Grafana, Tempo,
+  Alertmanager, Prometheus e Blackbox nao alcancam a porta `5432`.
+- Nenhuma porta de exporter, Tempo, Alertmanager ou porta `8088` do Caddy e
+  publicada no host.
+- Apenas Grafana (`127.0.0.1:${GRAFANA_PORT:-3000}:3000`) e Prometheus
+  (`127.0.0.1:${PROMETHEUS_PORT:-9090}:9090`) escutam em loopback local.
+- Nenhum container monta `/var/run/docker.sock`.
+- O Caddy preserva o prefixo `/api` ao encaminhar para `backend:8080`: por isso
+  `/api/actuator/*` continua bloqueado com HTTP `403`, e `/actuator/*` cai no
+  frontend Nginx (SPA), nunca alcancando o Actuator do backend.
+
+## Variaveis obrigatorias e provisionamento do PostgreSQL Exporter
+
+Quando o overlay esta habilitado, as seguintes variaveis sao obrigatorias no
+`.env` (sem fallback inseguro; o Compose falha se estiverem ausentes):
 
 ```dotenv
 ENABLE_OBSERVABILITY=true
 GRAFANA_ADMIN_PASSWORD=uma-senha-forte-e-unica
 ALERTMANAGER_WEBHOOK_URL=https://seu-canal-interno.example/alertas
+POSTGRES_EXPORTER_USER=obs_exporter
+POSTGRES_EXPORTER_PASS=uma-senha-forte-exclusiva-para-o-exporter
 PROMETHEUS_PORT=9090
 GRAFANA_PORT=3000
 ```
 
-Valide a composicao antes de iniciar os containers:
+Gere senhas exclusivas com `openssl rand -hex 24`. **Nunca** reutilize
+`DB_USER`/`DB_PASS` no `postgres-exporter`.
+
+### Provisionar ou rotacionar o usuario `obs_exporter`
+
+Com o servico `database` em execucao e as variaveis acima definidas no `.env`:
+
+```bash
+set -a
+source .env
+set +a
+bash observability/postgres/provision-exporter-user.sh
+```
+
+O script e idempotente: cria (ou atualiza a senha de) `obs_exporter` com
+`LOGIN NOSUPERUSER NOCREATEDB NOCREATEROLE INHERIT`, concede apenas
+`pg_monitor` e `CONNECT` no banco configurado e revoga privilegios em
+tabelas/sequencias do schema `public`. Para rotacionar a senha, atualize
+`POSTGRES_EXPORTER_PASS` no `.env`, execute o script novamente e recrie o
+container `postgres-exporter`:
+
+```bash
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.observability.yml \
+  up -d --force-recreate postgres-exporter
+```
+
+## Ativacao, acesso e desativacao (rollback)
+
+### Ativar localmente ou na VM
 
 ```bash
 docker compose --env-file .env \
@@ -52,51 +123,93 @@ docker compose --env-file .env \
   -f docker-compose.observability.yml up -d
 ```
 
-Na VM, o workflow de deploy seleciona o overlay quando
-`ENABLE_OBSERVABILITY=true`. O acesso administrativo deve usar tunel SSH:
+Na VM Oracle, `.github/workflows/deploy-oracle.yml` valida `ENABLE_OBSERVABILITY`
+explicitamente (`true`, `false` ou vazio; qualquer outro valor interrompe o
+deploy) e inclui `docker-compose.observability.yml` apenas quando igual a
+`true`.
+
+Acesse Grafana e Prometheus na VM exclusivamente via tunel SSH:
 
 ```bash
 ssh -N -L 3000:127.0.0.1:3000 -L 9090:127.0.0.1:9090 usuario@host
 ```
 
-Depois, abra `http://localhost:3000` para o Grafana ou
-`http://localhost:9090` para o Prometheus. Nao publique essas portas no
-firewall da VM.
+### Desativar / Rollback sem afetar banco nem aplicacao
 
-## Correlacao e privacidade
+1. Defina `ENABLE_OBSERVABILITY=false` no `.env`.
+2. Reaplique apenas o compose base com `--remove-orphans`:
 
-O `RequestIdFilter` aceita ou gera um UUID em `X-Request-Id`, devolve o mesmo
-valor na resposta e registra metodo, rota, status e duracao. Quando tracing
-estiver ativo, `traceId` e `spanId` aparecem no mesmo padrao de log. Esses
-identificadores permitem cruzar proxy, backend e traces sem registrar credenciais.
+```bash
+docker compose --env-file .env -f docker-compose.yml up -d --remove-orphans
+```
 
-Antes de adicionar qualquer novo campo de log, confirme que ele nao contem
-token, senha, cookie, e-mail, IP, corpo ou query string. Para uma investigacao,
-preserve o `requestId` e o intervalo UTC; nao copie o payload da requisicao.
+Isso remove somente os containers de observabilidade e preserva intactos os
+volumes nomeados (`pgdata`, `prometheus_data`, `tempo_data`, `grafana_data`,
+`alertmanager_data`).
 
-## Dashboard e alertas
+## Correlacao de logs e traces
 
-O dashboard `Terrarium - Visao operacional` mostra scrape do backend, probes do
-frontend, volume de requisicoes, taxa de 5xx, p95 de latencia e estado do
-exporter PostgreSQL. As regras alertam, entre outros casos:
+- `RequestIdFilter` (`@Order(Ordered.HIGHEST_PRECEDENCE + 2)`) executa dentro
+  do escopo de `ServerHttpObservationFilter` (`HIGHEST_PRECEDENCE + 1`).
+- `RequestId.validarOuGerar` aceita apenas UUID valido no header `X-Request-Id`
+  (bloqueando injecao de log/CRLF) e gera um novo UUID quando ausente ou
+  invalido.
+- O padrao de log registra `requestId`, `traceId`, `spanId`, metodo, padrao de
+  rota, status e duracao, sem tokens, senhas, cookies, corpos ou query strings.
 
-- indisponibilidade de backend, frontend, proxy ou banco por 2 minutos;
-- taxa de 5xx acima de 5% por 5 minutos;
-- p95 de requisicoes acima de 1 segundo por 5 minutos.
+## Dashboard, alertas e interpretacao
 
-Alertmanager agrupa alertas por nome e severidade e envia estados novos e
-resolvidos para `ALERTMANAGER_WEBHOOK_URL`. O procedimento inicial e confirmar
-o alerta no Grafana, localizar o `requestId` no intervalo informado, verificar
-`docker compose ps`/logs e checar o ultimo deploy. Nao reinicie o banco ou
-remova volumes antes de preservar evidencias e obter aprovacao do responsavel.
+O dashboard `Terrarium - Visao operacional` (`uid: terrarium-overview`) exibe:
+- scrape do backend (`up{job="backend"}`), health probe do backend
+  (`probe_success{instance="http://backend:8080/actuator/health"}`), probe do
+  frontend (`probe_success{instance="http://frontend/"}`) e probe interno do
+  Caddy (`probe_success{instance="http://caddy:8088/healthz"}`);
+- taxa de requisicoes/s (`http_server_requests_seconds_count`), taxa de 5xx/s,
+  latencia p95 (`histogram_quantile(0.95, sum by (le) (rate(http_server_requests_seconds_bucket[5m])))`)
+  e saude do banco (`pg_up`).
 
-## Retencao e acesso
+Regras em `observability/prometheus/alerts.yml`:
+- `BackendMetricsUnavailable` (`up{job="backend"} == 0` por `2m`, critical);
+- `BackendHealthUnavailable` (`probe_success{instance="http://backend:8080/actuator/health"} == 0` por `2m`, critical);
+- `FrontendUnavailable` (`probe_success{instance="http://frontend/"} == 0` por `2m`, critical);
+- `PublicProxyUnavailable` (`probe_success{instance="http://caddy:8088/healthz"} == 0` por `2m`, critical);
+- `DatabaseExporterUnavailable` (`pg_up == 0 or up{job="postgres"} == 0` por `2m`, critical);
+- `BackendHigh5xxRate` (taxa 5xx > 5% com pelo menos 3 respostas 5xx em 5m, por `5m`, warning);
+- `BackendHighP95Latency` (p95 > 1s com trafego ativo em 5m, por `5m`, warning).
 
-- Logs Docker: 10 MB por arquivo, 5 arquivos por servico.
-- Prometheus: 15 dias no volume `prometheus_data`.
-- Tempo: 7 dias de blocos no volume `tempo_data`.
-- Grafana e Alertmanager: dados persistidos nos volumes nomeados respectivos.
+**Procedimento inicial ao receber alerta**: confirmar o alerta no Grafana/Prometheus,
+identificar o `requestId` e `traceId` na janela UTC, consultar `docker compose ps`
+e logs sanitizados e checar o ultimo deploy. Nao reiniciar o banco nem remover
+volumes antes de preservar evidencias.
 
-O acesso aos volumes e aos containers deve ficar restrito ao operador da VM.
-Inclua a limpeza/backup desses volumes na rotina operacional e remova dados
-fora do periodo de retencao conforme a politica do projeto.
+## Validacao automatizada
+
+- **Validacao estatica e de seguranca (CI)**:
+  ```bash
+  bash .github/scripts/tests/observability-stack.test.sh
+  ```
+- **Validacao de integracao em Docker descartavel (local/runner com Docker)**:
+  ```bash
+  bash .github/scripts/tests/observability-runtime-smoke.sh
+  ```
+
+## Retencao, rotacao, backup e limitacoes conhecidas
+
+- **Rotacao de logs Docker**: `json-file` com `max-size: 10m` e `max-file: 5`
+  em todos os servicos (aplicacao e observabilidade).
+- **Retencao**: Prometheus `15d` (`prometheus_data`); Tempo `168h` / 7 dias
+  (`tempo_data`); Grafana e Alertmanager persistidos em `grafana_data` e
+  `alertmanager_data`.
+- **Rotacao de credenciais**: rotacione `GRAFANA_ADMIN_PASSWORD`,
+  `ALERTMANAGER_WEBHOOK_URL` e `POSTGRES_EXPORTER_PASS` periodicamente ou em
+  incidentes (para o exporter, execute `provision-exporter-user.sh` e recrie o
+  container).
+- **Backup**: inclua `grafana_data` e `prometheus_data` na rotina operacional
+  de backup da VM quando o overlay estiver ativo.
+- **Limitacoes conhecidas**:
+  - Os traces e metricas nao sao enviados para servicos SaaS externos; tudo
+    permanece local na VM/Docker.
+  - A entrega real de notificacoes no `ALERTMANAGER_WEBHOOK_URL` de producao
+    depende de um endpoint receptor configurado pela equipe na VM (os testes
+    automatizados validam a configuracao via `amtool` sem disparar webhooks
+    externos).

@@ -1,5 +1,6 @@
 global:
   scrape_interval: 15s
+  scrape_timeout: 10s
   evaluation_interval: 15s
 
 rule_files:
@@ -30,7 +31,7 @@ scrape_configs:
         - http_2xx
     static_configs:
       - targets:
-          - http://caddy/
+          - http://caddy:8088/healthz
           - http://frontend/
           - http://backend:8080/actuator/health
     relabel_configs:

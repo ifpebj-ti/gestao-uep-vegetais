@@ -10,6 +10,15 @@ groups:
           summary: Backend metrics are unavailable
           description: Prometheus cannot scrape the internal backend metrics endpoint.
 
+      - alert: BackendHealthUnavailable
+        expr: probe_success{instance="http://backend:8080/actuator/health"} == 0
+        for: 2m
+        labels:
+          severity: critical
+        annotations:
+          summary: Backend health endpoint is unavailable
+          description: The internal blackbox probe cannot obtain HTTP 200 from /actuator/health.
+
       - alert: FrontendUnavailable
         expr: probe_success{instance="http://frontend/"} == 0
         for: 2m
@@ -20,24 +29,27 @@ groups:
           description: The blackbox probe cannot obtain a successful response from the frontend.
 
       - alert: PublicProxyUnavailable
-        expr: probe_success{instance="http://caddy/"} == 0
+        expr: probe_success{instance="http://caddy:8088/healthz"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: Reverse proxy is unavailable
-          description: The internal probe cannot obtain a successful response from Caddy.
+          description: The internal probe cannot obtain HTTP 200 from the Caddy internal health endpoint.
 
       - alert: BackendHigh5xxRate
         expr: |
-          sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
-            / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 1) > 0.05
+          (
+            sum(rate(http_server_requests_seconds_count{status=~"5.."}[5m]))
+            / clamp_min(sum(rate(http_server_requests_seconds_count[5m])), 0.001)
+          ) > 0.05
+          and sum(increase(http_server_requests_seconds_count{status=~"5.."}[5m])) >= 3
         for: 5m
         labels:
           severity: warning
         annotations:
           summary: Backend 5xx rate is above 5 percent
-          description: More than 5 percent of backend requests returned a 5xx status during the last 5 minutes.
+          description: More than 5 percent of backend requests (at least 3 responses) returned a 5xx status during the last 5 minutes.
 
       - alert: BackendHighP95Latency
         expr: |
@@ -45,6 +57,7 @@ groups:
             0.95,
             sum by (le) (rate(http_server_requests_seconds_bucket[5m]))
           ) > 1
+          and sum(rate(http_server_requests_seconds_count[5m])) > 0
         for: 5m
         labels:
           severity: warning
@@ -53,10 +66,10 @@ groups:
           description: The backend request p95 latency exceeded one second during the last 5 minutes.
 
       - alert: DatabaseExporterUnavailable
-        expr: pg_up == 0
+        expr: pg_up == 0 or up{job="postgres"} == 0
         for: 2m
         labels:
           severity: critical
         annotations:
           summary: PostgreSQL exporter cannot reach the database
-          description: The database health metric is unavailable to the observability stack.
+          description: The database health metric or the postgres-exporter scrape target is unavailable.

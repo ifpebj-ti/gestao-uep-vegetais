@@ -1,5 +1,11 @@
 # Optional internal-only observability overlay.
 # Enable it explicitly with ENABLE_OBSERVABILITY=true on the VM.
+x-observability-logging: &observability-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   caddy:
     networks:
@@ -9,8 +15,8 @@ services:
   backend:
     environment:
       OTEL_SDK_ENABLED: "true"
-      OTEL_EXPORTER_OTLP_ENDPOINT: http://tempo:4318/v1/traces
-      OTEL_TRACES_SAMPLER_ARG: "0.1"
+      OTEL_EXPORTER_OTLP_TRACES_ENDPOINT: http://tempo:4318/v1/traces
+      OTEL_TRACES_SAMPLER_ARG: ${OTEL_TRACES_SAMPLER_ARG:-0.1}
     networks:
       - app-network
       - observability-network
@@ -20,15 +26,19 @@ services:
       - app-network
       - observability-network
 
+  # Least privilege: database connects only to app-network and the internal-only
+  # observability-db-network shared exclusively with postgres-exporter.
   database:
     networks:
       - app-network
-      - observability-network
+      - observability-db-network
 
   prometheus:
     image: prom/prometheus:v3.5.0
     container_name: terrarium-prometheus
     restart: unless-stopped
+    logging: *observability-logging
+    mem_limit: 512m
     command:
       - --config.file=/etc/prometheus/prometheus.yml
       - --storage.tsdb.path=/prometheus
@@ -45,6 +55,12 @@ services:
       - blackbox-exporter
       - postgres-exporter
       - alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "--spider", "http://127.0.0.1:9090/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - observability-network
 
@@ -52,15 +68,28 @@ services:
     image: prom/alertmanager:v0.28.1
     container_name: terrarium-alertmanager
     restart: unless-stopped
-    command:
-      - --config.file=/etc/alertmanager/alertmanager.yml
-      - --config.expand-env
-      - --storage.path=/alertmanager
+    logging: *observability-logging
+    mem_limit: 128m
+    # prom/alertmanager:v0.28.1 nao possui --config.expand-env; expandimos a URL
+    # em /tmp/alertmanager.yml com umask 077 sem registrar o valor em logs.
+    entrypoint:
+      - /bin/sh
+      - -ec
+      - |
+        umask 077
+        awk 'BEGIN { url = ENVIRON["ALERTMANAGER_WEBHOOK_URL"]; ph = "$${ALERTMANAGER_WEBHOOK_URL}"; n = length(ph) } { while ((i = index($$0, ph)) > 0) { $$0 = substr($$0, 1, i - 1) url substr($$0, i + n) } print }' /etc/alertmanager/alertmanager.yml > /tmp/alertmanager.yml
+        exec /bin/alertmanager --config.file=/tmp/alertmanager.yml --storage.path=/alertmanager
     environment:
       ALERTMANAGER_WEBHOOK_URL: ${ALERTMANAGER_WEBHOOK_URL:?ALERTMANAGER_WEBHOOK_URL must be set when observability is enabled}
     volumes:
       - ./observability/alertmanager/alertmanager.yml:/etc/alertmanager/alertmanager.yml:ro
       - alertmanager_data:/alertmanager
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "--spider", "http://127.0.0.1:9093/-/healthy"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - observability-network
 
@@ -68,10 +97,18 @@ services:
     image: prom/blackbox-exporter:v0.27.0
     container_name: terrarium-blackbox-exporter
     restart: unless-stopped
+    logging: *observability-logging
+    mem_limit: 128m
     command:
       - --config.file=/etc/blackbox_exporter/blackbox.yml
     volumes:
       - ./observability/blackbox/blackbox.yml:/etc/blackbox_exporter/blackbox.yml:ro
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "--spider", "http://127.0.0.1:9115/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 10s
     networks:
       - observability-network
 
@@ -79,20 +116,25 @@ services:
     image: quay.io/prometheuscommunity/postgres-exporter:v0.17.1
     container_name: terrarium-postgres-exporter
     restart: unless-stopped
+    logging: *observability-logging
+    mem_limit: 128m
     environment:
       DATA_SOURCE_URI: database:5432/${DB_NAME:?DB_NAME must be set}?sslmode=disable
-      DATA_SOURCE_USER: ${DB_USER:?DB_USER must be set}
-      DATA_SOURCE_PASS: ${DB_PASS:?DB_PASS must be set}
+      DATA_SOURCE_USER: ${POSTGRES_EXPORTER_USER:-obs_exporter}
+      DATA_SOURCE_PASS: ${POSTGRES_EXPORTER_PASS:?POSTGRES_EXPORTER_PASS must be set when observability is enabled}
     depends_on:
       database:
         condition: service_healthy
     networks:
       - observability-network
+      - observability-db-network
 
   tempo:
     image: grafana/tempo:2.8.2
     container_name: terrarium-tempo
     restart: unless-stopped
+    logging: *observability-logging
+    mem_limit: 512m
     command:
       - -config.file=/etc/tempo/tempo.yml
     volumes:
@@ -105,6 +147,8 @@ services:
     image: grafana/grafana:12.0.1
     container_name: terrarium-grafana
     restart: unless-stopped
+    logging: *observability-logging
+    mem_limit: 512m
     environment:
       GF_SECURITY_ADMIN_PASSWORD: ${GRAFANA_ADMIN_PASSWORD:?GRAFANA_ADMIN_PASSWORD must be set when observability is enabled}
       GF_USERS_ALLOW_SIGN_UP: "false"
@@ -114,10 +158,16 @@ services:
     volumes:
       - grafana_data:/var/lib/grafana
       - ./observability/grafana/provisioning:/etc/grafana/provisioning:ro
-      - ./observability/grafana/dashboards:/var/lib/grafana/dashboards:ro
+      - ./observability/grafana/dashboards:/etc/grafana/dashboards:ro
     depends_on:
       - prometheus
       - tempo
+    healthcheck:
+      test: ["CMD", "wget", "-q", "-T", "4", "--spider", "http://127.0.0.1:3000/api/health"]
+      interval: 30s
+      timeout: 5s
+      retries: 3
+      start_period: 15s
     networks:
       - observability-network
 
@@ -131,3 +181,7 @@ networks:
   observability-network:
     driver: bridge
     name: gestao-uep-observability
+  observability-db-network:
+    driver: bridge
+    internal: true
+    name: gestao-uep-observability-db

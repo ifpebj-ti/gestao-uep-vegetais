@@ -70,12 +70,18 @@ adicione ao `.env` de produção:
 ENABLE_OBSERVABILITY=true
 GRAFANA_ADMIN_PASSWORD=uma-senha-forte-e-unica
 ALERTMANAGER_WEBHOOK_URL=https://seu-canal-interno.example/alertas
+POSTGRES_EXPORTER_USER=obs_exporter
+POSTGRES_EXPORTER_PASS=uma-senha-forte-exclusiva-para-o-exporter
 ```
 
-O workflow de deploy inclui `docker-compose.observability.yml` somente quando
-`ENABLE_OBSERVABILITY=true`. Prometheus e Grafana ficam publicados apenas em
-`127.0.0.1` (portas 9090 e 3000 por padrão); acesse-os por túnel SSH, nunca por
-uma porta pública. O overlay não monta o socket do Docker e não publica o
+Antes da primeira ativacao na VM, provisione o usuario de menor privilegio no
+PostgreSQL com `bash observability/postgres/provision-exporter-user.sh`. O
+workflow de deploy inclui `docker-compose.observability.yml` somente quando
+`ENABLE_OBSERVABILITY=true` (e falha explicitamente se o valor for invalido).
+Prometheus e Grafana ficam publicados apenas em `127.0.0.1` (portas 9090 e 3000
+por padrao); acesse-os por tunel SSH, nunca por uma porta publica. O overlay
+isola o banco em `observability-db-network` (`internal: true`, compartilhada
+apenas com `postgres-exporter`), nao monta o socket do Docker e nao publica o
 Actuator pelo Caddy.
 
 O dashboard Grafana e as regras Prometheus ficam versionados em
