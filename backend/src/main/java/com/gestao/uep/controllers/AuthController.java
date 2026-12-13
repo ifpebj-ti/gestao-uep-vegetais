@@ -493,11 +493,9 @@ public class AuthController {
         return estado;
     }
 
-    private ResponseEntity<LoginResponseDTO> respostaLogin(Usuario usuario, String token) {
-        return ResponseEntity.ok(
-                new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(),
-                        usuario.getUep(), usuario.isTrocaSenhaObrigatoria())
-        );
+    private LoginResponseDTO respostaLogin(Usuario usuario, String token) {
+        return new LoginResponseDTO(token, usuario.getNome(), usuario.getEmail(), usuario.getRole(),
+                usuario.getUep(), usuario.isTrocaSenhaObrigatoria());
     }
 
     private ResponseEntity<? extends RespostaAutenticacaoDTO> respostaAposAutenticacao(Usuario usuario) {
