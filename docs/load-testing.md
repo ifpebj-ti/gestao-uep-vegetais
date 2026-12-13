@@ -21,11 +21,11 @@ identificaveis:
    reutilizando o JWT obtido uma unica vez no `setup()` pela conta docente de
    Olericultura (`professor.k6`), permitindo escalar VUs sem acionar bloqueios
    artificiais de rate limit no login.
-4. `authorized_write`: obtencao de CSRF na propria iteracao
+4. `authorized_write`: obtencao de CSRF antes de cada operacao mutavel
    (`GET /api/auth/csrf`, preservando o cookie `XSRF-TOKEN` no jar da iteracao e
    enviando o cabecalho `X-XSRF-TOKEN`), criacao de canteiro sintetico
-   (`POST /api/canteiros`) com codigo exclusivo prefixado por `k6-` e
-   desativacao imediata (`DELETE /api/canteiros/{id}?versao=...`).
+   (`POST /api/canteiros`) com codigo exclusivo prefixado por `k6-`, renovacao
+   do CSRF e desativacao imediata (`DELETE /api/canteiros/{id}?versao=...`).
 
 As contas sao provisionadas exclusivamente pelo profile `homologation` do
 Compose descartavel. `DELETE /api/canteiros/{id}` executa desativacao logica
@@ -76,6 +76,9 @@ export K6_AUTH_POOL_PASSWORD_1="${HOMOLOGATION_FRUTICULTURA_PASSWORD}"
 export K6_AUTH_POOL_EMAIL_2="${HOMOLOGATION_ALUNO_EMAIL}"
 export K6_AUTH_POOL_PASSWORD_2="${HOMOLOGATION_ALUNO_PASSWORD}"
 
+export LOAD_VUS=5
+export LOAD_DURATION=1m
+
 docker run --rm --network "${HOMOLOGATION_NETWORK}" \
   --user "$(id -u):$(id -g)" \
   --cpus=1 \
@@ -90,6 +93,8 @@ docker run --rm --network "${HOMOLOGATION_NETWORK}" \
   -e K6_AUTH_POOL_PASSWORD_2 \
   -e K6_AUTHENTICATED=true \
   -e K6_WRITE_ENABLED=true \
+  -e LOAD_VUS \
+  -e LOAD_DURATION \
   -e K6_RESULT_DIR=/results \
   -v "${PWD}/tests/load:/scripts:ro" \
   -v "${PWD}/load-test-artifacts:/results" \

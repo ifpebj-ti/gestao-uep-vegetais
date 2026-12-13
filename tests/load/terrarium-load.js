@@ -5,8 +5,8 @@ const baseUrl = normalizeUrl(__ENV.K6_BASE_URL || 'http://127.0.0.1:18080');
 const backendUrl = normalizeUrl(__ENV.K6_BACKEND_URL || 'http://127.0.0.1:18081');
 const authEnabled = parseBoolean(__ENV.K6_AUTHENTICATED, false);
 const writeEnabled = parseBoolean(__ENV.K6_WRITE_ENABLED, false);
-const vus = positiveIntegerStrict(__ENV.K6_VUS, 5, 'K6_VUS', 50);
-const duration = validateDuration(__ENV.K6_DURATION || '1m');
+const vus = positiveIntegerStrict(__ENV.LOAD_VUS, 5, 'LOAD_VUS', 50);
+const duration = validateDuration(__ENV.LOAD_DURATION || '1m');
 const writeVus = Math.min(
   vus,
   positiveIntegerStrict(__ENV.K6_WRITE_VUS, Math.max(1, Math.ceil(vus / 2)), 'K6_WRITE_VUS', 50),
@@ -94,6 +94,7 @@ if (authEnabled) {
 export const options = {
   scenarios,
   thresholds,
+  summaryTrendStats: ['avg', 'min', 'med', 'max', 'p(90)', 'p(95)', 'p(99)'],
 };
 
 export function setup() {
@@ -261,12 +262,23 @@ export function authorizedWriteFlow(data) {
     });
 
     if (typeof createdId === 'string' && createdId.length > 0) {
+      // O POST autenticado pode limpar/rotacionar o cookie XSRF-TOKEN;
+      // renovamos o token e o cookie CSRF antes do DELETE.
+      const deleteCsrfToken = fetchCsrfToken(true);
+      if (!deleteCsrfToken) {
+        return;
+      }
+      const deleteHeaders = {
+        Authorization: `Bearer ${data.token}`,
+        'Content-Type': 'application/json',
+        'X-XSRF-TOKEN': deleteCsrfToken,
+      };
       const versionQuery = Number.isInteger(version) ? `?versao=${version}` : '';
       const deleteResponse = http.del(
         `${baseUrl}/api/canteiros/${encodeURIComponent(createdId)}${versionQuery}`,
         null,
         {
-          headers,
+          headers: deleteHeaders,
           tags: { endpoint: 'canteiros_cleanup' },
         },
       );
@@ -366,7 +378,7 @@ export function handleSummary(data) {
       environment: 'Disposable local/CI Docker Compose homologation stack (isolated network, volume and credentials)',
       scenarios: activeScenarios,
       authStrategy: 'JWT acquired once in setup() for read/write VUs; dedicated disposable account pool for institutional_auth within backend rate limits (10/15m per email, 30/15m per IP)',
-      csrfStrategy: 'Per-iteration GET /api/auth/csrf preserving XSRF-TOKEN cookie and X-XSRF-TOKEN header on POST and DELETE',
+      csrfStrategy: 'Fresh GET /api/auth/csrf before each mutating request (POST and DELETE), preserving XSRF-TOKEN cookie and X-XSRF-TOKEN header',
       writeCleanup: 'Synthetic k6-* records deactivated via DELETE in the same iteration; disposable DB volume destroyed at teardown',
     },
     limitations: [
@@ -517,12 +529,12 @@ function positiveNumber(value, fallback, name) {
 function validateDuration(value) {
   const match = /^([1-9][0-9]*)(s|m)$/.exec(value);
   if (!match) {
-    throw new Error('K6_DURATION deve usar segundos ou minutos, por exemplo 60s ou 5m');
+    throw new Error('LOAD_DURATION deve usar segundos ou minutos, por exemplo 60s ou 5m');
   }
   const amount = Number.parseInt(match[1], 10);
   const seconds = match[2] === 'm' ? amount * 60 : amount;
   if (seconds > 600) {
-    throw new Error('K6_DURATION excede o limite maximo permitido de 600 segundos');
+    throw new Error('LOAD_DURATION excede o limite maximo permitido de 600 segundos');
   }
   return value;
 }

@@ -29,8 +29,8 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 30
     env:
-      K6_VUS: ${{ inputs.vus || '5' }}
-      K6_DURATION: ${{ inputs.duration || '1m' }}
+      LOAD_VUS: ${{ inputs.vus || '5' }}
+      LOAD_DURATION: ${{ inputs.duration || '1m' }}
 
     steps:
       - name: Checkout repository
@@ -40,15 +40,15 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          [[ "${K6_VUS}" =~ ^[1-9][0-9]?$ ]] || {
+          [[ "${LOAD_VUS}" =~ ^[1-9][0-9]?$ ]] || {
             echo "VUs deve ser um inteiro entre 1 e 99." >&2
             exit 1
           }
-          (( K6_VUS <= 50 )) || {
+          (( LOAD_VUS <= 50 )) || {
             echo "VUs acima de 50 exigem uma mudança explícita no workflow." >&2
             exit 1
           }
-          [[ "${K6_DURATION}" =~ ^([1-9][0-9]*)(s|m)$ ]] || {
+          [[ "${LOAD_DURATION}" =~ ^([1-9][0-9]*)(s|m)$ ]] || {
             echo "A duração deve usar segundos ou minutos, por exemplo 60s ou 5m." >&2
             exit 1
           }
@@ -120,8 +120,8 @@ jobs:
             -e K6_AUTH_POOL_PASSWORD_2 \
             -e K6_AUTHENTICATED=true \
             -e K6_WRITE_ENABLED=true \
-            -e K6_VUS \
-            -e K6_DURATION \
+            -e LOAD_VUS \
+            -e LOAD_DURATION \
             -e K6_RESULT_DIR=/results \
             -v "${GITHUB_WORKSPACE}/tests/load:/scripts:ro" \
             -v "${GITHUB_WORKSPACE}/load-test-artifacts:/results" \
