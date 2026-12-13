@@ -11,6 +11,7 @@ import {
   UserCheck,
   AlertCircle,
   RefreshCw,
+  ShieldCheck,
 } from 'lucide-react';
 import { TerrariumMap } from '../../components/TerrariumMap';
 import { EntrarTurmaModal } from '../../components/EntrarTurmaModal';

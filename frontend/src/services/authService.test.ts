@@ -7,6 +7,7 @@ describe('authService', () => {
     token: 'jwt-mock-token-xyz',
     nome: 'Maria Silva',
     email: 'maria@ifpe.edu.br',
+    trocaSenhaObrigatoria: false,
   };
 
   const stubPostFetch = (apiResponse: unknown) => {
@@ -75,6 +76,7 @@ describe('authService', () => {
       token: 'jwt-123456',
       nome: 'Maria Silva',
       email: 'maria@ifpe.edu.br',
+      trocaSenhaObrigatoria: false,
     };
 
     stubPostFetch({
@@ -181,6 +183,7 @@ describe('authService', () => {
       nome: 'Ana Beatriz',
       email: 'ana@discente.ifpe.edu.br',
       role: 'ALUNO',
+      trocaSenhaObrigatoria: false,
     };
 
     stubPostFetch({
@@ -251,6 +254,9 @@ describe('authService', () => {
         `${APP_CONFIG.apiBaseUrl}/auth/login`,
         expect.any(Object)
       );
+      if (!('token' in session)) {
+        throw new Error('O backend deveria retornar uma sessão completa.');
+      }
       expect(session.role).toBe('ADMIN');
       expect(session.token).toBe(mockBackendResponse.token);
     });

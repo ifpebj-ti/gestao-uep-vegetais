@@ -8,7 +8,7 @@ import { useAuth } from '../../../contexts/AuthContext';
 import { useUep } from '../../../contexts/UepContext';
 import { AuthLayout } from '../components/AuthLayout';
 import { identifyRoleByEmail } from '../utils/roleIdentifier';
-import { UserSession } from '../../../services/authService';
+import { isMfaChallenge, UserSession } from '../../../services/authService';
 
 interface LoginPageProps {
     onLoginSuccess?: (userName: string) => void;
@@ -16,6 +16,7 @@ interface LoginPageProps {
 
 interface LocationState {
     from?: { pathname: string };
+    passwordChanged?: boolean;
 }
 
 const LEGACY_OLERICULTURA_PROFESSOR_PREFIXES = [
@@ -109,6 +110,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const didNavigateStepsRef = useRef(false);
 
     useEffect(() => {
+        if ((location.state as LocationState | null)?.passwordChanged) {
+            setSuccessMessage('Senha alterada. Entre com sua nova senha para continuar.');
+        }
+    }, [location.state]);
+
+    useEffect(() => {
         return () => {
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
         };
@@ -137,6 +144,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     };
 
     const redirectAfterLogin = (user: UserSession) => {
+        if (user.trocaSenhaObrigatoria) {
+            navigate('/troca-senha-inicial', { replace: true });
+            return;
+        }
         const role = identifyRoleByEmail(user.email, user.role);
 
         // O Admin só tem acesso ao painel de administração (/admin) e não ao mapa
@@ -182,7 +193,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
         setIsLoading(true);
         try {
-            const user = await login({ email: email.trim(), senha });
+            const resultado = await login({ email: email.trim(), senha });
+            if (isMfaChallenge(resultado)) {
+                navigate('/mfa-challenge', {
+                    state: { challengeToken: resultado.challengeToken, returnTo: location.state },
+                    replace: true,
+                });
+                return;
+            }
+            const user = resultado;
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -205,7 +224,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         setSuccessMessage(null);
         setIsLoading(true);
         try {
-            const user = await loginWithGoogle(credential);
+            const resultado = await loginWithGoogle(credential);
+            if (isMfaChallenge(resultado)) {
+                navigate('/mfa-challenge', {
+                    state: { challengeToken: resultado.challengeToken, returnTo: location.state },
+                    replace: true,
+                });
+                return;
+            }
+            const user = resultado;
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);

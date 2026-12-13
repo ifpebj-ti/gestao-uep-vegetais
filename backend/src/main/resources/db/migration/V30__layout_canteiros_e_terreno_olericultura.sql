@@ -1,4 +1,4 @@
--- Migration aditiva V19: persistencia do layout espacial dos canteiros
+-- Migration aditiva V30: persistencia do layout espacial dos canteiros
 -- e configuracao do terreno da UEP Olericultura (Issue #158).
 -- Preserva todos os IDs, fichas de campo, responsaveis e historicos existentes.
 
