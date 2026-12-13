@@ -4,6 +4,27 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.9](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.8...gestao-uep-vegetais-v0.1.9) (2026-12-13)
+
+
+### Features
+
+* **auth:** adiciona autenticacao MFA por TOTP ([1f7cb91](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/1f7cb914a7fba8570f313361faec8997f3e2d931))
+* **auth:** adiciona autenticacao MFA por TOTP ([9b8ac5e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/9b8ac5e3b5d4bed7ea54682df37c60b8aad9c679))
+* **fruticultura:** implementa funcionalidades do professor ([e6179a2](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/e6179a203d5c497d1e3b387512d302bc3a1931ec))
+* implementa persistência e edição dos layouts das UEPs ([3f35472](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/3f354729e96a8a51dbf7398d6458bf02081c97c1))
+* implementar módulo do aluno de Fruticultura e aprimorar navegação de Olericultura ([21ad72c](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/21ad72cece3900c0a53830abc6cbf347c953fe42))
+
+
+### Bug Fixes
+
+* alinhar [#282](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/282) apos atualizacao da main ([59e1cc3](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/59e1cc3f189229090d0aba80810dee7118a115f5))
+* **auth:** align MFA challenge schema and frontend mocks ([70618c5](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/70618c563fb52b98e025f85c54f3ab573b2f325a))
+* **auth:** flatten MFA login response DTO ([de44d80](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/de44d80afe1464a54699ed958704e0c0c202e926))
+* **auth:** remove duplicate mappings after rebase ([d0ab174](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d0ab174ef77ac7b9fa5e05a7c880427792d1c8b8))
+* **db:** avoid MFA migration version collision ([3d921db](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/3d921db85ad185ce424e25f23f402eac1bb9d8ea))
+* **security:** remove dados operacionais e autorização do bundle público ([86fc71f](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/86fc71fa09fb3909efac088b601c1389025ca953))
+
 ## [0.1.8](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.7...gestao-uep-vegetais-v0.1.8) (2026-12-12)
 
 
