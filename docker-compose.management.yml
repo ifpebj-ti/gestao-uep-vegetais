@@ -5,21 +5,41 @@ services:
     image: louislam/dockge:1.5.0
     container_name: terrarium-dockge
     restart: unless-stopped
+    security_opt:
+      - no-new-privileges:true
+    cap_drop:
+      - ALL
+    mem_limit: 256m
+    logging:
+      driver: json-file
+      options:
+        max-size: "10m"
+        max-file: "5"
+    healthcheck:
+      test: ["CMD-SHELL", "extra/healthcheck"]
+      interval: 30s
+      timeout: 10s
+      retries: 3
+      start_period: 20s
     ports:
       - "127.0.0.1:${DOCKGE_PORT:-5001}:5001"
     volumes:
       # Dockge needs the Docker API to manage Compose stacks. The socket is
-      # never published as TCP and this service is not attached to app-network.
+      # never published as TCP and this service is not attached to app-network
+      # or observability-db-network.
       - /var/run/docker.sock:/var/run/docker.sock
       - dockge_data:/app/data
-      # Keep the path identical inside/outside the container so Compose
-      # relative paths and the VM .env continue to resolve correctly.
-      - ./:${DOCKGE_STACKS_DIR:-/home/opc/gestao-uep-vegetais}
+      # Mount only the project directory read-only as a child of DOCKGE_STACKS_DIR
+      # so Dockge discovers the stack (<stacksDir>/<stackName>/docker-compose.yml)
+      # while preserving identical host/container paths and preventing UI writes
+      # to GitOps-managed files.
+      - ./:${DOCKGE_STACKS_DIR:-/home/opc}/${DOCKGE_STACK_NAME:-gestao-uep-vegetais}:ro
+    tmpfs:
+      # Mask repository Git metadata inside the container.
+      - ${DOCKGE_STACKS_DIR:-/home/opc}/${DOCKGE_STACK_NAME:-gestao-uep-vegetais}/.git:ro,size=1m
     environment:
-      DOCKGE_STACKS_DIR: ${DOCKGE_STACKS_DIR:-/home/opc/gestao-uep-vegetais}
+      DOCKGE_STACKS_DIR: ${DOCKGE_STACKS_DIR:-/home/opc}
       DOCKGE_ENABLE_CONSOLE: "false"
-      PUID: ${DOCKGE_PUID:-1000}
-      PGID: ${DOCKGE_PGID:-1000}
     networks:
       - management-network
 
@@ -29,6 +49,8 @@ volumes:
 
 networks:
   management-network:
+    # Dedicated isolated bridge (not attached to app-network or observability-db-network).
+    # Note: internal:true is intentionally omitted because Docker does not publish
+    # 127.0.0.1 host port mappings on internal-only networks.
     driver: bridge
-    internal: true
     name: terrarium-management-network

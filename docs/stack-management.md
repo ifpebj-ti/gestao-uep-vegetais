@@ -1,54 +1,52 @@
 # Gestão segura da stack na VM
 
-## Decisão
+## Arquitetura e decisão tecnológica
 
-A plataforma escolhida para a operação opcional é o Dockge `1.5.0`, porque o
-projeto é orientado a arquivos Compose e a operação existente já usa
-`docker compose` no diretório versionado. O Dockge mantém os arquivos no disco
-e oferece iniciar, parar, atualizar e acompanhar uma stack Compose. A versão e
-o compose de referência estão fixados no overlay deste repositório.
+A plataforma escolhida para a operação opcional da stack na VM Linux é o **Dockge `1.5.0`** (`louislam/dockge:1.5.0`), habilitado exclusivamente via overlay dedicado (`docker-compose.management.yml`).
 
-O Dockge é suportado na VM Linux. Ele não deve ser instalado como parte do
-ambiente local Windows nem do deploy padrão. A documentação oficial informa que
-o serviço usa a API Docker e requer o socket; por isso a solução foi desenhada
-com acesso somente local, autenticação da própria interface e túnel SSH:
+- O projeto é orientado a arquivos Docker Compose versionados em GitOps (`docker-compose.yml`, `docker-compose.observability.yml` e `docker-compose.management.yml`).
+- O overlay é **opcional** e vem desabilitado por padrão (`ENABLE_STACK_MANAGER=false`).
+- O Dockge é suportado na VM Linux (Oracle Linux) e não faz parte do deploy padrão nem do ambiente de desenvolvimento Windows.
+- Referências oficiais:
+  - [Documentação oficial do Dockge](https://github.com/louislam/dockge)
+  - [Compose oficial do Dockge](https://raw.githubusercontent.com/louislam/dockge/master/compose.yaml)
 
-- [Documentação oficial do Dockge](https://github.com/louislam/dockge)
-- [Compose oficial do Dockge](https://raw.githubusercontent.com/louislam/dockge/master/compose.yaml)
+## Modelo de ameaça, privilégio do socket Docker e controles
 
-## Modelo de ameaça e controles
+O acesso a `/var/run/docker.sock` equivale a **privilégio administrativo completo no host da VM**: um invasor que comprometa a interface ou o container do Dockge pode criar containers privilegiados, montar o sistema de arquivos do host e inspecionar variáveis de ambiente de outros containers.
 
-O socket Docker equivale a uma capacidade administrativa da VM. Um invasor que
-controle o Dockge pode criar containers com privilégios elevados. Portanto:
+Além disso, a inspeção direta da imagem `louislam/dockge:1.5.0` confirmou que o processo do container executa como **`root` (UID 0)** e não consome variáveis `PUID`/`PGID` (por isso essas variáveis não são declaradas no overlay).
 
-- `ENABLE_STACK_MANAGER` é `false` por padrão;
-- a porta 5001 escuta somente em `127.0.0.1` da VM;
-- o acesso remoto ocorre apenas por túnel SSH com a conta operacional;
-- o serviço não é anexado à rede da aplicação e a rede de gestão é `internal`;
-- a funcionalidade de console do Dockge fica desabilitada;
-- a porta 5001 não deve ser aberta no firewall ou publicada pelo Caddy;
-- o socket não é exposto como TCP e não é compartilhado com o frontend,
-  backend ou observabilidade;
-- o primeiro acesso deve criar uma conta administrativa forte e única. Nunca
-  desabilite a autenticação da interface.
+Os controles compensatórios obrigatórios aplicados no overlay são:
 
-O controle reduz a exposição de rede, mas não elimina o risco de uma conta
-Dockge comprometida. Por isso a habilitação deve ser restrita a operadores que
-já teriam autorização para administrar a VM por SSH.
+- **Desabilitado por padrão:** `ENABLE_STACK_MANAGER=false`.
+- **Exposição estritamente local:** porta `5001` publicada apenas em `127.0.0.1:${DOCKGE_PORT:-5001}:5001` (nunca `0.0.0.0`, nunca aberta no firewall, nunca roteada pelo Caddy).
+- **Acesso remoto exclusivo via túnel SSH:** somente operadores autorizados com acesso SSH à VM podem alcançar a interface.
+- **Autenticação obrigatória da interface:** no primeiro acesso é obrigatória a criação de conta administrativa forte e única; nunca desabilite a autenticação.
+- **Console embutido desativado:** `DOCKGE_ENABLE_CONSOLE="false"`.
+- **Rede dedicada e isolada:** `terrarium-management-network` (`driver: bridge`), desconectada de `app-network`, `observability-network` e `observability-db-network`. O Dockge não possui conectividade de rede com PostgreSQL, backend, frontend ou serviços de observabilidade.
+  - *Nota técnica:* `internal: true` não é utilizado nessa rede porque o Docker Engine não publica mapeamentos de porta `127.0.0.1:<porta>:5001` no host para redes marcadas como `internal: true` (comprovado em teste de runtime).
+- **Hardening do container:** `security_opt: [no-new-privileges:true]`, `cap_drop: [ALL]`, limite de memória (`mem_limit: 256m`), rotação de logs (`json-file`, `max-size: 10m`, `max-file: 5`) e `healthcheck` explícito (`extra/healthcheck`).
+- **Escopo mínimo de arquivos e proteção GitOps:**
+  - O repositório é montado em modo **somente leitura (`:ro`)** como subdiretório de `DOCKGE_STACKS_DIR`: `./:${DOCKGE_STACKS_DIR:-/home/opc}/${DOCKGE_STACK_NAME:-gestao-uep-vegetais}:ro`.
+  - O Dockge `1.5.0` descobre stacks varrendo subdiretórios diretos de `DOCKGE_STACKS_DIR` (`<stacksDir>/<stackName>/docker-compose.yml`). Montar apenas a pasta do projeto como filha de `/home/opc` permite a descoberta correta da stack sem expor o restante de `/home/opc` (como `.ssh`) e mantendo o mesmo caminho absoluto dentro e fora do container.
+  - A montagem `:ro` impede alterações diretas em `docker-compose.yml` ou `.env` pela interface web, preservando o repositório Git como fonte de verdade.
+  - O diretório `.git` é mascarado por um `tmpfs` vazio somente leitura (`size=1m`) dentro do container.
+  - *Transparência operacional:* o arquivo `.env` permanece legível dentro do diretório montado (necessário para interpolação caso o Compose seja invocado), e o socket Docker já permitiria leitura de variáveis de containers em execução; portanto, o acesso ao Dockge deve ser restrito apenas a administradores da VM.
+- **Socket exclusivo:** `/var/run/docker.sock` nunca é exposto via TCP e não é montado em nenhum outro serviço (aplicação ou observabilidade).
 
-## Habilitação reproduzível
+## Habilitação reproduzível e compatibilidade com Observabilidade
 
 Na VM Linux, adicione ao `.env` existente:
 
 ```dotenv
 ENABLE_STACK_MANAGER=true
 DOCKGE_PORT=5001
-DOCKGE_STACKS_DIR=/home/opc/gestao-uep-vegetais
-DOCKGE_PUID=1000
-DOCKGE_PGID=1000
+DOCKGE_STACKS_DIR=/home/opc
+DOCKGE_STACK_NAME=gestao-uep-vegetais
 ```
 
-Valide e suba somente o overlay de gestão:
+Valide e suba somente o serviço de gestão (preservando os demais serviços e overlays ativos):
 
 ```bash
 cd /home/opc/gestao-uep-vegetais
@@ -60,25 +58,32 @@ docker compose --env-file .env \
   -f docker-compose.management.yml up -d dockge
 ```
 
-O workflow `deploy-oracle.yml` inclui o overlay automaticamente somente quando
-`ENABLE_STACK_MANAGER=true`; com a flag ausente ou `false`, o comportamento do
-deploy permanece o Compose atual.
+### Coexistência com o overlay de observabilidade (PR #298)
 
-Abra a interface por túnel, não por IP público:
+O workflow `.github/workflows/deploy-oracle.yml` avalia `ENABLE_OBSERVABILITY` e `ENABLE_STACK_MANAGER` de forma independente usando parser estrito (`true`, `false` ou ausente; qualquer outro valor aborta o deploy com erro explícito):
+
+| `ENABLE_OBSERVABILITY` | `ENABLE_STACK_MANAGER` | Overlays aplicados no deploy |
+|---|---|---|
+| `false` / ausente | `false` / ausente | Apenas `docker-compose.yml` |
+| `true` | `false` / ausente | `docker-compose.yml` + `docker-compose.observability.yml` |
+| `false` / ausente | `true` | `docker-compose.yml` + `docker-compose.management.yml` |
+| `true` | `true` | `docker-compose.yml` + `docker-compose.observability.yml` + `docker-compose.management.yml` |
+
+Quando ambos os overlays estão habilitados simultaneamente, não há conflito de nomes, redes, volumes ou portas, e o `--remove-orphans` do deploy não remove serviços de nenhum overlay ativo. Ao desabilitar `ENABLE_STACK_MANAGER=false` no `.env`, o próximo deploy remove apenas o container `terrarium-dockge`, preservando o volume `terrarium-dockge-data`.
+
+### Acesso remoto por túnel SSH
+
+Abra a interface exclusivamente via túnel SSH, nunca por IP público:
 
 ```bash
 ssh -N -L 5001:127.0.0.1:5001 usuario@host
 ```
 
-Em seguida, acesse `http://localhost:5001`, crie a conta administrativa no
-primeiro acesso e use o recurso de varredura para localizar o compose da
-aplicação. O diretório montado mantém o mesmo caminho absoluto dentro e fora do
-container para que `./backend`, `./frontend`, `Caddyfile` e `.env` resolvam como
-no deploy via SSH.
+Acesse `http://localhost:5001`, crie a conta administrativa no primeiro acesso e confirme que a stack `gestao-uep-vegetais` aparece listada.
 
 ## Operação, backup e restore
 
-Antes de alterar uma stack no Dockge:
+### Pré-verificação operacional
 
 ```bash
 cd /home/opc/gestao-uep-vegetais
@@ -86,68 +91,154 @@ test "$(git status --porcelain)" = "" || {
   echo "Existem alterações locais; faça backup/revisão antes de continuar." >&2
   exit 1
 }
-docker compose config --quiet
-docker compose ps
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml config --quiet
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml ps
 ```
 
-O arquivo de Compose permanece no repositório; alterações feitas pela
-interface devem ser revisadas com `git diff` e submetidas pelo fluxo normal de
-PR. O `.env` nunca deve ser versionado.
+### Backup endurecido (estado do Dockge e artefatos operacionais)
 
-Faça backup do estado do Dockge e dos arquivos operacionais antes de atualizar:
+Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, imagem Alpine fixada (`alpine:3.21`) e verificação de integridade com `tar tzf`:
 
 ```bash
-backup_dir="/home/opc/gestao-uep-vegetais-deploy-backups/$(date -u +%Y%m%dT%H%M%SZ)"
-mkdir -p "${backup_dir}"
-git bundle create "${backup_dir}/repository.bundle" --all
-cp --preserve=mode,timestamps .env "${backup_dir}/.env"
+(
+  umask 077
+  backup_dir="/home/opc/gestao-uep-vegetais-deploy-backups/$(date -u +%Y%m%dT%H%M%SZ)"
+  mkdir -p "${backup_dir}"
+  chmod 700 "${backup_dir}"
+
+  git bundle create "${backup_dir}/repository.bundle" --all
+  cp --preserve=mode,timestamps .env "${backup_dir}/.env"
+  chmod 600 "${backup_dir}/.env"
+
+  docker run --rm \
+    -v terrarium-dockge-data:/data:ro \
+    -v "${backup_dir}:/backup" \
+    alpine:3.21 tar czf /backup/dockge-data.tar.gz -C /data .
+  chmod 600 "${backup_dir}/dockge-data.tar.gz"
+
+  # Validação obrigatória de integridade do tarball
+  docker run --rm \
+    -v "${backup_dir}:/backup:ro" \
+    alpine:3.21 tar tzf /backup/dockge-data.tar.gz >/dev/null
+  echo "Backup validado em: ${backup_dir}"
+)
+```
+
+### Restore seguro em janela de manutenção
+
+Valide o arquivo de backup **antes** de apagar qualquer arquivo do volume. Nunca remova o conteúdo de `/data` se `tar tzf` falhar:
+
+```bash
+cd /home/opc/gestao-uep-vegetais
+backup_dir="/home/opc/gestao-uep-vegetais-deploy-backups/<TIMESTAMP>"
+
+# 1. Validar integridade do arquivo antes de parar ou limpar o volume
 docker run --rm \
-  -v terrarium-dockge-data:/data:ro \
-  -v "${backup_dir}:/backup" \
-  alpine:3.22 tar czf /backup/dockge-data.tar.gz -C /data .
-```
+  -v "${backup_dir}:/backup:ro" \
+  alpine:3.21 tar tzf /backup/dockge-data.tar.gz >/dev/null
 
-Para restaurar o volume em uma janela de manutenção, pare o Dockge, valide o
-arquivo de backup e restaure somente no volume nomeado correto:
+# 2. Parar somente o serviço Dockge
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml stop dockge
 
-```bash
-docker compose -f docker-compose.management.yml stop dockge
+# 3. Restaurar exclusivamente no volume nomeado terrarium-dockge-data
 docker run --rm \
   -v terrarium-dockge-data:/data \
-  -v "${backup_dir}:/backup" \
-  alpine:3.22 sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/dockge-data.tar.gz -C /data'
-docker compose -f docker-compose.management.yml up -d dockge
+  -v "${backup_dir}:/backup:ro" \
+  alpine:3.21 sh -c 'tar tzf /backup/dockge-data.tar.gz >/dev/null && find /data -mindepth 1 -delete && tar xzf /backup/dockge-data.tar.gz -C /data'
+
+# 4. Religar o Dockge e validar saúde
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml up -d dockge
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml ps dockge
 ```
 
-O restore deve ser validado com `docker compose ps`, login e leitura da lista
-de stacks antes de reativar qualquer operação.
+Confirme status `healthy`, login na interface via túnel SSH e listagem da stack antes de retomar operações.
 
 ## Atualização e rollback
 
-Atualizações do Dockge são deliberadamente manuais e versionadas:
+Atualizações do Dockge são sempre manuais, versionadas em PR com tag fixa (nunca `:latest`) e precedidas por backup validado:
 
 ```bash
-docker compose -f docker-compose.management.yml pull dockge
-docker compose -f docker-compose.management.yml up -d dockge
-docker compose -f docker-compose.management.yml ps
+cd /home/opc/gestao-uep-vegetais
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml config --quiet
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml pull dockge
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml up -d dockge
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml ps dockge
 ```
 
-Para rollback, altere a tag no overlay para a versão anterior aprovada, execute
-`config --quiet`, `pull dockge` e `up -d dockge`, e confirme o login e a lista
-de stacks. Nunca use `latest`, nem aplique a atualização sem backup do volume e
-do `.env`.
+Para **rollback**:
 
-## Emergência
+1. Reverta a tag da imagem em `docker-compose.management.yml` para a versão anterior aprovada (ex.: `louislam/dockge:1.5.0`).
+2. Execute `config --quiet`, `pull dockge` e `up -d dockge`.
+3. Se houver incompatibilidade de esquema no SQLite (`dockge.db`) entre versões, execute o procedimento de **Restore seguro** usando o backup gerado imediatamente antes da atualização.
+4. Confirme container `healthy`, login e descoberta da stack.
 
-Se a interface apresentar comportamento suspeito, remova imediatamente o acesso
-de rede ao túnel, interrompa somente o serviço Dockge e preserve os logs:
+## Contenção de emergência
+
+Em caso de comportamento suspeito ou suspeita de comprometimento:
+
+1. Encerre imediatamente quaisquer túneis SSH ativos para a porta `5001`.
+2. Preserve os logs do Dockge com permissão restrita e interrompa **somente** o container do Dockge (não use `docker compose down` para não afetar outros serviços e não remova o volume `terrarium-dockge-data` para preservar evidências forenses):
 
 ```bash
-docker compose -f docker-compose.management.yml logs --no-color > \
-  "/home/opc/gestao-uep-vegetais-deploy-backups/dockge-$(date -u +%Y%m%dT%H%M%SZ).log"
-docker compose -f docker-compose.management.yml down
+cd /home/opc/gestao-uep-vegetais
+(
+  umask 077
+  log_file="/home/opc/gestao-uep-vegetais-deploy-backups/dockge-$(date -u +%Y%m%dT%H%M%SZ).log"
+  mkdir -p "$(dirname "${log_file}")"
+  chmod 700 "$(dirname "${log_file}")"
+  docker compose --env-file .env \
+    -f docker-compose.yml \
+    -f docker-compose.management.yml logs --no-color dockge > "${log_file}"
+  chmod 600 "${log_file}"
+)
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml stop dockge
+docker compose --env-file .env \
+  -f docker-compose.yml \
+  -f docker-compose.management.yml rm -f dockge
 ```
 
-O deploy principal continua operável pelo workflow SSH e pelo
-`docker-compose.yml` base. Não remova o volume de dados durante a contenção;
-isso destruiria evidências e dificultaria o restore.
+3. Defina `ENABLE_STACK_MANAGER=false` no `.env` da VM para impedir reativação no próximo deploy.
+4. O deploy principal da aplicação permanece totalmente operacional via workflow SSH e `docker-compose.yml`.
+
+## Validações automatizadas e limitações conhecidas
+
+### O que foi validado em ambiente local descartável
+
+- **Validação estática, coexistência e parser de deploy** (`.github/scripts/tests/stack-management.test.sh`):
+  - Validação `docker compose config` para todas as 4 combinações de `ENABLE_OBSERVABILITY` × `ENABLE_STACK_MANAGER`.
+  - Verificação estrutural JSON de imagem fixada, bind `127.0.0.1`, `DOCKGE_ENABLE_CONSOLE=false`, montagem `:ro`, máscara de `.git`, isolamento em `management-network`, `no-new-privileges:true`, `cap_drop: ALL`, `mem_limit`, rotação de logs, `healthcheck` e ausência de colisão de portas.
+  - Testes unitários do parser `parse_env_flag` do `deploy-oracle.yml` (incluindo aspas, espaços, CRLF, duplicidade e rejeição de valores inválidos).
+- **Teste de runtime em Docker descartável** (`.github/scripts/tests/stack-management-runtime-smoke.sh`):
+  - Inicialização e `healthcheck` (`healthy`) com `no-new-privileges:true` e `cap_drop: ALL`.
+  - Acesso HTTP `200` via loopback `127.0.0.1` e confirmação do bind exclusivo.
+  - Inicialização de `dockge.db` (autenticação inicial exigida) e `DOCKGE_ENABLE_CONSOLE=false`.
+  - Descoberta da stack `gestao-uep-vegetais` sob `DOCKGE_STACKS_DIR=/home/opc`, bloqueio de escrita na montagem `:ro` e confirmação da máscara de `.git`.
+  - Isolamento de rede (ausência de `app-network`/`observability-db-network` e falha na resolução DNS de `database`).
+  - Backup endurecido (`umask 077`, `chmod 700/600`, `tar tzf`), restore em volume descartável limpo, restore in-place, recriação controlada preservando estado e desativação limpa preservando o volume.
+
+### Pendências que dependem de janela operacional na VM Oracle
+
+- Habilitação real de `ENABLE_STACK_MANAGER=true` no `.env` da VM Oracle e execução do workflow `deploy-oracle.yml` em janela controlada.
+- Criação manual da conta administrativa inicial do Dockge via túnel SSH (`ssh -N -L 5001:127.0.0.1:5001`).
+- Confirmação na VM real das regras de firewall (`iptables`/`firewalld`/Security List OCI) bloqueando a porta `5001` em interfaces externas.
+- Ensaio operacional de atualização entre duas versões reais distintas do Dockge quando houver release posterior à `1.5.0` aprovada.
