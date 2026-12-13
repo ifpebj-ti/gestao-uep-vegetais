@@ -49,11 +49,19 @@ O pipeline também verifica as imagens Docker com Trivy. O gate bloqueia vulnera
 
 ### Backend
 
-O comando `mvn verify` executa os testes, gera o relatório JaCoCo em `backend/target/site/jacoco` e bloqueia a execução quando a cobertura de linhas fica abaixo de 70%.
+O comando `mvn verify` executa os testes, gera o relatório JaCoCo em
+`backend/target/site/jacoco` e bloqueia a execução quando a cobertura de linhas
+fica abaixo de 80%. O baseline medido na execução de referência foi de 85,60%
+(3.394 de 3.965 linhas).
 
 ### Frontend
 
-O comando `npm run test:coverage` executa o Vitest com o provider V8. São gerados relatórios em `frontend/coverage` nos formatos texto, JSON e HTML. O gate mínimo configurado é de 70% para linhas; branches, funções e statements continuam disponíveis nos relatórios para acompanhamento e evolução da suíte.
+O comando `npm run test:coverage` executa o Vitest com o provider V8. São
+gerados relatórios em `frontend/coverage` nos formatos texto, JSON e HTML. O
+gate mínimo configurado é de 78% para linhas; branches, funções e statements
+continuam disponíveis nos relatórios para acompanhamento e evolução da suíte.
+O baseline medido na execução de referência foi de 79,82% (3.870 de 4.848
+linhas).
 
 O limite é uma proteção mínima de qualidade, não uma meta para produzir testes artificiais. Novos testes devem representar comportamento relevante da aplicação.
 
@@ -130,15 +138,23 @@ O workflow `.github/workflows/ci.yml` executa, no job `Lint & Automated Tests`:
 5. `npm run test:coverage`;
 6. `npm run build`.
 
-Os relatórios de cobertura são publicados como artefatos `backend-coverage` e `frontend-coverage`, com retenção de 14 dias. Se qualquer teste, gate de cobertura, lint ou build falhar, o job de qualidade falha e o pipeline não deve ser integrado.
+Os relatórios de cobertura são publicados como artefatos `backend-coverage` e
+`frontend-coverage`, com retenção de 14 dias. O script
+`.github/scripts/coverage-summary.mjs` valida os dois limites e publica também
+o artefato `coverage-summary` e o mesmo resumo no Step Summary da execução. Se
+qualquer teste, gate de cobertura, lint ou build falhar, o job de qualidade
+falha e o pipeline não deve ser integrado.
+
+O badge `Coverage gate` do README aponta para o workflow real; ele indica o
+estado do gate, não um percentual inventado ou desatualizado.
 
 ## 7. Critérios de aprovação
 
 Uma alteração é considerada aprovada quando:
 
 - os testes existentes passam sem falhas, erros ou testes ignorados sem justificativa;
-- o backend mantém pelo menos 70% de cobertura de linhas no JaCoCo;
-- o frontend mantém pelo menos 70% de cobertura de linhas no Vitest;
+- o backend mantém pelo menos 80% de cobertura de linhas no JaCoCo;
+- o frontend mantém pelo menos 78% de cobertura de linhas no Vitest;
 - lint, type-check e build frontend passam;
 - a imagem Docker correspondente passa no gate do Trivy;
 - novos comportamentos relevantes possuem testes que cubram sucesso, validação e falhas esperadas;
@@ -155,3 +171,20 @@ Uma alteração é considerada aprovada quando:
 ## 9. Evolução da estratégia
 
 Esta página deve ser atualizada quando novas camadas de teste, ferramentas, gates ou ambientes forem adicionados. Em especial, a criação de testes de integração com PostgreSQL e de testes end-to-end deverá registrar ferramenta, ambiente, dados necessários e critérios de execução no CI.
+
+### Trajetória para 90%
+
+Os limites desta alteração são um primeiro degrau bloqueante, escolhido a
+partir de um baseline reproduzível. A evolução planejada é:
+
+1. manter 80% no backend e 78% no frontend enquanto os testes de fluxos
+   críticos são ampliados;
+2. elevar ambos para 85% após duas execuções estáveis e revisão dos módulos
+   abaixo do gate;
+3. atingir 90% por área com cobertura de branches dos componentes críticos,
+   sem remover código do escopo apenas para aumentar o número.
+
+O JaCoCo e o Vitest continuam incluindo o código de produção configurado. As
+limitações atuais são documentais: o gate global mede linhas, enquanto
+branches, funções e statements ficam disponíveis nos relatórios detalhados e
+serão elevados junto com a meta de 90%. Não há exclusões novas nesta issue.
