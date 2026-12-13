@@ -130,6 +130,7 @@ describe('CanteiroDetailPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
     vi.spyOn(canteiroService, 'getFicha').mockResolvedValue({
@@ -169,6 +170,7 @@ describe('CanteiroDetailPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
     const ficha = {

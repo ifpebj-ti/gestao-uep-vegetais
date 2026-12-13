@@ -77,6 +77,7 @@ describe('ConfiguracoesPomarLayoutPage - Editor de Layout Persistido via API', (
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   });

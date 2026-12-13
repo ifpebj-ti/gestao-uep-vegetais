@@ -53,6 +53,7 @@ services:
       - DB_USER=${DB_USER:?DB_USER must be set}
       - DB_PASS=${DB_PASS:?DB_PASS must be set}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
+      - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY must be set}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - MAIL_HOST=mailpit
       - MAIL_PORT=1025
