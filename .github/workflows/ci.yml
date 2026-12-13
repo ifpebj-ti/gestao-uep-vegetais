@@ -4,7 +4,7 @@ name: CI/CD Pipeline
 on:
   push:
     branches: [ "main", "master", "develop" ]
-    tags: [ "v[0-9]+.[0-9]+.[0-9]+" ]
+    tags: [ "gestao-uep-vegetais-v*.*.*" ]
   pull_request:
 
 env:
@@ -52,6 +52,9 @@ jobs:
       # Impede que artefatos de release divergentes avancem na esteira
       - name: Validate Release Metadata
         run: node .github/scripts/validate-release-version.mjs
+
+      - name: Test Release Tag Contract
+        run: node --test .github/scripts/validate-release-tag.test.mjs
 
       # Executa testes unitarios do gate de seguranca do bundle frontend
       - name: Run Frontend Bundle Security Gate Tests
@@ -262,6 +265,15 @@ jobs:
       - name: Checkout repository
         uses: actions/checkout@v7
 
+      - name: Verify Release Tag Contract
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node .github/scripts/validate-release-tag.mjs
+
+      - name: Expose Release Version
+        id: release-version
+        if: startsWith(github.ref, 'refs/tags/')
+        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+
       # Padroniza o nome da imagem em letras minusculas para compatibilidade com o GHCR
       - name: Normalizar nome da imagem
         run: |
@@ -318,7 +330,7 @@ jobs:
           images: ${{ env.REGISTRY }}/${{ env.IMAGE_NAME }}
           tags: |
             type=raw,value=latest,enable={{is_default_branch}}
-            type=semver,pattern={{version}}
+            type=raw,value=${{ steps.release-version.outputs.version }},enable=${{ startsWith(github.ref, 'refs/tags/') }}
             type=sha,format=short
 
       # Realiza o build final multi-arquitetura (amd64 e arm64) e publica no GHCR

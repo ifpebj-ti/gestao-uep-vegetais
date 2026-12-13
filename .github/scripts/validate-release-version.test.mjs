@@ -31,16 +31,17 @@ function createFixture({ rootVersion = '0.1.4', frontendVersion = rootVersion, b
 
 test('lê e valida os três artefatos do repositório', () => {
   const artifacts = readReleaseArtifacts(process.cwd());
+  const currentVersion = fs.readFileSync(path.join(process.cwd(), 'VERSION'), 'utf8').trim();
 
   assert.deepEqual(artifacts, {
-    VERSION: '0.1.4',
-    frontendPackage: '0.1.4',
-    backendPom: '0.1.4',
+    VERSION: currentVersion,
+    frontendPackage: currentVersion,
+    backendPom: currentVersion,
   });
   assert.deepEqual(validateReleaseVersion(process.cwd()), {
     valid: true,
     errors: [],
-    version: '0.1.4',
+    version: currentVersion,
   });
 });
 

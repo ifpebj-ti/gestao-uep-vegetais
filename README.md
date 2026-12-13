@@ -76,6 +76,7 @@ Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e
 - 🎯 **Documento de Visão:** [Consultar visão consolidada](docs/product-vision.md)
 - 📌 **Backlog do Projeto:** [Consultar Issues abertas e fechadas](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues)
 - 🧪 **Estratégia de Testes:** [Consultar estratégia de testes](docs/testing-strategy.md)
+- 🚀 **Contrato de Release e Imagens:** [Consultar contrato de release](docs/release-contract.md)
 - 🛡️ **Política de Segurança:** [Consultar SECURITY.md](SECURITY.md)
 - 🤝 **Como Contribuir:** [Consultar CONTRIBUTING.md](CONTRIBUTING.md)
 - 👥 **Responsáveis por Revisão:** [Consultar CODEOWNERS](.github/CODEOWNERS)
@@ -179,6 +180,7 @@ gestao-uep-vegetais/
 │   ├── dependency-hardening.md        # Endurecimento de dependências
 │   ├── security-hardening.md          # Controles de segurança da aplicação
 │   ├── security-scanning.md           # Scans e gates de segurança
+│   ├── release-contract.md            # Contrato de versão, tags e imagens
 │   └── testing-strategy.md            # Estratégia e execução de testes
 ├── .env.example                       # Modelo das variáveis de ambiente necessárias
 ├── CHANGELOG.md                       # Histórico estruturado de entregas e versões do projeto
@@ -209,7 +211,7 @@ As mensagens de commit devem seguir Conventional Commits:
 - `feat!:` ou `BREAKING CHANGE:` gera uma versão `MAJOR`;
 - `docs:`, `chore:` e outras alterações sem impacto funcional não geram release por padrão.
 
-O workflow `.github/workflows/release-please.yml` mantém uma Pull Request de release revisável. Ao incorporar essa PR, o Release Please atualiza o `CHANGELOG.md`, sincroniza a versão e cria a tag `vX.Y.Z` com a GitHub Release correspondente. Não há mais acumulação de alterações em uma release fixa chamada `vNext`.
+O workflow `.github/workflows/release-please.yml` mantém uma Pull Request de release revisável. Ao incorporar essa PR, o Release Please atualiza o `CHANGELOG.md`, sincroniza a versão e cria a tag `gestao-uep-vegetais-vX.Y.Z` com a GitHub Release correspondente. A CI valida essa tag e publica as imagens GHCR com a versão `X.Y.Z`, uma tag SHA imutável e `latest` apenas na branch padrão. Não há mais acumulação de alterações em uma release fixa chamada `vNext`.
 
 `VERSION` é o arquivo oficial do release e o Release Please também sincroniza o valor em `backend/pom.xml` e `frontend/package.json`. O frontend usa a versão do próprio manifesto durante o build; portanto, componentes como o rodapé não devem manter um número literal independente. A CI executa `.github/scripts/validate-release-version.mjs` antes dos demais gates e bloqueia versões vazias, inválidas ou divergentes.
 
