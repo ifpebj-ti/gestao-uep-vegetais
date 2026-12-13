@@ -17,7 +17,8 @@ import java.io.IOException;
 import java.util.concurrent.TimeUnit;
 
 @Component
-@Order(Ordered.HIGHEST_PRECEDENCE)
+// Executa apos ServerHttpObservationFilter (HIGHEST_PRECEDENCE + 1) para registrar traceId/spanId no MDC.
+@Order(Ordered.HIGHEST_PRECEDENCE + 2)
 public class RequestIdFilter extends OncePerRequestFilter {
 
     private static final Logger log = LoggerFactory.getLogger(RequestIdFilter.class);
