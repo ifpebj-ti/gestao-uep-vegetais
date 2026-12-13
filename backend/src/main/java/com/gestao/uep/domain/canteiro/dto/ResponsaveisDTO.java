@@ -11,4 +11,8 @@ public record ResponsaveisDTO(
         @NotNull @PositiveOrZero Long versao,
         boolean confirmarRemocao
 ) {
+    /** Compatibilidade com clientes antigos; a versão deve ser validada pelo serviço. */
+    public ResponsaveisDTO(List<UUID> alunoIds) {
+        this(alunoIds, 0L, false);
+    }
 }

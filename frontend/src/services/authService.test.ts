@@ -7,6 +7,7 @@ describe('authService', () => {
     token: 'jwt-mock-token-xyz',
     nome: 'Maria Silva',
     email: 'maria@ifpe.edu.br',
+    trocaSenhaObrigatoria: false,
   };
 
   const stubPostFetch = (apiResponse: unknown) => {
@@ -75,6 +76,7 @@ describe('authService', () => {
       token: 'jwt-123456',
       nome: 'Maria Silva',
       email: 'maria@ifpe.edu.br',
+      trocaSenhaObrigatoria: false,
     };
 
     stubPostFetch({
@@ -181,6 +183,7 @@ describe('authService', () => {
       nome: 'Ana Beatriz',
       email: 'ana@discente.ifpe.edu.br',
       role: 'ALUNO',
+      trocaSenhaObrigatoria: false,
     };
 
     stubPostFetch({
@@ -251,6 +254,9 @@ describe('authService', () => {
         `${APP_CONFIG.apiBaseUrl}/auth/login`,
         expect.any(Object)
       );
+      if (!('token' in session)) {
+        throw new Error('O backend deveria retornar uma sessão completa.');
+      }
       expect(session.role).toBe('ADMIN');
       expect(session.token).toBe(mockBackendResponse.token);
     });
@@ -298,6 +304,36 @@ describe('authService', () => {
 
       const session = authService.getSession();
       expect(session).toBeNull();
+    });
+
+    it('deve validar role e uep exclusivamente a partir de GET /api/auth/me sem expor responsavelUep', async () => {
+      const profJwt = buildMockJwt('george@belojardim.ifpe.edu.br', 'PROFESSOR');
+      const sessionInicial: UserSession = {
+        token: profJwt,
+        nome: 'Prof. George',
+        email: 'george@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+      };
+
+      vi.stubGlobal(
+        'fetch',
+        vi.fn().mockResolvedValue({
+          ok: true,
+          status: 200,
+          json: async () => ({
+            id: '11111111-1111-1111-1111-111111111111',
+            nome: 'Prof. George',
+            email: 'george@belojardim.ifpe.edu.br',
+            role: 'PROFESSOR',
+            uep: 'olericultura',
+          }),
+        }),
+      );
+
+      const validada = await authService.validarSessaoAtiva(sessionInicial);
+      expect(validada?.role).toBe('PROFESSOR');
+      expect(validada?.uep).toBe('olericultura');
+      expect('responsavelUep' in (validada ?? {})).toBe(false);
     });
 
   });

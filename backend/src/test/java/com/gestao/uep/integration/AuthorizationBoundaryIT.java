@@ -709,7 +709,7 @@ class AuthorizationBoundaryIT {
     @Test
     void requisicaoSemAutenticacaoEProfessorEmRotaAdministrativaSaoNegados() throws Exception {
         mockMvc.perform(get("/api/canteiros"))
-                .andExpect(status().isForbidden());
+                .andExpect(status().isUnauthorized());
         mockMvc.perform(get("/api/admin/professores").with(bearer(professorOlericultura)))
                 .andExpect(status().isForbidden());
         mockMvc.perform(get("/api/admin/professores").with(bearer(professorFruticultura)))

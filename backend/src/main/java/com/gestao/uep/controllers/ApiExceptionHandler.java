@@ -1,6 +1,7 @@
 package com.gestao.uep.controllers;
 
 import com.gestao.uep.services.CanteiroNotFoundException;
+import com.gestao.uep.services.CanteiroConflictException;
 import com.gestao.uep.services.FruticulturaConflictException;
 import com.gestao.uep.services.FruticulturaNotFoundException;
 import com.gestao.uep.services.RecursoNaoEncontradoException;
@@ -79,6 +80,11 @@ public class ApiExceptionHandler {
 
     @ExceptionHandler(FruticulturaConflictException.class)
     public ResponseEntity<ApiErrorResponse> conflitoFruticultura(FruticulturaConflictException exception) {
+        return conflito(exception.getCodigo());
+    }
+
+    @ExceptionHandler(CanteiroConflictException.class)
+    public ResponseEntity<ApiErrorResponse> conflitoCanteiro(CanteiroConflictException exception) {
         return conflito(exception.getCodigo());
     }
 

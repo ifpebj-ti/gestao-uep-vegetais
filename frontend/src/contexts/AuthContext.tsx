@@ -1,12 +1,19 @@
 import React, { createContext, useContext, useEffect, useRef, useState } from 'react';
-import { authService, LoginCredentials, UserSession } from '../services/authService';
+import {
+  authService,
+  isMfaChallenge,
+  LoginCredentials,
+  LoginResult,
+  UserSession,
+} from '../services/authService';
 
 export interface AuthContextType {
   user: UserSession | null;
   isAuthenticated: boolean;
   isLoading: boolean;
-  login: (credentials: LoginCredentials) => Promise<UserSession>;
-  loginWithGoogle: (credential: string) => Promise<UserSession>;
+  login: (credentials: LoginCredentials) => Promise<LoginResult>;
+  loginWithGoogle: (credential: string) => Promise<LoginResult>;
+  completeMfaLogin: (challengeToken: string, code: string) => Promise<UserSession>;
   logout: () => void;
 }
 
@@ -71,13 +78,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     };
   }, []);
 
-  const login = async (credentials: LoginCredentials): Promise<UserSession> => {
+  const login = async (credentials: LoginCredentials): Promise<LoginResult> => {
     const currentRequestId = authService.nextRequestId();
     authRequestIdRef.current = currentRequestId;
     setIsLoading(true);
     try {
       // 1. Autenticação de credenciais via POST /api/auth/login
       const session = await authService.login(credentials);
+
+      if (currentRequestId !== authRequestIdRef.current) {
+        throw new Error('Operação de autenticação cancelada ou substituída.');
+      }
+      if (isMfaChallenge(session)) {
+        return session;
+      }
 
       // Verificação do identificador de requisição após a chamada assíncrona inicial
       if (currentRequestId !== authRequestIdRef.current) {
@@ -111,13 +125,20 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const loginWithGoogle = async (credential: string): Promise<UserSession> => {
+  const loginWithGoogle = async (credential: string): Promise<LoginResult> => {
     const currentRequestId = authService.nextRequestId();
     authRequestIdRef.current = currentRequestId;
     setIsLoading(true);
     try {
       // 1. Autenticação de credencial via POST /api/auth/login/google
       const session = await authService.loginWithGoogle(credential);
+
+      if (currentRequestId !== authRequestIdRef.current) {
+        throw new Error('Operação de autenticação cancelada ou substituída.');
+      }
+      if (isMfaChallenge(session)) {
+        return session;
+      }
 
       // Verificação do identificador de requisição após a chamada assíncrona inicial
       if (currentRequestId !== authRequestIdRef.current) {
@@ -151,6 +172,33 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
+  const completeMfaLogin = async (challengeToken: string, code: string): Promise<UserSession> => {
+    const currentRequestId = authService.nextRequestId();
+    authRequestIdRef.current = currentRequestId;
+    setIsLoading(true);
+    try {
+      const session = await authService.verifyMfaLogin(challengeToken, code);
+      const validated = await authService.validarSessaoAtiva(session, {
+        requestId: currentRequestId,
+        isCurrent: () => currentRequestId === authRequestIdRef.current,
+        persist: true,
+      });
+      if (currentRequestId !== authRequestIdRef.current) {
+        throw new Error('Operação de autenticação cancelada ou substituída.');
+      }
+      if (!validated) {
+        authService.logout();
+        throw new Error('Não foi possível validar o perfil autoritativo junto ao servidor.');
+      }
+      setUser(validated);
+      return validated;
+    } finally {
+      if (currentRequestId === authRequestIdRef.current) {
+        setIsLoading(false);
+      }
+    }
+  };
+
   const logout = (): void => {
     authRequestIdRef.current++;
     authService.logout();
@@ -166,6 +214,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         isLoading,
         login,
         loginWithGoogle,
+        completeMfaLogin,
         logout,
       }}
     >

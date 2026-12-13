@@ -13,6 +13,25 @@ export interface LoginResponse {
   email: string;
   role?: 'ADMIN' | 'USUARIO' | 'PROFESSOR' | 'ALUNO' | string;
   uep?: 'olericultura' | 'fruticultura' | string;
+  trocaSenhaObrigatoria?: boolean;
+}
+
+export interface MfaChallengeResponse {
+  mfaRequired: true;
+  challengeToken: string;
+  expiresInSeconds: number;
+}
+
+export type LoginResult = LoginResponse | MfaChallengeResponse;
+
+export interface MfaSetupResponse {
+  secret: string;
+  provisioningUri: string;
+  qrCodeSvg: string;
+}
+
+export interface MfaStatusResponse {
+  enabled: boolean;
 }
 
 export interface UserSession {
@@ -21,6 +40,7 @@ export interface UserSession {
   email: string;
   role?: 'ADMIN' | 'USUARIO' | 'PROFESSOR' | 'ALUNO' | string;
   uep?: 'olericultura' | 'fruticultura' | string;
+  trocaSenhaObrigatoria?: boolean;
 }
 
 export interface RegisterData {
@@ -35,6 +55,7 @@ export interface JwtPayload {
   nome?: string;
   exp?: number;
   uep?: string;
+  trocaSenhaObrigatoria?: boolean;
 }
 
 /**
@@ -126,6 +147,7 @@ export function validateAndSanitizeSession(session: UserSession | null): UserSes
       email: authoritativeEmail,
       nome: payload.nome || session.nome || 'Usuário',
       uep: authoritativeUep,
+      trocaSenhaObrigatoria: payload.trocaSenhaObrigatoria === true,
     };
   }
 
@@ -149,6 +171,18 @@ export interface ValidarSessaoOptions extends AuthOperationOptions {
 
 const STORAGE_KEY = APP_CONFIG.storageKeys.session;
 
+export function isMfaChallenge(result: LoginResult): result is MfaChallengeResponse {
+  return 'mfaRequired' in result && result.mfaRequired === true;
+}
+
+function authorizationHeader(): Record<string, string> {
+  const session = authService.getSession();
+  if (!session?.token) {
+    throw new Error('É necessário entrar novamente para alterar a segurança da conta.');
+  }
+  return { Authorization: `Bearer ${session.token}` };
+}
+
 export const authService = {
   currentRequestId: 0,
 
@@ -165,7 +199,7 @@ export const authService = {
     this.currentRequestId++;
   },
 
-  async login(credentials: LoginCredentials): Promise<LoginResponse> {
+  async login(credentials: LoginCredentials): Promise<LoginResult> {
     const { email, senha, rememberMe = false } = credentials;
     const reqId = this.currentRequestId;
 
@@ -186,6 +220,13 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('Retry-After'));
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0
+          ? ` Tente novamente em ${retryAfter} segundos.`
+          : '';
+        throw new Error(`Muitas tentativas de acesso.${wait}`);
+      }
       if (response.status === 401 || response.status === 403) {
         throw new Error('E-mail ou senha incorretos.');
       }
@@ -196,9 +237,9 @@ export const authService = {
       );
     }
 
-    const data: LoginResponse = await response.json();
+    const data: LoginResult = await response.json();
 
-    if (this.isCurrentRequest(reqId)) {
+    if (!isMfaChallenge(data) && this.isCurrentRequest(reqId)) {
       this.saveSession(data, rememberMe, { requestId: reqId });
     }
     return data;
@@ -207,7 +248,7 @@ export const authService = {
   async loginWithGoogle(
     credential: string,
     rememberMe = false
-  ): Promise<LoginResponse> {
+  ): Promise<LoginResult> {
     const reqId = this.currentRequestId;
 
     let response: Response;
@@ -227,6 +268,13 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        const retryAfter = Number(response.headers.get('Retry-After'));
+        const wait = Number.isFinite(retryAfter) && retryAfter > 0
+          ? ` Tente novamente em ${retryAfter} segundos.`
+          : '';
+        throw new Error(`Muitas tentativas de acesso.${wait}`);
+      }
       if (response.status === 422) {
         throw new Error(
           errorData?.erro || 'Use uma conta Google institucional.'
@@ -242,12 +290,100 @@ export const authService = {
       );
     }
 
-    const data: LoginResponse = await response.json();
+    const data: LoginResult = await response.json();
 
-    if (this.isCurrentRequest(reqId)) {
+    if (!isMfaChallenge(data) && this.isCurrentRequest(reqId)) {
       this.saveSession(data, rememberMe, { requestId: reqId });
     }
     return data;
+  },
+
+  async changeInitialPassword(senhaAtual: string, novaSenha: string, confirmarNovaSenha: string): Promise<void> {
+    const token = this.getSession()?.token;
+    if (!token) throw new Error('Sua sessão expirou. Entre novamente para trocar a senha.');
+    let response: Response;
+    try {
+      response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/troca-senha-inicial`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json', Authorization: `Bearer ${token}` },
+        body: JSON.stringify({ senhaAtual, novaSenha, confirmarNovaSenha }),
+      });
+    } catch {
+      throw new Error('Não foi possível conectar ao servidor. Verifique sua conexão com a internet.');
+    }
+
+    if (!response.ok) {
+      const errorData = await response.json().catch(() => null);
+      throw new Error(errorData?.erro || errorData?.message || 'Não foi possível trocar a senha inicial.');
+    }
+  },
+
+  async verifyMfaLogin(challengeToken: string, code: string): Promise<LoginResponse> {
+    let response: Response;
+    try {
+      response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/verify-login`, {
+        method: 'POST',
+        headers: { 'Content-Type': 'application/json' },
+        body: JSON.stringify({ challengeToken, code }),
+      });
+    } catch {
+      throw new Error('Não foi possível conectar ao servidor. Verifique sua conexão com a internet.');
+    }
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !data?.token) {
+      throw new Error(data?.erro || 'Código inválido ou desafio expirado. Entre novamente.');
+    }
+    return data as LoginResponse;
+  },
+
+  async getMfaStatus(): Promise<MfaStatusResponse> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/status`, {
+      headers: authorizationHeader(),
+      cache: 'no-store',
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || typeof data?.enabled !== 'boolean') {
+      throw new Error(data?.erro || 'Não foi possível consultar a segurança da conta.');
+    }
+    return data as MfaStatusResponse;
+  },
+
+  async startMfaSetup(): Promise<MfaSetupResponse> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/setup`, {
+      method: 'POST',
+      headers: { ...authorizationHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({}),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || typeof data?.qrCodeSvg !== 'string') {
+      throw new Error(data?.erro || 'Não foi possível iniciar a configuração do autenticador.');
+    }
+    return data as MfaSetupResponse;
+  },
+
+  async enableMfa(code: string): Promise<{ recoveryCodes: string[] }> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/enable`, {
+      method: 'POST',
+      headers: { ...authorizationHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok || !Array.isArray(data?.recoveryCodes)) {
+      throw new Error(data?.erro || 'Não foi possível ativar a autenticação em dois fatores.');
+    }
+    return data as { recoveryCodes: string[] };
+  },
+
+  async disableMfa(code: string): Promise<void> {
+    const response = await fetchApi(`${APP_CONFIG.apiBaseUrl}/auth/mfa/disable`, {
+      method: 'POST',
+      headers: { ...authorizationHeader(), 'Content-Type': 'application/json' },
+      body: JSON.stringify({ code }),
+    });
+    const data = await response.json().catch(() => null);
+    if (!response.ok) {
+      throw new Error(data?.erro || 'Não foi possível desativar a autenticação em dois fatores.');
+    }
   },
 
   async register(data: RegisterData): Promise<{ message: string }> {
@@ -273,6 +409,9 @@ export const authService = {
     }
 
     if (!response.ok) {
+      if (response.status === 429) {
+        throw new Error('Muitas tentativas de acesso. Aguarde antes de tentar novamente.');
+      }
       if (response.status === 409) {
         throw new Error('Este e-mail já está cadastrado.');
       }
@@ -311,6 +450,9 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        throw new Error('Muitas tentativas de acesso. Aguarde antes de tentar novamente.');
+      }
       throw new Error(
         errorData?.erro ||
           errorData?.message ||
@@ -343,6 +485,9 @@ export const authService = {
 
     if (!response.ok) {
       const errorData = await response.json().catch(() => null);
+      if (response.status === 429) {
+        throw new Error('Muitas tentativas de acesso. Aguarde antes de tentar novamente.');
+      }
       throw new Error(
         errorData?.erro ||
           errorData?.message ||
@@ -410,6 +555,9 @@ export const authService = {
       email: typeof session.email === 'string' ? session.email.trim() : '',
       role,
       uep,
+      trocaSenhaObrigatoria: token.includes('.')
+        ? parseJwtPayload(token)?.trocaSenhaObrigatoria === true
+        : session.trocaSenhaObrigatoria === true,
     };
 
     sessionStorage.removeItem(STORAGE_KEY);
@@ -541,6 +689,7 @@ export const authService = {
           email: rawEmail,
           role: rawRole as UserSession['role'],
           uep: authoritativeUep,
+          trocaSenhaObrigatoria: perfilBackend.trocaSenhaObrigatoria === true,
         };
 
         if (!isStillActive()) {
@@ -606,11 +755,9 @@ export const authService = {
     localStorage.removeItem('terrarium_historico_alunos');
     localStorage.removeItem('terrarium_uep_registros_colheita_v2');
     localStorage.removeItem('terrarium_selected_uep');
-
-    // Nota de Preservação:
-    // As configurações físicas estruturais dos laboratórios 3D ('terrarium_canteiro_layout',
-    // 'terrarium_canteiro_terreno', 'terrarium_pomar_layout') são estritamente PRESERVADAS,
-    // pois tratam-se de configurações espaciais e topológicas das UEPs e não de dados cadastrais de sessão.
+    // Remove chaves legadas de layout local (o PostgreSQL e a unica fonte oficial do layout).
+    localStorage.removeItem('terrarium_canteiros_layout_v1');
+    localStorage.removeItem('terrarium_terreno_dimensoes_v1');
   },
 
   isAuthenticated(): boolean {

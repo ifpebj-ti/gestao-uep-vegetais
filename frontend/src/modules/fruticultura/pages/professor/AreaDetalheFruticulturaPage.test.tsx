@@ -48,6 +48,7 @@ describe('AreaDetalheFruticulturaPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   });
@@ -175,6 +176,7 @@ describe('AreaDetalheFruticulturaPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 

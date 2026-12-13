@@ -26,6 +26,7 @@ describe('PomarMenu', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   };
@@ -107,7 +108,6 @@ describe('PomarMenu', () => {
 
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
-
   it('deve fechar o menu ao clicar em Minhas Turmas e ignorar domínio de e-mail para identificar PROFESSOR', () => {
     const handleClose = vi.fn();
     const { unmount } = renderPomarMenu(true, handleClose);
@@ -136,6 +136,7 @@ describe('PomarMenu', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
