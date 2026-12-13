@@ -113,7 +113,7 @@ jobs:
         uses: docker/setup-buildx-action@v4
 
       - name: Restore Maven cache for Docker build
-        uses: actions/cache/restore@v4
+        uses: actions/cache/restore@v6
         with:
           path: ~/.m2/repository
           key: setup-java-${{ runner.os }}-x64-maven-${{ hashFiles('**/pom.xml') }}
