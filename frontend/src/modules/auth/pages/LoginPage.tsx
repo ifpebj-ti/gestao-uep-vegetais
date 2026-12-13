@@ -7,7 +7,7 @@ import { Input } from '../../../components/Input';
 import { useAuth } from '../../../contexts/AuthContext';
 import { AuthLayout } from '../components/AuthLayout';
 import { resolveAuthoritativeRole } from '../utils/roleIdentifier';
-import { UserSession } from '../../../services/authService';
+import { isMfaChallenge, UserSession } from '../../../services/authService';
 
 interface LoginPageProps {
     onLoginSuccess?: (userName: string) => void;
@@ -15,6 +15,7 @@ interface LoginPageProps {
 
 interface LocationState {
     from?: { pathname: string };
+    passwordChanged?: boolean;
 }
 
 const LEGACY_OLERICULTURA_PROFESSOR_PREFIXES = [
@@ -107,6 +108,12 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const didNavigateStepsRef = useRef(false);
 
     useEffect(() => {
+        if ((location.state as LocationState | null)?.passwordChanged) {
+            setSuccessMessage('Senha alterada. Entre com sua nova senha para continuar.');
+        }
+    }, [location.state]);
+
+    useEffect(() => {
         return () => {
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
         };
@@ -135,6 +142,10 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     };
 
     const redirectAfterLogin = (user: UserSession) => {
+        if (user.trocaSenhaObrigatoria) {
+            navigate('/troca-senha-inicial', { replace: true });
+            return;
+        }
         const role = resolveAuthoritativeRole(user.role);
         if (!role) {
             setErrorMessage('Perfil de acesso não confirmado pelo servidor.');
@@ -150,19 +161,17 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         const confirmedUep: 'olericultura' | 'fruticultura' | null =
             user.uep === 'fruticultura' || user.uep === 'olericultura' ? user.uep : null;
 
-        // Aluno autenticado sem UEP confirmada segue para o onboarding de ingresso por código de turma
         if (role === 'ALUNO' && !confirmedUep) {
             navigate('/aluno/entrar-turma', { replace: true });
             return;
         }
 
-        // Fail-closed: docente sem UEP confirmada não recebe fallback implícito
         if (!confirmedUep) {
             setErrorMessage('Sua conta ainda não possui uma UEP vinculada no servidor.');
             return;
         }
 
-        // Define a rota padrão com base no perfil e na UEP autoritativa retornados pelo backend
+        // Define a rota padrão com base no perfil e na UEP autoritativa
         const rotaPadrao = confirmedUep === 'fruticultura'
             ? (role === 'ALUNO' ? '/fruticultura/aluno/pomar' : '/fruticultura/professor/pomar')
             : (role === 'ALUNO' ? '/olericultura/aluno/mapa' : '/olericultura/professor/mapa');
@@ -190,7 +199,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
 
         setIsLoading(true);
         try {
-            const user = await login({ email: email.trim(), senha });
+            const resultado = await login({ email: email.trim(), senha });
+            if (isMfaChallenge(resultado)) {
+                navigate('/mfa-challenge', {
+                    state: { challengeToken: resultado.challengeToken, returnTo: location.state },
+                    replace: true,
+                });
+                return;
+            }
+            const user = resultado;
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);
@@ -213,7 +230,15 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         setSuccessMessage(null);
         setIsLoading(true);
         try {
-            const user = await loginWithGoogle(credential);
+            const resultado = await loginWithGoogle(credential);
+            if (isMfaChallenge(resultado)) {
+                navigate('/mfa-challenge', {
+                    state: { challengeToken: resultado.challengeToken, returnTo: location.state },
+                    replace: true,
+                });
+                return;
+            }
+            const user = resultado;
             onLoginSuccess?.(user.nome);
             setSuccessMessage(`Bem-vindo(a), ${user.nome}! Login realizado com sucesso.`);
             if (timeoutRef.current) clearTimeout(timeoutRef.current);

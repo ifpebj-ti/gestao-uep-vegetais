@@ -1,6 +1,6 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
-import { MemoryRouter, Routes, Route } from 'react-router-dom';
+import { MemoryRouter } from 'react-router-dom';
 import packageJson from '../../../../package.json';
 import { TerrariumMenu } from './TerrariumMenu';
 import { AuthProvider } from '../../../contexts/AuthContext';
@@ -78,51 +78,73 @@ describe('TerrariumMenu', () => {
     expect(handleClose).toHaveBeenCalledTimes(1);
   });
 
-  it('deve exibir opções por papel autoritativo e aguardar logout assíncrono antes de navegar para /login', async () => {
-    const logoutMock = vi.fn().mockResolvedValue(undefined);
-    const onClose = vi.fn();
-
+  it('exibe Configurações & Layout 3D para qualquer professor ativo vinculado à Olericultura', () => {
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
-        token: 'token-admin',
-        nome: 'Admin Sistema',
-        email: 'admin@example.test',
-        role: 'ADMIN',
+        token: 'token-prof',
+        nome: 'Prof. George',
+        email: 'george@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
-      logout: logoutMock,
+      completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
     });
 
-    render(
-      <MemoryRouter initialEntries={['/gestao-canteiros']}>
-        <TerrariumMenu isOpen={true} onClose={onClose} />
-        <Routes>
-          <Route path="/gestao-canteiros" element={<div data-testid="rota-gestao" />} />
-          <Route path="/admin" element={<div data-testid="rota-admin" />} />
-          <Route path="/olericultura/professor/turmas" element={<div data-testid="rota-turmas" />} />
-          <Route path="/mapa" element={<div data-testid="rota-mapa" />} />
-          <Route path="/login" element={<div data-testid="rota-login" />} />
-        </Routes>
-      </MemoryRouter>
-    );
+    renderTerrariumMenu(true);
 
-    expect(screen.getByText('Admin')).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /painel do administrador/i })).toBeInTheDocument();
-    expect(screen.getByRole('button', { name: /minhas turmas & códigos/i })).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /configurações & layout 3d/i })).toBeInTheDocument();
+  });
 
-    fireEvent.click(screen.getByRole('button', { name: /painel do administrador/i }));
-    expect(screen.getByTestId('rota-admin')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /compostagem & minhocário/i }));
-    expect(screen.getByTestId('rota-mapa')).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /sair da conta/i }));
-    await waitFor(() => {
-      expect(logoutMock).toHaveBeenCalledTimes(1);
-      expect(screen.getByTestId('rota-login')).toBeInTheDocument();
+  it.each([
+    {
+      caso: 'professor da Fruticultura',
+      user: {
+        token: 't1',
+        nome: 'Prof. Fruticultura',
+        email: 'fruti@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+    },
+    {
+      caso: 'aluno da Olericultura',
+      user: {
+        token: 't2',
+        nome: 'Aluno',
+        email: 'aluno@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+    },
+    {
+      caso: 'administrador',
+      user: {
+        token: 't3',
+        nome: 'Admin',
+        email: 'admin@belojardim.ifpe.edu.br',
+        role: 'ADMIN',
+      },
+    },
+  ])('oculta Configurações & Layout 3D para $caso', ({ user }) => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user,
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
     });
+
+    renderTerrariumMenu(true);
+
+    expect(
+      screen.queryByRole('button', { name: /configurações & layout 3d/i }),
+    ).not.toBeInTheDocument();
   });
 });

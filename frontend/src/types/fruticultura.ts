@@ -110,6 +110,29 @@ export interface QuadraPomarResponsaveisInput {
   alunoIds: string[];
 }
 
+export interface TerrenoPomarApi {
+  uep: 'fruticultura';
+  nomeArea: string;
+  largura: number;
+  comprimento: number;
+  origemX: number;
+  origemZ: number;
+  espacamentoGrade: number;
+  tipoFormato: 'REAL_UEP' | 'RETANGULAR' | 'PERSONALIZADO';
+  areaTotalM2: number;
+  versao: number;
+  atualizadoEm?: string;
+}
+
+export interface TerrenoPomarInput {
+  nomeArea: string;
+  largura: number;
+  comprimento: number;
+  espacamentoGrade?: number;
+  tipoFormato?: 'REAL_UEP' | 'RETANGULAR' | 'PERSONALIZADO';
+  versao: number;
+}
+
 /**
  * Contrato de compatibilidade com a interface visual do Pomar (PR #227).
  * Mapeia explicitamente origemPx ({ x, y }) e passoX/passoY sem alterar valores de dominio.
@@ -131,6 +154,7 @@ export interface QuadraPomarLayoutCompat {
   rotacaoGraus: number;
   versao: number;
   podeEditar: boolean;
+  responsaveis?: ResponsavelPomarApi[];
 }
 
 export interface MaterialEquipamentoCompat {
@@ -192,6 +216,7 @@ export function quadraApiToLayoutCompat(quadra: QuadraPomarApi): QuadraPomarLayo
     rotacaoGraus: quadra.rotacaoGraus,
     versao: quadra.versao,
     podeEditar: quadra.podeEditar,
+    responsaveis: quadra.responsaveis ? [...quadra.responsaveis] : [],
   };
 }
 

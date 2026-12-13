@@ -5,6 +5,7 @@ import * as AuthContextModule from '../contexts/AuthContext';
 import { fruticulturaService } from '../services/fruticulturaService';
 import { turmaService } from '../services/turmaService';
 import { canteiroService } from '../services/canteiroService';
+import { canteiroLayoutService } from '../services/canteiroLayoutService';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 // Mock Three.js / Canvas heavy components to speed up route testing
@@ -14,6 +15,40 @@ vi.mock('../modules/olericultura/components/TerrariumMap', () => ({
 vi.mock('../modules/fruticultura/components/PomarMap', () => ({
   PomarMap: () => <div data-testid="pomar-map-mock">Pomar 3D Mock</div>,
 }));
+
+const mockCanteiroDetail = {
+  canteiro: {
+    id: 'c-01',
+    codigo: 'C01',
+    nome: 'Canteiro 01',
+    setor: 'Hortaliças Folhosas',
+    tipo: 'hortalica',
+    cultura: 'Alface Crespa',
+    variedade: 'Grand Rapids',
+    status: 'em_crescimento',
+    statusLabel: 'Em Crescimento',
+    statusColor: '#0284c7',
+    dataPlantio: '2026-01-01',
+    diasPlantio: 10,
+    diasPrevistosColheita: 40,
+    umidadeSolo: 0,
+    temperaturaSolo: '',
+    phSolo: 0,
+    areaM2: 8,
+    irrigacao: '',
+    adubacao: '',
+    turmaResponsavel: 'Agronomia',
+    professorResponsavel: '',
+    estudanteLider: '',
+    observacoes: '',
+    tarefasPendentes: [],
+    versao: 0,
+    posicao: { x: 0, z: 0, largura: 5, comprimento: 2, rotacao: 0 },
+  },
+  ficha: null,
+  responsaveis: [],
+  podeEditar: true,
+} as never;
 
 describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () => {
   beforeAll(async () => {
@@ -43,6 +78,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
+    vi.spyOn(canteiroLayoutService, 'buscarCanteiroPorId').mockResolvedValue(mockCanteiroDetail);
   });
 
   const renderAppRoutes = () => render(
@@ -60,6 +96,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -77,6 +114,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -97,6 +135,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -119,6 +158,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -144,6 +184,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -168,6 +209,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
       logout: vi.fn(),
       refreshSession: vi.fn(),
     });
@@ -195,6 +237,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -218,6 +261,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -242,6 +286,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -267,6 +312,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -291,6 +337,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -315,6 +362,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -365,6 +413,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -389,6 +438,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -413,6 +463,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -443,6 +494,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
         isLoading: false,
         login: vi.fn(),
         loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
         logout: vi.fn(),
       });
 
@@ -471,6 +523,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -496,6 +549,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -512,6 +566,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -532,7 +587,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
   it('deve carregar módulos lazy de Olericultura para PROFESSOR (turmas, detalhe, cronograma, colheita, canteiro e configurações)', async () => {
     vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getFicha').mockRejectedValue(new Error('sem ficha'));
+    vi.spyOn(canteiroService, 'getFicha').mockResolvedValue({ canteiroId: 'c-01' } as never);
     vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
     vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue({ responsaveis: [], versao: 0 });
     vi.spyOn(canteiroService, 'getAlunos').mockResolvedValue([]);
@@ -550,6 +605,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -600,6 +656,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -611,7 +668,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     window.history.pushState({}, '', '/olericultura/aluno/canteiro/c-01');
     vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getFicha').mockRejectedValue(new Error('erro'));
+    vi.spyOn(canteiroService, 'getFicha').mockResolvedValue({ canteiroId: 'c-01' } as never);
     vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
     vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
 

@@ -4,9 +4,14 @@ import { AuthProvider } from '../contexts/AuthContext';
 import { UepProvider } from '../contexts/UepContext';
 import { ProtectedRoute } from './ProtectedRoute';
 import { LoginPage } from '../modules/auth/pages/LoginPage';
+import { TrocaSenhaInicialPage } from '../modules/auth/pages/TrocaSenhaInicialPage';
+import { AdminDashboardPage } from '../modules/admin/pages/AdminDashboardPage';
+import { AlunoMapaPage } from '../modules/olericultura/pages/aluno/AlunoMapaPage';
+import { AlunoCanteiroDetailPage } from '../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage';
+import { TurmasProfessorPage } from '../modules/olericultura/pages/professor/TurmasProfessorPage';
+import { TurmaDetalheProfessorPage } from '../modules/olericultura/pages/professor/TurmaDetalheProfessorPage';
 
-// Code-splitting via React.lazy para manter o bundle público inicial mínimo
-// e isolar módulos administrativos e operacionais em chunks sob demanda.
+// Code-splitting via React.lazy para reduzir o bundle inicial
 const ForgotPasswordPage = React.lazy(() =>
   import('../modules/auth/pages/ForgotPasswordPage').then((m) => ({ default: m.ForgotPasswordPage }))
 );
@@ -19,26 +24,11 @@ const AcceptInvitationPage = React.lazy(() =>
 const AlunoOnboardingPage = React.lazy(() =>
   import('../modules/auth/pages/AlunoOnboardingPage').then((m) => ({ default: m.AlunoOnboardingPage }))
 );
-const AdminDashboardPage = React.lazy(() =>
-  import('../modules/admin/pages/AdminDashboardPage').then((m) => ({ default: m.AdminDashboardPage }))
+const MfaChallengePage = React.lazy(() =>
+  import('../modules/auth/pages/MfaChallengePage').then((m) => ({ default: m.MfaChallengePage }))
 );
-const AlunoMapaPage = React.lazy(() =>
-  import('../modules/olericultura/pages/aluno/AlunoMapaPage').then((m) => ({ default: m.AlunoMapaPage }))
-);
-const AlunoCanteiroDetailPage = React.lazy(() =>
-  import('../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage').then((m) => ({
-    default: m.AlunoCanteiroDetailPage,
-  }))
-);
-const TurmasProfessorPage = React.lazy(() =>
-  import('../modules/olericultura/pages/professor/TurmasProfessorPage').then((m) => ({
-    default: m.TurmasProfessorPage,
-  }))
-);
-const TurmaDetalheProfessorPage = React.lazy(() =>
-  import('../modules/olericultura/pages/professor/TurmaDetalheProfessorPage').then((m) => ({
-    default: m.TurmaDetalheProfessorPage,
-  }))
+const AccountSecurityPage = React.lazy(() =>
+  import('../modules/auth/pages/AccountSecurityPage').then((m) => ({ default: m.AccountSecurityPage }))
 );
 const MapaPage = React.lazy(() =>
   import('../modules/olericultura/pages/professor/MapaPage').then((m) => ({ default: m.MapaPage }))
@@ -70,7 +60,7 @@ const ConfiguracoesLayoutPage = React.lazy(() =>
 );
 
 const PageLoader: React.FC = () => (
-  <div className="flex min-h-screen items-center justify-center bg-[#f4f1e7]">
+  <div className="flex min-h-screen items-center justify-center bg-[#f5f8f3]">
     <div className="flex flex-col items-center gap-4 text-center">
       <div className="h-10 w-10 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
       <p className="text-sm font-semibold text-[#27633b]">Carregando Terrarium...</p>
@@ -88,13 +78,20 @@ export default function AppRoutes() {
               {/* Autenticação */}
               <Route path="/" element={<Navigate to="/login" replace />} />
               <Route path="/login" element={<LoginPage />} />
+              <Route element={<ProtectedRoute />}>
+                <Route path="/troca-senha-inicial" element={<TrocaSenhaInicialPage />} />
+              </Route>
               <Route path="/forgot-password" element={<ForgotPasswordPage />} />
               <Route path="/confirm-email" element={<ConfirmEmailPage />} />
               <Route path="/aceitar-convite" element={<AcceptInvitationPage />} />
+              <Route path="/mfa-challenge" element={<MfaChallengePage />} />
 
-              {/* Onboarding — Aluno autenticado sem UEP confirmada */}
               <Route element={<ProtectedRoute allowedRoles={['ALUNO']} />}>
                 <Route path="/aluno/entrar-turma" element={<AlunoOnboardingPage />} />
+              </Route>
+
+              <Route element={<ProtectedRoute />}>
+                <Route path="/account/security" element={<AccountSecurityPage />} />
               </Route>
 
               {/* Rotas Protegidas - Perfil Administrador */}

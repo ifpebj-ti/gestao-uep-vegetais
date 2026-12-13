@@ -59,6 +59,44 @@ public class CanteiroAuthorizationService {
         }
     }
 
+    public boolean eProfessorOlericultura(Usuario usuario) {
+        return eProfessor(usuario) && Uep.OLERICULTURA.equals(usuario.getUep()) && usuario.isEnabled();
+    }
+
+    public void exigirLeituraOlericultura(Usuario usuario) {
+        boolean professor = eProfessorOlericultura(usuario);
+        boolean aluno = usuario != null
+                && usuario.getRole() == UsuarioRole.ALUNO
+                && usuario.isEnabled()
+                && (Uep.OLERICULTURA.equals(usuario.getUep())
+                || uepsDoAluno(usuario).contains(Uep.OLERICULTURA));
+        if (!professor && !aluno) {
+            throw new AccessDeniedException("Usuario nao possui acesso a UEP Olericultura");
+        }
+    }
+
+    public boolean podeVisualizarLayout(Usuario usuario) {
+        if (usuario == null || !usuario.isEnabled() || usuario.getRole() != UsuarioRole.ALUNO) {
+            return false;
+        }
+        List<String> ueps = uepsDoAluno(usuario);
+        return Uep.OLERICULTURA.equals(usuario.getUep())
+                || (ueps != null && ueps.contains(Uep.OLERICULTURA));
+    }
+
+    public boolean podeVisualizarLayout(Canteiro canteiro, Usuario usuario) {
+        return canteiro != null
+                && Uep.OLERICULTURA.equals(canteiro.getUep())
+                && podeVisualizarLayout(usuario);
+    }
+
+    public void exigirGestaoOlericultura(Usuario usuario) {
+        if (!eProfessorOlericultura(usuario)) {
+            throw new AccessDeniedException(
+                    "Somente professores ativos vinculados a UEP Olericultura podem gerenciar este recurso");
+        }
+    }
+
     public void exigirEdicao(Canteiro canteiro, Usuario usuario) {
         if (!podeEditar(canteiro, usuario)) {
             throw new AccessDeniedException("Usuario nao possui permissao para editar este canteiro");

@@ -35,6 +35,7 @@ const buildAuthValue = (uep?: string): AuthContextType => ({
   isLoading: false,
   login: vi.fn(),
   loginWithGoogle: vi.fn(),
+  completeMfaLogin: vi.fn(),
   logout: vi.fn(),
   refreshSession: vi.fn(),
 });

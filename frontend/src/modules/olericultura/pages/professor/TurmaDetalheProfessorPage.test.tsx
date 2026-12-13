@@ -4,27 +4,25 @@ import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TurmaDetalheProfessorPage } from './TurmaDetalheProfessorPage';
 import { turmaService, Turma } from '../../../../services/turmaService';
 
-const turmaApi: Turma = {
-  id: 'turma-uuid-01',
-  codigo: 'AB12CD34',
-  nome: 'Agronomia 2026.2 - Olericultura',
-  professorId: 'prof-uuid-01',
-  professorNome: 'Docente Olericultura',
+const turmaInicial: Turma = {
+  id: 'turma-agro-2026-1',
+  codigo: 'AGRO-459',
+  nome: 'Agronomia 2026.1',
+  professorId: 'prof-george',
+  professorNome: 'Prof. George Henrique',
   uep: 'olericultura',
-  anoSemestre: '2026.2',
-  quantidadeAlunos: 5,
-  criadaEm: '2026-12-08T10:00:00Z',
+  anoSemestre: '2026.1',
+  quantidadeAlunos: 2,
+  criadaEm: '2026-01-15T12:00:00Z',
 };
 
-describe('TurmaDetalheProfessorPage - Detalhes da Turma via API', () => {
+describe('TurmaDetalheProfessorPage - detalhes autorizados pelo servidor', () => {
   beforeEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
     vi.restoreAllMocks();
-    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turmaApi]);
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turmaInicial]);
   });
 
-  const renderComponent = (turmaId = 'turma-uuid-01') =>
+  const renderComponent = (turmaId = 'turma-agro-2026-1') =>
     render(
       <MemoryRouter initialEntries={[`/olericultura/professor/turmas/${turmaId}`]}>
         <Routes>
@@ -33,39 +31,56 @@ describe('TurmaDetalheProfessorPage - Detalhes da Turma via API', () => {
             element={<TurmaDetalheProfessorPage />}
           />
         </Routes>
-      </MemoryRouter>
+      </MemoryRouter>,
     );
 
-  it('deve renderizar os detalhes da turma vindos do servidor e aviso para sub-recursos sem endpoint', async () => {
+  it('renderiza os detalhes da turma e o código de acesso retornados pelo servidor', async () => {
     renderComponent();
 
-    expect(await screen.findByRole('heading', { name: /agronomia 2026\.2/i })).toBeInTheDocument();
-    expect(screen.getAllByText('AB12CD34').length).toBeGreaterThan(0);
-    expect(screen.getByText('5')).toBeInTheDocument();
-    expect(screen.getByText(/listagem individual e remoção de alunos ainda indisponíveis/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /agronomia 2026.1/i })).toBeInTheDocument();
+    expect(screen.getAllByText('AGRO-459')[0]).toBeInTheDocument();
+    expect(screen.getByText(/alunos matriculados/i)).toBeInTheDocument();
+    expect(screen.getByText(/listagem individual e remo/i)).toBeInTheDocument();
   });
 
-  it('deve copiar o código da turma ao clicar em Copiar Código', async () => {
+  it('exibe a UEP e a quantidade de alunos autorizada pela API', async () => {
     renderComponent();
-    await screen.findByRole('heading', { name: /agronomia 2026\.2/i });
+
+    expect(await screen.findByText(/horta \/ olericultura/i)).toBeInTheDocument();
+    expect(screen.getAllByText('2')[0]).toBeInTheDocument();
+  });
+
+  it('copia o código da turma', async () => {
+    renderComponent();
+    await screen.findByRole('heading', { name: /agronomia 2026.1/i });
 
     const writeTextSpy = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: writeTextSpy,
-      },
-    });
+    Object.assign(navigator, { clipboard: { writeText: writeTextSpy } });
 
     fireEvent.click(screen.getByRole('button', { name: /copiar código/i }));
 
-    expect(writeTextSpy).toHaveBeenCalledWith('AB12CD34');
+    expect(writeTextSpy).toHaveBeenCalledWith('AGRO-459');
     expect(await screen.findByText(/código copiado/i)).toBeInTheDocument();
   });
 
-  it('deve exibir turma não encontrada quando o servidor não retornar a turma solicitada (isolamento server-side)', async () => {
-    renderComponent('turma-de-outro-professor');
+  it('informa que a gestão individual de discentes depende de endpoint próprio', async () => {
+    renderComponent();
+    expect(await screen.findByText(/gestão individual de discentes e exclusão de turmas/i)).toBeInTheDocument();
+  });
+
+  it('exibe mensagem amigável quando a turma não existir', async () => {
+    vi.mocked(turmaService.listarTurmas).mockResolvedValueOnce([]);
+    renderComponent('turma-inexistente-999');
 
     expect(await screen.findByRole('heading', { name: /turma não encontrada/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /voltar para minhas turmas/i })).toBeInTheDocument();
+  });
+
+  it('SEGURANÇA: bloqueia uma turma que não veio na lista autorizada pela API', async () => {
+    vi.mocked(turmaService.listarTurmas).mockResolvedValueOnce([]);
+    renderComponent('turma-agro-2026-1');
+
+    expect(await screen.findByRole('heading', { name: /turma não encontrada/i })).toBeInTheDocument();
+    expect(screen.queryByText(/alunos matriculados/i)).not.toBeInTheDocument();
   });
 });

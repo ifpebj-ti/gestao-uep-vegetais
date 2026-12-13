@@ -16,8 +16,8 @@ import {
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
-import { PerfilUsuario } from '../data/horticulturaData';
 import { resolveAuthoritativeRole } from '../../auth/utils/roleIdentifier';
+import { PerfilUsuario } from '../data/horticulturaData';
 import { PainelTurmasProfessor } from './PainelTurmasProfessor';
 
 export interface TerrariumMenuProps {
@@ -41,12 +41,16 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
   const role = resolveAuthoritativeRole(user?.role);
   const isAdmin = role === 'ADMIN';
 
-  // Deriva o perfil exclusivamente do papel autoritativo da sessão
+  // Deriva o perfil diretamente da sessão validada (ADMIN não atua como perfil pedagógico)
   const perfil: PerfilUsuario = (() => {
     if (role === 'ALUNO') return 'aluno';
-    if (role === 'PROFESSOR' || role === 'ADMIN') return 'professor';
+    if (role === 'PROFESSOR') return 'professor';
     return 'indefinido';
   })();
+
+  const podeEditarLayoutOlericultura =
+    perfil === 'professor' &&
+    user?.uep === 'olericultura';
 
   const nomeUsuario = user?.nome || 'Usuário';
   const mapPath = perfil === 'aluno' ? '/olericultura/aluno/mapa' : '/mapa';
@@ -248,16 +252,26 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
             </div>
 
             <button
-              onClick={() => handleNavigate('/olericultura/configuracoes')}
+              onClick={() => handleNavigate('/account/security')}
               className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
             >
-              <Settings className="h-4 w-4 text-slate-500" />
-              <span>Configurações & Layout 3D</span>
+              <ShieldCheck className="h-4 w-4 text-emerald-700" />
+              <span>Segurança da Conta</span>
             </button>
 
+            {podeEditarLayoutOlericultura && (
+              <button
+                onClick={() => handleNavigate('/olericultura/configuracoes')}
+                className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <Settings className="h-4 w-4 text-slate-500" />
+                <span>Configurações & Layout 3D</span>
+              </button>
+            )}
+
             <button
-              onClick={async () => {
-                await logout();
+              onClick={() => {
+                logout();
                 navigate('/login');
               }}
               className="flex w-full items-center gap-3 rounded-xl px-3.5 py-2.5 font-semibold text-red-600 hover:bg-red-50 transition cursor-pointer"

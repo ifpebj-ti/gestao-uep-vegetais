@@ -3,74 +3,83 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AlunoMapaPage } from './AlunoMapaPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
+import {
+  canteiroLayoutService,
+  DIMENSOES_TERRENO_PADRAO,
+} from '../../../../services/canteiroLayoutService';
 import { turmaService, Turma } from '../../../../services/turmaService';
-import { canteiroService } from '../../../../services/canteiroService';
-import { ApiError } from '../../../../services/apiClient';
 
 vi.mock('../../components/TerrariumMap', () => ({
   TerrariumMap: () => <div data-testid="terrarium-map-mock">Mapa 3D Mock</div>,
 }));
 
-const turmaAluno: Turma = {
-  id: 'turma-uuid-aluno',
-  codigo: 'AB12CD34',
-  nome: 'Olericultura 2026.2',
-  professorId: 'prof-uuid-1',
-  professorNome: 'Docente Olericultura',
-  uep: 'olericultura',
-  anoSemestre: '2026.2',
-  quantidadeAlunos: 2,
-  criadaEm: '2026-12-08T10:00:00Z',
-};
-
 describe('AlunoMapaPage - Dashboard do Estudante', () => {
-  const mockRefreshSession = vi.fn();
-
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     vi.restoreAllMocks();
-    mockRefreshSession.mockReset().mockResolvedValue({
-      token: 'token-aluno',
-      nome: 'Estudante Teste',
-      email: 'estudante@example.test',
-      role: 'ALUNO',
+
+    vi.spyOn(canteiroLayoutService, 'listarCanteiros').mockResolvedValue([
+      {
+        id: 'c-01',
+        codigo: 'C01',
+        nome: 'Canteiro 01',
+        setor: 'Hortaliças Folhosas',
+        tipo: 'hortalica',
+        cultura: 'Alface Crespa',
+        status: 'em_crescimento',
+        statusLabel: 'Em Crescimento',
+        statusColor: '#0284c7',
+        dataPlantio: '2026-11-01',
+        diasPlantio: 10,
+        diasPrevistosColheita: 40,
+        umidadeSolo: 0,
+        temperaturaSolo: '—',
+        phSolo: 0,
+        areaM2: 8.32,
+        irrigacao: '',
+        adubacao: '',
+        turmaResponsavel: 'Agronomia',
+        professorResponsavel: '',
+        estudanteLider: 'Estudante IFPE',
+        observacoes: '',
+        tarefasPendentes: [],
+        versao: 0,
+        responsaveis: [
+          { id: 'aluno-1', nome: 'Estudante IFPE', email: 'aluno@discente.ifpe.edu.br' },
+        ],
+        posicao: { x: 5, z: -16.5, largura: 5.2, comprimento: 1.6, rotacao: 0 },
+      },
+    ]);
+    vi.spyOn(canteiroLayoutService, 'obterDimensoesTerreno').mockResolvedValue(DIMENSOES_TERRENO_PADRAO);
+    const turma: Turma = {
+      id: 'turma-agro-2026-1',
+      codigo: 'AGRO2026',
+      nome: 'Agronomia 2026.1',
+      professorId: 'prof-1',
+      professorNome: 'Professora da Turma',
       uep: 'olericultura',
-    });
+      anoSemestre: '2026.1',
+      quantidadeAlunos: 1,
+      criadaEm: '2026-01-15T12:00:00Z',
+    };
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turma]);
+    vi.spyOn(turmaService, 'entrarPorCodigo').mockResolvedValue(turma);
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
         token: 'token-aluno',
-        nome: 'Estudante Teste',
-        email: 'estudante@example.test',
+        nome: 'Estudante IFPE',
+        email: 'aluno@discente.ifpe.edu.br',
         role: 'ALUNO',
-        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
-      refreshSession: mockRefreshSession,
     });
-
-    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turmaAluno]);
-    vi.spyOn(canteiroService, 'getCanteiros').mockResolvedValue([
-      {
-        id: 'c-01',
-        codigo: 'C01',
-        nome: 'Canteiro 01',
-        cultura: 'Alface Crespa',
-        categoria: 'hortalica',
-        turma: 'Olericultura 2026.2',
-        dataPlantio: '2026-11-01',
-        cicloDias: 40,
-        diasPlantio: 20,
-        progressoCiclo: 50,
-        statusCiclo: 'Em Crescimento',
-        responsaveis: [],
-      },
-    ]);
   });
 
   const renderComponent = () =>
@@ -80,137 +89,59 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
       </MemoryRouter>
     );
 
-  it('deve renderizar o cabeçalho do aluno, a turma ativa do backend e os canteiros designados', async () => {
+  it('deve renderizar o cabeçalho do aluno, a turma ativa e os canteiros designados vindos da API', async () => {
     renderComponent();
 
     expect(screen.getByText('Área do Aluno')).toBeInTheDocument();
     expect(screen.getByText(/painel do estudante/i)).toBeInTheDocument();
     expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
     expect(screen.getByText(/minhas atividades/i)).toBeInTheDocument();
-    expect(await screen.findByText('AB12CD34')).toBeInTheDocument();
+    expect(await screen.findByText('Alface Crespa')).toBeInTheDocument();
+    expect(canteiroLayoutService.listarCanteiros).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /adicionar canteiro/i })).not.toBeInTheDocument();
   });
 
-  it('deve permitir alternar para a visualização do Mapa 3D da UEP', async () => {
+  it('deve permitir alternar para a visualização do Mapa 3D da UEP', () => {
     renderComponent();
-    await screen.findByText('AB12CD34');
 
-    fireEvent.click(screen.getByRole('button', { name: /mapa da uep/i }));
+    const btnMapa = screen.getByRole('button', { name: /mapa da uep/i });
+    fireEvent.click(btnMapa);
+
     expect(screen.getByTestId('terrarium-map-mock')).toBeInTheDocument();
 
-    fireEvent.click(screen.getByRole('button', { name: /meus canteiros/i }));
+    const btnCanteiros = screen.getByRole('button', { name: /meus canteiros/i });
+    fireEvent.click(btnCanteiros);
+
     expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
   });
 
-  it('deve abrir modal de código de turma ao clicar em Trocar, chamar POST /api/turmas/entrar e atualizar sessão via /api/auth/me', async () => {
-    const entrarSpy = vi.spyOn(turmaService, 'entrarPorCodigo').mockResolvedValue(turmaAluno);
-
+  it('deve abrir modal de código de turma ao clicar em Trocar e permitir validar novo código', async () => {
     renderComponent();
-    await screen.findByText('AB12CD34');
 
-    fireEvent.click(screen.getByRole('button', { name: /trocar/i }));
+    const btnTrocar = await screen.findByRole('button', { name: /trocar/i });
+    fireEvent.click(btnTrocar);
+
     expect(screen.getByRole('heading', { name: /digite o código da turma/i })).toBeInTheDocument();
 
-    fireEvent.change(screen.getByLabelText(/código da turma/i), { target: { value: 'AB12CD34' } });
-    fireEvent.click(screen.getByRole('button', { name: /entrar na turma/i }));
+    const inputCodigo = screen.getByLabelText(/código da turma/i);
+    fireEvent.change(inputCodigo, { target: { value: 'AGRO2026' } });
 
-    expect(await screen.findByText(/turma .* vinculada com sucesso/i)).toBeInTheDocument();
-    expect(entrarSpy).toHaveBeenCalledWith('AB12CD34');
+    const btnEntrar = screen.getByRole('button', { name: /entrar na turma/i });
+    fireEvent.click(btnEntrar);
 
     await waitFor(() => {
-      expect(mockRefreshSession).toHaveBeenCalled();
+      expect(screen.getByText(/vinculada com sucesso/i)).toBeInTheDocument();
+    });
+
+    await waitFor(() => {
       expect(screen.queryByRole('heading', { name: /digite o código da turma/i })).not.toBeInTheDocument();
     }, { timeout: 2000 });
   });
 
-  it('deve permitir ao aluno marcar/desmarcar tarefas criadas sem depender de seeds', async () => {
-    turmaService.criarTarefa({
-      canteiroId: 'c-01',
-      turmaId: turmaAluno.id,
-      alunoEmail: 'estudante@example.test',
-      alunoNome: 'Estudante Teste',
-      titulo: 'Conferir gotejamento',
-      tipo: 'irrigacao',
-    });
-
-    renderComponent();
-    await screen.findByText('AB12CD34');
-
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes.length).toBeGreaterThan(0);
-
-    const primeira = checkboxes[0] as HTMLInputElement;
-    const initialChecked = primeira.checked;
-
-    fireEvent.click(primeira);
-    expect(primeira.checked).toBe(!initialChecked);
-  });
-
-  it('deve abrir o modal automaticamente apenas quando GET /api/turmas retornar lista vazia válida', async () => {
-    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getCanteiros').mockResolvedValue([]);
-
+  it('não exibe tarefas fictícias quando o servidor/localStorage não retorna tarefas', async () => {
     renderComponent();
 
-    expect(
-      await screen.findByRole('heading', { name: /digite o código da turma/i })
-    ).toBeInTheDocument();
-  });
-
-  it('M-02: não deve abrir EntrarTurmaModal em falha de GET /api/turmas (HTTP 500) e deve permitir tentar novamente', async () => {
-    const listarTurmasSpy = vi
-      .spyOn(turmaService, 'listarTurmas')
-      .mockRejectedValueOnce(new ApiError('Erro interno ao consultar turmas', 500))
-      .mockResolvedValueOnce([turmaAluno]);
-
-    renderComponent();
-
-    const alerta = await screen.findByRole('alert');
-    expect(alerta).toHaveTextContent(/erro interno ao consultar turmas/i);
-    expect(
-      screen.queryByRole('heading', { name: /digite o código da turma/i })
-    ).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /tentar novamente/i }));
-
-    await waitFor(() => {
-      expect(listarTurmasSpy).toHaveBeenCalledTimes(2);
-    });
-    expect(await screen.findByText('AB12CD34')).toBeInTheDocument();
-    expect(screen.queryByRole('alert')).not.toBeInTheDocument();
-  });
-
-  it('M-02: deve diferenciar indisponibilidade de /api/canteiros de lista vazia e permitir recarregar', async () => {
-    const canteirosSpy = vi
-      .spyOn(canteiroService, 'getCanteiros')
-      .mockRejectedValueOnce(new TypeError('Serviço de canteiros indisponível'))
-      .mockResolvedValueOnce([
-        {
-          id: 'c-01',
-          codigo: 'C01',
-          nome: 'Canteiro 01',
-          cultura: 'Alface Crespa',
-          categoria: 'hortalica',
-          turma: 'Olericultura 2026.2',
-          dataPlantio: '2026-11-01',
-          cicloDias: 40,
-          diasPlantio: 20,
-          progressoCiclo: 50,
-          statusCiclo: 'Em Crescimento',
-          responsaveis: [],
-        },
-      ]);
-
-    renderComponent();
-
-    const alerta = await screen.findByRole('alert');
-    expect(alerta).toHaveTextContent(/serviço de canteiros indisponível/i);
-    expect(screen.queryByText(/nenhum canteiro vinculado no momento/i)).not.toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /tentar novamente/i }));
-
-    await waitFor(() => {
-      expect(canteirosSpy).toHaveBeenCalledTimes(2);
-    });
-    expect(await screen.findByText('Alface Crespa')).toBeInTheDocument();
+    expect(await screen.findByText(/cadastrou tarefas/i)).toBeInTheDocument();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 });

@@ -1,4 +1,4 @@
-import { describe, beforeEach, expect, it, vi } from 'vitest';
+import { beforeEach, describe, expect, it, vi } from 'vitest';
 import { apiClient } from './apiClient';
 import { canteiroService, FichaCampoApi } from './canteiroService';
 
@@ -126,41 +126,75 @@ describe('canteiroService ficha API', () => {
     expect(apiClient.get).toHaveBeenCalledWith('/canteiros/canteiro-1/ciclos');
   });
 
-  it('consulta getCanteiros, getModelosCultivo, updateModeloCultivo, getResponsaveis, getAlunos e saveResponsaveis', async () => {
+  it('executa operações de layout, terreno, modelos e responsáveis usando as rotas corretas da API', async () => {
     const getSpy = vi.spyOn(apiClient, 'get').mockResolvedValue([]);
-    const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValue({ id: 'modelo-1' });
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue({ id: 'c-1' });
+    const putSpy = vi.spyOn(apiClient, 'put').mockResolvedValue({ id: 'c-1' });
+    const deleteSpy = vi.spyOn(apiClient, 'delete').mockResolvedValue(undefined);
 
-    await canteiroService.getCanteiros();
+    await canteiroService.listarCanteiros();
     expect(getSpy).toHaveBeenCalledWith('/canteiros');
+
+    await canteiroService.buscarCanteiro('c/01');
+    expect(getSpy).toHaveBeenCalledWith('/canteiros/c%2F01');
+
+    const payloadCriacao = {
+      codigo: 'C99',
+      nome: 'Canteiro 99',
+      tipo: 'HORTALICA' as const,
+      setor: 'Setor Norte',
+      posicao: { x: 1, z: 2, largura: 1.2, comprimento: 4, rotacao: 0 },
+    };
+    await canteiroService.criarCanteiro(payloadCriacao);
+    expect(postSpy).toHaveBeenCalledWith('/canteiros', payloadCriacao);
+
+    await canteiroService.atualizarCanteiro('c-99', { ...payloadCriacao, versao: 2 });
+    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-99', { ...payloadCriacao, versao: 2 });
+
+    await expect(canteiroService.desativarCanteiro('c-99', 2)).resolves.toBeUndefined();
+    expect(deleteSpy).toHaveBeenCalledWith('/canteiros/c-99?versao=2');
+
+    await canteiroService.getTerrenoOlericultura();
+    expect(getSpy).toHaveBeenCalledWith('/olericultura/terreno');
+
+    const payloadTerreno = {
+      nomeArea: 'UEP Olericultura',
+      largura: 45,
+      comprimento: 55,
+      espacamentoGrade: 1,
+      tipoFormato: 'REAL_UEP' as const,
+      versao: 1,
+    };
+    await canteiroService.atualizarTerrenoOlericultura(payloadTerreno);
+    expect(putSpy).toHaveBeenCalledWith('/olericultura/terreno', payloadTerreno);
 
     await canteiroService.getModelosCultivo();
     expect(getSpy).toHaveBeenCalledWith('/modelos-cultivo');
 
-    await canteiroService.getResponsaveis('c-01');
-    expect(getSpy).toHaveBeenCalledWith('/canteiros/c-01/responsaveis');
-
-    await canteiroService.getAlunos();
-    expect(getSpy).toHaveBeenCalledWith('/usuarios/alunos');
-
-    const modeloPayload = {
+    await canteiroService.updateModeloCultivo('m-1', {
       versao: 0,
       cultura: 'Alface',
       variedade: 'Crespa',
       espacamentoLinhasM: 0.25,
       espacamentoPlantasM: 0.25,
       produtividadeKgPorPlanta: 0.3,
-      pesoMedioKgPorUnidade: null,
+      pesoMedioKgPorUnidade: 0.3,
       pesoMedioKgPorPlanta: 0.3,
-      unidadeProducao: 'KG' as const,
-      fatorAproveitamento: 0.85,
+      unidadeProducao: 'KG',
+      fatorAproveitamento: 0.9,
       ativo: true,
-    };
-    await canteiroService.updateModeloCultivo('modelo-1', modeloPayload);
-    expect(putSpy).toHaveBeenCalledWith('/modelos-cultivo/modelo-1', modeloPayload);
+    });
+    expect(putSpy).toHaveBeenCalledWith('/modelos-cultivo/m-1', expect.objectContaining({ cultura: 'Alface' }));
 
-    await canteiroService.saveResponsaveis('c-01', ['aluno-1', 'aluno-2'], 0);
-    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-01/responsaveis', {
-      alunoIds: ['aluno-1', 'aluno-2'],
+    await canteiroService.getResponsaveis('c-99');
+    expect(getSpy).toHaveBeenCalledWith('/canteiros/c-99/responsaveis');
+
+    await canteiroService.getAlunos();
+    expect(getSpy).toHaveBeenCalledWith('/usuarios/alunos');
+
+    await canteiroService.saveResponsaveis('c-99', ['a-1', 'a-2'], 0);
+    expect(putSpy).toHaveBeenCalledWith('/canteiros/c-99/responsaveis', {
+      alunoIds: ['a-1', 'a-2'],
       versao: 0,
       confirmarRemocao: false,
     });
