@@ -10,11 +10,16 @@ import com.gestao.uep.domain.canteiro.FichaCampoCicloRepository;
 import com.gestao.uep.domain.canteiro.StatusFichaCampo;
 import com.gestao.uep.domain.canteiro.FichaCampoRepository;
 import com.gestao.uep.domain.canteiro.HistoricoFichaCampoRepository;
+import com.gestao.uep.domain.canteiro.TerrenoUep;
+import com.gestao.uep.domain.canteiro.TerrenoUepRepository;
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.AtualizarCanteiroDTO;
 import com.gestao.uep.domain.canteiro.dto.AtualizarFichaCampoDTO;
+import com.gestao.uep.domain.canteiro.dto.AtualizarTerrenoUepDTO;
 import com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroDetalheDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.CriarCanteiroDTO;
 import com.gestao.uep.domain.canteiro.dto.DevolverFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoCicloDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
@@ -22,10 +27,13 @@ import com.gestao.uep.domain.canteiro.dto.HistoricoFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ReabrirFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.ResponsaveisDTO;
 import com.gestao.uep.domain.canteiro.dto.ResponsaveisRespostaDTO;
+import com.gestao.uep.domain.canteiro.dto.TerrenoUepDTO;
+import com.gestao.uep.domain.canteiro.dto.PosicaoCanteiroDTO;
 import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.domain.usuario.UsuarioRepository;
 import com.gestao.uep.domain.usuario.UsuarioRole;
 import com.gestao.uep.domain.usuario.Uep;
+import com.gestao.uep.domain.canteiro.TipoCanteiro;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpStatus;
 import org.springframework.security.access.AccessDeniedException;
@@ -38,6 +46,7 @@ import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneId;
 import java.math.BigDecimal;
+import java.math.RoundingMode;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
@@ -45,12 +54,25 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 import java.util.Map;
+import java.util.Locale;
+import java.util.regex.Pattern;
 import java.util.stream.Collectors;
 
 @Service
 public class CanteiroService {
 
     private static final ZoneId ZONA_RECIFE = ZoneId.of("America/Recife");
+    private static final BigDecimal MIN_TERRENO_DIM = new BigDecimal("10.00");
+    private static final BigDecimal MAX_TERRENO_LARGURA = new BigDecimal("200.00");
+    private static final BigDecimal MAX_TERRENO_COMPRIMENTO = new BigDecimal("300.00");
+    private static final BigDecimal MIN_DIMENSAO_CANTEIRO = new BigDecimal("0.50");
+    private static final BigDecimal MAX_LARGURA_CANTEIRO = new BigDecimal("50.00");
+    private static final BigDecimal MAX_COMPRIMENTO_CANTEIRO = new BigDecimal("100.00");
+    private static final BigDecimal MAX_ROTACAO_RAD = new BigDecimal("6.2832");
+    private static final BigDecimal MIN_GRADE = new BigDecimal("0.10");
+    private static final BigDecimal MAX_GRADE = new BigDecimal("5.00");
+    private static final double EPSILON_METROS = 1e-4;
+    private static final Pattern CODIGO_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$");
 
     private static final Set<String> CAMPOS_AVALIACAO_DOCENTE = Set.of(
             "statusEntrega", "dataEntrega", "vistoAssinado", "dataVisto", "parecer",
@@ -69,6 +91,7 @@ public class CanteiroService {
     private final HistoricoFichaCampoRepository historicoRepository;
     private final AuditoriaService auditoria;
     private final Clock clock;
+    private final TerrenoUepRepository terrenoRepository;
 
     @Autowired
     public CanteiroService(
@@ -82,7 +105,8 @@ public class CanteiroService {
             FichaCampoHistoricoService historicoService,
             HistoricoFichaCampoRepository historicoRepository,
             Clock clock,
-            AuditoriaService auditoria
+            AuditoriaService auditoria,
+            TerrenoUepRepository terrenoRepository
     ) {
         this.canteiroRepository = canteiroRepository;
         this.responsavelRepository = responsavelRepository;
@@ -95,6 +119,7 @@ public class CanteiroService {
         this.historicoRepository = historicoRepository;
         this.clock = clock == null ? Clock.system(ZONA_RECIFE) : clock.withZone(ZONA_RECIFE);
         this.auditoria = auditoria;
+        this.terrenoRepository = terrenoRepository;
     }
 
     public CanteiroService(
@@ -120,8 +145,27 @@ public class CanteiroService {
                 historicoService,
                 historicoRepository,
                 clock,
+                null,
                 null
         );
+    }
+
+    public CanteiroService(
+            CanteiroRepository canteiroRepository,
+            CanteiroResponsavelRepository responsavelRepository,
+            FichaCampoRepository fichaRepository,
+            FichaCampoCicloRepository cicloRepository,
+            UsuarioRepository usuarioRepository,
+            CanteiroAuthorizationService authorizationService,
+            PrevisaoColheitaService previsaoColheitaService,
+            FichaCampoHistoricoService historicoService,
+            HistoricoFichaCampoRepository historicoRepository,
+            Clock clock,
+            AuditoriaService auditoria
+    ) {
+        this(canteiroRepository, responsavelRepository, fichaRepository, cicloRepository,
+                usuarioRepository, authorizationService, previsaoColheitaService,
+                historicoService, historicoRepository, clock, auditoria, null);
     }
 
     public CanteiroService(
@@ -146,6 +190,7 @@ public class CanteiroService {
                 historicoService,
                 historicoRepository,
                 clock,
+                null,
                 null
         );
     }
@@ -172,27 +217,43 @@ public class CanteiroService {
                 historicoService,
                 historicoRepository,
                 Clock.system(ZONA_RECIFE),
-                auditoria
+                auditoria,
+                null
         );
     }
 
     @Transactional(readOnly = true)
     public List<CanteiroResumoDTO> listar(Usuario usuario) {
+        if (usuario == null) {
+            return List.of();
+        }
+        if (!usuario.isEnabled()) {
+            throw new AccessDeniedException("Usuario nao autenticado ou desabilitado");
+        }
         if (authorizationService.eAdmin(usuario)) {
             throw new AccessDeniedException("Administrador nao possui acesso pedagogico aos canteiros");
         }
         List<Canteiro> canteiros;
-        if (usuario != null && usuario.getRole() == UsuarioRole.PROFESSOR
-                && Uep.valida(usuario.getUep())) {
-            canteiros = canteiroRepository.findAllByUepOrderByCodigoAsc(usuario.getUep());
-        } else if (usuario != null && usuario.getRole() == UsuarioRole.ALUNO
-                && usuario.getId() != null) {
-            canteiros = canteiroRepository.findAllById(
-                    responsavelRepository.findCanteiroIdsByUsuarioId(usuario.getId())
-            );
-            canteiros.sort(Comparator.comparing(Canteiro::getCodigo));
+        if (usuario.getRole() == UsuarioRole.PROFESSOR) {
+            if (!Uep.OLERICULTURA.equals(usuario.getUep())) {
+                throw new AccessDeniedException("Professor nao possui acesso a UEP Olericultura");
+            }
+            canteiros = canteiroRepository.findAllByUepOrderByCodigoAsc(usuario.getUep()).stream()
+                    .filter(Canteiro::isAtivo)
+                    .toList();
+        } else if (usuario.getRole() == UsuarioRole.ALUNO && usuario.getId() != null) {
+            if (authorizationService.podeVisualizarLayout(usuario)) {
+                canteiros = canteiroRepository.findAllByUepAndAtivoTrueOrderByCodigoAsc(Uep.OLERICULTURA);
+            } else {
+                List<String> idsVinculados = responsavelRepository.findCanteiroIdsByUsuarioId(usuario.getId());
+                if (idsVinculados.isEmpty()) {
+                    throw new AccessDeniedException("Usuario nao possui acesso a UEP Olericultura");
+                }
+                canteiros = canteiroRepository.findAllById(idsVinculados);
+                canteiros.sort(Comparator.comparing(Canteiro::getCodigo));
+            }
         } else {
-            return List.of();
+            throw new AccessDeniedException("Usuario nao possui acesso a UEP Olericultura");
         }
         if (canteiros.isEmpty()) return List.of();
 
@@ -210,7 +271,7 @@ public class CanteiroService {
                 .map(canteiro -> CanteiroResumoDTO.from(
                         canteiro,
                         fichas.get(canteiro.getId()),
-                        responsaveis.getOrDefault(canteiro.getId(), List.of()),
+                        responsaveisVisiveis(canteiro, usuario, responsaveis),
                         hoje
                 ))
                 .toList();
@@ -218,16 +279,46 @@ public class CanteiroService {
 
     @Transactional(readOnly = true)
     public CanteiroDetalheDTO buscarDetalhe(String id, Usuario usuario) {
-        Canteiro canteiro = buscar(id);
-        authorizationService.exigirLeitura(canteiro, usuario);
-        FichaCampoDTO ficha = fichaAtual(canteiro, usuario);
-        StatusFichaCampo status = StatusFichaCampo.from(ficha.statusEntrega());
-        boolean podeEditar = authorizationService.podeEditar(canteiro, usuario)
+        Canteiro canteiro;
+        try {
+            canteiro = buscar(id);
+        } catch (CanteiroNotFoundException notFound) {
+            // Usuarios sem acesso ao modulo nao devem conseguir distinguir um ID
+            // inexistente de um recurso fora do proprio escopo.
+            boolean acessoAmplo = authorizationService.eProfessorOlericultura(usuario)
+                    || authorizationService.podeVisualizarLayout(usuario);
+            if (!acessoAmplo) {
+                throw new AccessDeniedException("Usuario nao possui acesso ao modulo de Olericultura");
+            }
+            throw notFound;
+        }
+        if (!canteiro.isAtivo()) {
+            throw new CanteiroNotFoundException(id);
+        }
+        boolean leituraCompleta = authorizationService.podeLer(canteiro, usuario);
+        if (!leituraCompleta) {
+            try {
+                authorizationService.exigirLeitura(canteiro, usuario);
+                leituraCompleta = true;
+            } catch (AccessDeniedException denied) {
+                if (!authorizationService.podeVisualizarLayout(canteiro, usuario)) {
+                    throw denied;
+                }
+            }
+        }
+        FichaCampoDTO ficha = leituraCompleta ? fichaAtual(canteiro, usuario) : null;
+        StatusFichaCampo status = ficha == null ? null : StatusFichaCampo.from(ficha.statusEntrega());
+        boolean podeEditar = leituraCompleta && authorizationService.podeEditar(canteiro, usuario)
                 && status != null
                 && status.podeEditarProducao();
+        Map<String, List<AlunoResumoDTO>> responsaveisDetalhe = leituraCompleta
+                && usuario != null
+                && usuario.getRole() == UsuarioRole.PROFESSOR
+                ? Map.of(id, responsaveisDoCanteiro(id).stream().map(AlunoResumoDTO::from).toList())
+                : Map.of();
         return CanteiroDetalheDTO.from(
                 canteiro,
-                responsaveis(id).stream().map(AlunoResumoDTO::from).toList(),
+                leituraCompleta ? responsaveisVisiveis(canteiro, usuario, responsaveisDetalhe) : List.of(),
                 ficha,
                 podeEditar
         );
@@ -235,7 +326,7 @@ public class CanteiroService {
 
     @Transactional(readOnly = true)
     public List<FichaCampoCicloDTO> listarCiclos(String id, Usuario usuario) {
-        Canteiro canteiro = buscar(id);
+        Canteiro canteiro = buscarAtivo(id);
         authorizationService.exigirLeitura(canteiro, usuario);
         if (cicloRepository == null) {
             return List.of();
@@ -247,14 +338,14 @@ public class CanteiroService {
 
     @Transactional(readOnly = true)
     public FichaCampoDTO buscarFicha(String id, Usuario usuario) {
-        Canteiro canteiro = buscar(id);
+        Canteiro canteiro = buscarAtivo(id);
         authorizationService.exigirLeitura(canteiro, usuario);
         return fichaAtual(canteiro, usuario);
     }
 
     @Transactional(readOnly = true)
     public List<HistoricoFichaCampoDTO> buscarHistorico(String id, Usuario usuario) {
-        Canteiro canteiro = buscar(id);
+        Canteiro canteiro = buscarAtivo(id);
         authorizationService.exigirLeitura(canteiro, usuario);
         return historicoRepository.findTop100ByCanteiroIdOrderByDataHoraDesc(id).stream()
                 .map(HistoricoFichaCampoDTO::from)
@@ -719,6 +810,266 @@ public class CanteiroService {
         return alunos.stream()
                 .map(AlunoResumoDTO::from)
                 .toList();
+    }
+
+    @Transactional(readOnly = true)
+    public List<CanteiroResumoDTO> listarPorLayout(Usuario usuario) {
+        authorizationService.exigirLeituraOlericultura(usuario);
+        List<Canteiro> canteiros = canteiroRepository.findAllByUepAndAtivoTrueOrderByCodigoAsc(Uep.OLERICULTURA);
+        Map<String, FichaCampo> fichas = fichaRepository.findAllByCanteiroIdIn(
+                        canteiros.stream().map(Canteiro::getId).toList()).stream()
+                .collect(Collectors.toMap(ficha -> ficha.getCanteiro().getId(), ficha -> ficha));
+        Map<String, List<AlunoResumoDTO>> responsaveis = responsavelRepository
+                .findAllByCanteiroIdsWithUsuarios(canteiros.stream().map(Canteiro::getId).toList()).stream()
+                .collect(Collectors.groupingBy(v -> v.getCanteiro().getId(), Collectors.mapping(
+                        v -> AlunoResumoDTO.from(v.getUsuario()), Collectors.toList())));
+        return canteiros.stream()
+                .map(c -> CanteiroResumoDTO.from(c, fichas.get(c.getId()),
+                        responsaveis.getOrDefault(c.getId(), List.of()), LocalDate.now(clock)))
+                .toList();
+    }
+
+    @Transactional
+    public CanteiroResumoDTO criar(CriarCanteiroDTO dados, Usuario usuario) {
+        authorizationService.exigirGestaoOlericultura(usuario);
+        if (dados == null) throw new IllegalArgumentException("Os dados do canteiro sao obrigatorios");
+        String codigo = normalizarCodigo(dados.codigo());
+        String nome = normalizarObrigatorio(dados.nome(), 255, "nome");
+        TipoCanteiro tipo = dados.tipo();
+        if (tipo == null || tipo.eInfraestrutura()) {
+            throw new IllegalArgumentException("Somente canteiros de cultivo podem ser criados");
+        }
+        PosicaoNormalizada posicao = validarPosicao(dados.posicao());
+        TerrenoUep terreno = buscarTerrenoOlericulturaPersistido();
+        validarDentroDoTerreno(codigo, posicao.x(), posicao.z(), posicao.largura(), posicao.comprimento(),
+                posicao.rotacao(), terreno.getOrigemX(), terreno.getOrigemZ(), terreno.getLarguraM(), terreno.getComprimentoM());
+        if (canteiroRepository.existsByUepAndCodigoIgnoreCaseAndAtivoTrue(Uep.OLERICULTURA, codigo)) {
+            throw CanteiroConflictException.duplicidade("Ja existe um canteiro ativo com o codigo: " + codigo);
+        }
+        Canteiro novo = new Canteiro("c-" + UUID.randomUUID(), codigo, nome, Uep.OLERICULTURA,
+                tipo, dados.setor(), posicao.x(), posicao.z(), posicao.largura(), posicao.comprimento(),
+                posicao.rotacao(), usuario);
+        Canteiro salvo = canteiroRepository.saveAndFlush(novo);
+        return CanteiroResumoDTO.from(salvo, null, List.of(), LocalDate.now(clock));
+    }
+
+    @Transactional
+    public CanteiroResumoDTO atualizar(String id, AtualizarCanteiroDTO dados, Usuario usuario) {
+        authorizationService.exigirGestaoOlericultura(usuario);
+        if (dados == null) throw new IllegalArgumentException("Os dados de atualizacao do canteiro sao obrigatorios");
+        Canteiro canteiro = buscarCanteiroOlericulturaAtivo(id);
+        if (dados.versao() == null || dados.versao() != canteiro.getVersao()) {
+            throw CanteiroConflictException.versao("O canteiro foi alterado por outra sessao; recarregue os dados antes de tentar novamente");
+        }
+        String codigo = normalizarCodigo(dados.codigo());
+        String nome = normalizarObrigatorio(dados.nome(), 255, "nome");
+        TipoCanteiro tipo = dados.tipo();
+        if (tipo == null || tipo.eInfraestrutura()) throw new IllegalArgumentException("Tipo de canteiro invalido");
+        PosicaoNormalizada posicao = validarPosicao(dados.posicao());
+        TerrenoUep terreno = buscarTerrenoOlericulturaPersistido();
+        validarDentroDoTerreno(codigo, posicao.x(), posicao.z(), posicao.largura(), posicao.comprimento(),
+                posicao.rotacao(), terreno.getOrigemX(), terreno.getOrigemZ(), terreno.getLarguraM(), terreno.getComprimentoM());
+        if (!codigo.equalsIgnoreCase(canteiro.getCodigo())
+                && canteiroRepository.existsByUepAndCodigoIgnoreCaseAndAtivoTrueAndIdNot(Uep.OLERICULTURA, codigo, id)) {
+            throw CanteiroConflictException.duplicidade("Ja existe um canteiro ativo com o codigo: " + codigo);
+        }
+        canteiro.atualizarLayout(codigo, nome, tipo, dados.setor(), posicao.x(), posicao.z(), posicao.largura(),
+                posicao.comprimento(), posicao.rotacao(), usuario);
+        Canteiro salvo = canteiroRepository.saveAndFlush(canteiro);
+        fichaRepository.findByCanteiroIdForUpdate(id).ifPresent(ficha -> {
+            ficha.setCanteiroCodigo(codigo);
+            fichaRepository.save(ficha);
+        });
+        return CanteiroResumoDTO.from(salvo, fichaRepository.findByCanteiroId(id).orElse(null),
+                responsaveisDoCanteiro(id).stream().map(AlunoResumoDTO::from).toList(), LocalDate.now(clock));
+    }
+
+    @Transactional
+    public void desativar(String id, Long versaoEsperada, Usuario usuario) {
+        authorizationService.exigirGestaoOlericultura(usuario);
+        Canteiro canteiro = buscarCanteiroOlericulturaAtivo(id);
+        if (canteiro.getTipo() != null && canteiro.getTipo().eInfraestrutura()) {
+            throw new IllegalArgumentException("Canteiros de infraestrutura nao podem ser desativados por esta rota");
+        }
+        if (versaoEsperada == null) {
+            throw new IllegalArgumentException("Informe a versao atual do canteiro");
+        }
+        if (versaoEsperada != canteiro.getVersao()) {
+            throw CanteiroConflictException.versao("O canteiro foi alterado por outra sessao; recarregue os dados antes de tentar novamente");
+        }
+        canteiro.desativar(usuario);
+        canteiroRepository.saveAndFlush(canteiro);
+    }
+
+    @Transactional(readOnly = true)
+    public List<AlunoResumoDTO> listarResponsaveis(String id, Usuario usuario) {
+        Canteiro canteiro = buscarCanteiroOlericulturaAtivo(id);
+        authorizationService.exigirLeitura(canteiro, usuario);
+        return responsaveisDoCanteiro(id).stream().map(AlunoResumoDTO::from).toList();
+    }
+
+    @Transactional(readOnly = true)
+    public TerrenoUepDTO buscarTerrenoOlericultura(Usuario usuario) {
+        authorizationService.exigirLeituraOlericultura(usuario);
+        return TerrenoUepDTO.from(buscarTerrenoOlericulturaPersistido());
+    }
+
+    @Transactional
+    public TerrenoUepDTO atualizarTerrenoOlericultura(AtualizarTerrenoUepDTO dados, Usuario usuario) {
+        authorizationService.exigirGestaoOlericultura(usuario);
+        if (dados == null) {
+            throw new IllegalArgumentException("Os dados do terreno sao obrigatorios");
+        }
+
+        TerrenoUep terreno = buscarTerrenoOlericulturaPersistido();
+        if (dados.versao() == null || dados.versao() != terreno.getVersao()) {
+            throw CanteiroConflictException.versao(
+                    "O terreno foi alterado por outra sessao; recarregue os dados antes de tentar novamente");
+        }
+
+        String nomeArea = normalizarObrigatorio(dados.nomeArea(), 160, "nomeArea");
+        BigDecimal largura = exigirIntervalo(dados.largura(), MIN_TERRENO_DIM, MAX_TERRENO_LARGURA, 2, "largura");
+        BigDecimal comprimento = exigirIntervalo(
+                dados.comprimento(), MIN_TERRENO_DIM, MAX_TERRENO_COMPRIMENTO, 2, "comprimento");
+        BigDecimal espacamentoGrade = dados.espacamentoGrade() == null
+                ? terreno.getEspacamentoGradeM()
+                : exigirIntervalo(dados.espacamentoGrade(), MIN_GRADE, MAX_GRADE, 2, "espacamentoGrade");
+
+        for (Canteiro canteiro : canteiroRepository.findAllByUepAndAtivoTrueOrderByCodigoAsc(Uep.OLERICULTURA)) {
+            validarDentroDoTerreno(
+                    canteiro.getCodigo(), canteiro.getPosX(), canteiro.getPosZ(), canteiro.getLarguraM(),
+                    canteiro.getComprimentoM(), canteiro.getRotacaoRad(), terreno.getOrigemX(), terreno.getOrigemZ(),
+                    largura, comprimento
+            );
+        }
+
+        terreno.atualizar(nomeArea, largura, comprimento, espacamentoGrade, dados.tipoFormato(), usuario);
+        return TerrenoUepDTO.from(terrenoRepository.saveAndFlush(terreno));
+    }
+
+    private TerrenoUep buscarTerrenoOlericulturaPersistido() {
+        if (terrenoRepository == null) {
+            throw new RecursoNaoEncontradoException("Terreno da UEP Olericultura");
+        }
+        return terrenoRepository.findById(Uep.OLERICULTURA)
+                .orElseThrow(() -> new RecursoNaoEncontradoException("Terreno da UEP Olericultura"));
+    }
+
+    private String normalizarObrigatorio(String raw, int maxLen, String campo) {
+        if (raw == null || raw.isBlank()) {
+            throw new IllegalArgumentException("O campo " + campo + " e obrigatorio");
+        }
+        String limpo = raw.trim();
+        if (limpo.length() > maxLen) {
+            throw new IllegalArgumentException("O campo " + campo + " excede o limite de " + maxLen + " caracteres");
+        }
+        return limpo;
+    }
+
+    private String normalizarCodigo(String raw) {
+        if (raw == null || raw.isBlank()) throw new IllegalArgumentException("O codigo do canteiro e obrigatorio");
+        String limpo = raw.trim().toUpperCase(Locale.ROOT);
+        if (!CODIGO_PATTERN.matcher(limpo).matches()) {
+            throw new IllegalArgumentException("O codigo do canteiro deve conter apenas letras, numeros, hifen ou sublinhado (max. 32 caracteres)");
+        }
+        return limpo;
+    }
+
+    private PosicaoNormalizada validarPosicao(PosicaoCanteiroDTO posicao) {
+        if (posicao == null || posicao.x() == null || posicao.z() == null) {
+            throw new IllegalArgumentException("A posicao (x, z) do canteiro e obrigatoria");
+        }
+        BigDecimal x = posicao.x().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal z = posicao.z().setScale(2, RoundingMode.HALF_UP);
+        BigDecimal largura = exigirIntervalo(posicao.largura(), MIN_DIMENSAO_CANTEIRO, MAX_LARGURA_CANTEIRO, 2, "largura");
+        BigDecimal comprimento = exigirIntervalo(posicao.comprimento(), MIN_DIMENSAO_CANTEIRO, MAX_COMPRIMENTO_CANTEIRO, 2, "comprimento");
+        BigDecimal rotacao = posicao.rotacao() == null
+                ? BigDecimal.ZERO.setScale(4)
+                : exigirIntervalo(posicao.rotacao(), MAX_ROTACAO_RAD.negate(), MAX_ROTACAO_RAD, 4, "rotacao");
+        return new PosicaoNormalizada(x, z, largura, comprimento, rotacao);
+    }
+
+    private Canteiro buscarCanteiroOlericulturaAtivo(String id) {
+        Canteiro canteiro = canteiroRepository.findByIdAndAtivoTrue(id)
+                .orElseThrow(() -> new CanteiroNotFoundException(id));
+        if (!Uep.OLERICULTURA.equals(canteiro.getUep())) {
+            throw new AccessDeniedException("Usuario nao possui acesso a este canteiro");
+        }
+        return canteiro;
+    }
+
+    private Canteiro buscarAtivo(String id) {
+        Canteiro canteiro = buscar(id);
+        if (!canteiro.isAtivo()) {
+            throw new CanteiroNotFoundException(id);
+        }
+        return canteiro;
+    }
+
+    private List<Usuario> responsaveisDoCanteiro(String id) {
+        return responsavelRepository.findByCanteiroIdOrderByOrdem(id).stream()
+                .map(CanteiroResponsavel::getUsuario)
+                .toList();
+    }
+
+    private List<AlunoResumoDTO> responsaveisVisiveis(
+            Canteiro canteiro,
+            Usuario usuario,
+            Map<String, List<AlunoResumoDTO>> responsaveisPorCanteiro
+    ) {
+        List<AlunoResumoDTO> todos = responsaveisPorCanteiro.get(canteiro.getId());
+        if (usuario.getRole() == UsuarioRole.PROFESSOR) {
+            return todos == null ? List.of() : todos;
+        }
+        return responsavelRepository.existsByCanteiroIdAndUsuarioId(canteiro.getId(), usuario.getId())
+                ? List.of(AlunoResumoDTO.from(usuario))
+                : List.of();
+    }
+
+    private BigDecimal exigirIntervalo(
+            BigDecimal valor, BigDecimal minimo, BigDecimal maximo, int escala, String campo) {
+        if (valor == null || valor.compareTo(minimo) < 0 || valor.compareTo(maximo) > 0) {
+            throw new IllegalArgumentException("O campo " + campo + " deve estar entre " + minimo + " e " + maximo);
+        }
+        return valor.setScale(escala, RoundingMode.HALF_UP);
+    }
+
+    private void validarDentroDoTerreno(
+            String codigo,
+            BigDecimal posX,
+            BigDecimal posZ,
+            BigDecimal largura,
+            BigDecimal comprimento,
+            BigDecimal rotacao,
+            BigDecimal origemX,
+            BigDecimal origemZ,
+            BigDecimal terrenoLargura,
+            BigDecimal terrenoComprimento
+    ) {
+        double x = posX.doubleValue();
+        double z = posZ.doubleValue();
+        double w = largura.doubleValue();
+        double l = comprimento.doubleValue();
+        double rad = rotacao == null ? 0.0 : rotacao.doubleValue();
+        double halfX = (w * Math.abs(Math.cos(rad)) + l * Math.abs(Math.sin(rad))) / 2.0;
+        double halfZ = (w * Math.abs(Math.sin(rad)) + l * Math.abs(Math.cos(rad))) / 2.0;
+        double minX = origemX.doubleValue();
+        double maxX = minX + terrenoLargura.doubleValue();
+        double minZ = origemZ.doubleValue();
+        double maxZ = minZ + terrenoComprimento.doubleValue();
+        if (x - halfX < minX - EPSILON_METROS || x + halfX > maxX + EPSILON_METROS
+                || z - halfZ < minZ - EPSILON_METROS || z + halfZ > maxZ + EPSILON_METROS) {
+            throw new IllegalArgumentException("O canteiro " + codigo + " excede os limites fisicos do terreno da UEP");
+        }
+    }
+
+    private record PosicaoNormalizada(
+            BigDecimal x,
+            BigDecimal z,
+            BigDecimal largura,
+            BigDecimal comprimento,
+            BigDecimal rotacao
+    ) {
     }
 
     private Canteiro buscar(String id) {

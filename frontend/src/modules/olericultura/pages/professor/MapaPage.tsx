@@ -16,28 +16,64 @@ import {
   ExternalLink,
   Sprout,
   GraduationCap,
+  AlertCircle,
+  RefreshCw,
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../../config/constants';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { canteiroLayoutService } from '../../../../services/canteiroLayoutService';
+import { ApiError } from '../../../../services/apiClient';
+import {
+  canteiroLayoutService,
+  DimensoesTerreno,
+  isTipoInfraestrutura,
+} from '../../../../services/canteiroLayoutService';
 
 export const MapaPage: React.FC = () => {
   const navigate = useNavigate();
   const { user } = useAuth();
   const mapRef = useRef<TerrariumMapRef>(null);
 
-  // Lista dinâmica de canteiros e infraestruturas do layout 3D
-  const [canteiros, setCanteiros] = useState<CanteiroData[]>(() =>
-    canteiroLayoutService.listarCanteiros()
-  );
+  // Lista dinâmica de canteiros e terreno carregados do PostgreSQL
+  const [canteiros, setCanteiros] = useState<CanteiroData[]>([]);
+  const [terreno, setTerreno] = useState<DimensoesTerreno | null>(null);
+  const [carregando, setCarregando] = useState<boolean>(true);
+  const [erroMapa, setErroMapa] = useState<string | null>(null);
+  const [acessoRestrito, setAcessoRestrito] = useState<string | null>(null);
+
+  const carregarMapa = React.useCallback(async () => {
+    setErroMapa(null);
+    try {
+      const [lista, dimensoes] = await Promise.all([
+        canteiroLayoutService.listarCanteiros(),
+        canteiroLayoutService.obterDimensoesTerreno(),
+      ]);
+      setCanteiros(lista);
+      setTerreno(dimensoes);
+      setAcessoRestrito(null);
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 403) {
+        setAcessoRestrito(
+          err.message ||
+            'Acesso restrito: somente professores ativos vinculados à UEP Olericultura podem gerenciar este mapa.',
+        );
+      } else {
+        setErroMapa(
+          err instanceof Error ? err.message : 'Não foi possível carregar o mapa do servidor.',
+        );
+      }
+    } finally {
+      setCarregando(false);
+    }
+  }, []);
 
   useEffect(() => {
-    const recarregar = () => {
-      setCanteiros(canteiroLayoutService.listarCanteiros());
+    void carregarMapa();
+    const handleFocus = () => {
+      void carregarMapa();
     };
-    window.addEventListener('focus', recarregar);
-    return () => window.removeEventListener('focus', recarregar);
-  }, []);
+    window.addEventListener('focus', handleFocus);
+    return () => window.removeEventListener('focus', handleFocus);
+  }, [carregarMapa]);
 
   // User Profile (Professor or Aluno) and Name: derived directly from authentication/login
   const perfil: PerfilUsuario = (() => {
@@ -68,7 +104,8 @@ export const MapaPage: React.FC = () => {
     // Setores de infraestrutura (Recepção, Composteira, Água, Minhocário) exibem apenas tooltip ao passar o mouse
     if (
       canteiro &&
-      ['recepcao', 'composteira', 'agua', 'minhocario'].includes(canteiro.id)
+      (['recepcao', 'composteira', 'agua', 'minhocario'].includes(canteiro.id) ||
+        isTipoInfraestrutura(canteiro.tipo))
     ) {
       return;
     }
@@ -91,7 +128,7 @@ export const MapaPage: React.FC = () => {
   };
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#f4f1e7] font-sans">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#f5f8f3] font-sans">
       {/* ======================================================== */}
       {/* 1. TOP HEADER & FIGMA BLUEPRINT NAVIGATION CHROME */}
       {/* ======================================================== */}
@@ -198,14 +235,55 @@ export const MapaPage: React.FC = () => {
       </div>
 
       {/* ======================================================== */}
-      {/* 3. THREE.JS 3D CANVAS */}
+      {/* 3. THREE.JS 3D CANVAS / ESTADOS DE CARREGAMENTO E ERRO */}
       {/* ======================================================== */}
+      {acessoRestrito && (
+        <div
+          role="alert"
+          className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-30 w-full max-w-lg rounded-2xl border border-amber-300 bg-white/95 px-5 py-4 text-center shadow-xl backdrop-blur-md"
+        >
+          <div className="flex items-center justify-center gap-2 text-amber-800 font-bold text-sm">
+            <AlertCircle className="h-4 w-4 shrink-0" />
+            <span>UEP Olericultura indisponível para gestão</span>
+          </div>
+          <p className="mt-1 text-xs text-slate-600">{acessoRestrito}</p>
+        </div>
+      )}
+
+      {erroMapa && !acessoRestrito && (
+        <div
+          role="alert"
+          className="pointer-events-auto absolute top-24 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-2xl border border-red-200 bg-white/95 px-4 py-3 text-xs font-semibold text-red-900 shadow-xl backdrop-blur-md"
+        >
+          <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+          <span>{erroMapa}</span>
+          <button
+            type="button"
+            onClick={() => void carregarMapa()}
+            className="inline-flex items-center gap-1 rounded-xl bg-red-50 px-2.5 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100 cursor-pointer"
+          >
+            <RefreshCw className="h-3 w-3" />
+            <span>Tentar novamente</span>
+          </button>
+        </div>
+      )}
+
+      {carregando && (
+        <div
+          role="status"
+          className="pointer-events-none absolute bottom-4 left-4 z-30 rounded-2xl border border-emerald-900/10 bg-white/90 px-3.5 py-2 text-xs font-semibold text-[#27633b] shadow-lg backdrop-blur-md"
+        >
+          Carregando layout...
+        </div>
+      )}
+
       <TerrariumMap
         ref={mapRef}
         selectedCanteiroId={selectedCanteiro?.id || null}
         onSelectCanteiro={handleSelectCanteiro}
         isTeacherView={perfil === 'professor'}
         canteiros={canteiros}
+        terreno={terreno}
       />
 
       {/* ======================================================== */}
@@ -228,7 +306,9 @@ export const MapaPage: React.FC = () => {
       {/* ======================================================== */}
       {/* 5. CANTEIRO INSPECTOR CARD (Bottom Sheet / Slide-in Card) */}
       {/* ======================================================== */}
-      {selectedCanteiro && !['recepcao', 'composteira', 'agua', 'minhocario'].includes(selectedCanteiro.id) && (
+      {selectedCanteiro &&
+        !['recepcao', 'composteira', 'agua', 'minhocario'].includes(selectedCanteiro.id) &&
+        !isTipoInfraestrutura(selectedCanteiro.tipo) && (
         <aside
           role="complementary"
           aria-label={`Detalhes do ${selectedCanteiro.nome}`}

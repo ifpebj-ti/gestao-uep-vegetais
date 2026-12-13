@@ -99,7 +99,7 @@ export const TurmasProfessorPage: React.FC = () => {
 
   return (
     <div className="min-h-screen bg-[#f5f8f3] text-slate-800 pb-16 font-sans">
-      {/* Top Header & Navigation */}
+      {/* Topo / Header de Navegação */}
       <header className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 sm:px-6">
         <div className="flex items-center gap-3">
           <button

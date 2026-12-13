@@ -38,6 +38,7 @@ describe('ModelosCulturasFruticulturaPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   });
@@ -110,6 +111,7 @@ describe('ModelosCulturasFruticulturaPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 

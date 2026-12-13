@@ -1,10 +1,12 @@
 package com.gestao.uep.controllers;
 
 import com.gestao.uep.domain.canteiro.dto.AlunoResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.AtualizarCanteiroDTO;
 import com.gestao.uep.domain.canteiro.dto.AtualizarFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.AprovarFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroDetalheDTO;
 import com.gestao.uep.domain.canteiro.dto.CanteiroResumoDTO;
+import com.gestao.uep.domain.canteiro.dto.CriarCanteiroDTO;
 import com.gestao.uep.domain.canteiro.dto.DevolverFichaCampoDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoCicloDTO;
 import com.gestao.uep.domain.canteiro.dto.FichaCampoDTO;
@@ -16,6 +18,7 @@ import com.gestao.uep.domain.usuario.Usuario;
 import com.gestao.uep.services.CanteiroService;
 import jakarta.validation.Valid;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
+import org.springframework.http.HttpStatus;
 import org.springframework.http.ResponseEntity;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
@@ -23,6 +26,8 @@ import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
+import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.util.List;
@@ -40,6 +45,34 @@ public class CanteiroController {
     @GetMapping
     public List<CanteiroResumoDTO> listar(@AuthenticationPrincipal Usuario usuario) {
         return service.listar(usuario);
+    }
+
+    @PostMapping
+    @org.springframework.web.bind.annotation.ResponseStatus(HttpStatus.CREATED)
+    public CanteiroResumoDTO criar(
+            @RequestBody @Valid CriarCanteiroDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.criar(dados, usuario);
+    }
+
+    @PutMapping("/{id}")
+    public CanteiroResumoDTO atualizar(
+            @PathVariable String id,
+            @RequestBody @Valid AtualizarCanteiroDTO dados,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        return service.atualizar(id, dados, usuario);
+    }
+
+    @DeleteMapping("/{id}")
+    public ResponseEntity<Void> desativar(
+            @PathVariable String id,
+            @RequestParam(value = "versao", required = false) Long versao,
+            @AuthenticationPrincipal Usuario usuario
+    ) {
+        service.desativar(id, versao, usuario);
+        return ResponseEntity.noContent().build();
     }
 
     @GetMapping("/{id}")

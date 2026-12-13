@@ -57,10 +57,11 @@ public class SecurityConfigurations {
     ) throws Exception {
         var csrfTokens = csrfTokenRepository(csrfCookieSecure);
         var rotasAdministrativas = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
+        var rotasCanteiros = PathPatternRequestMatcher.withDefaults().matcher("/api/canteiros/**");
+        var rotasOlericultura = PathPatternRequestMatcher.withDefaults().matcher("/api/olericultura/**");
         var rotasFruticultura = PathPatternRequestMatcher.withDefaults().matcher("/api/fruticultura/**");
         var rotaAuthMe = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/me");
         var rotaAuthLogout = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/logout");
-
         return httpSecurity
                 .csrf(csrf -> csrf
                         .csrfTokenRepository(csrfTokens)
@@ -82,6 +83,8 @@ public class SecurityConfigurations {
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .defaultAuthenticationEntryPointFor(apiErrors, rotasAdministrativas)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotasCanteiros)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotasOlericultura)
                         .defaultAuthenticationEntryPointFor(apiErrors, rotasFruticultura)
                         .defaultAuthenticationEntryPointFor(apiErrors, rotaAuthMe)
                         .defaultAuthenticationEntryPointFor(apiErrors, rotaAuthLogout)
@@ -92,6 +95,11 @@ public class SecurityConfigurations {
                         // Rotas de sessao que exigem autenticacao
                         .requestMatchers(HttpMethod.GET, "/api/auth/me").authenticated()
                         .requestMatchers(HttpMethod.POST, "/api/auth/logout").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/troca-senha-inicial").authenticated()
+                        .requestMatchers(HttpMethod.GET, "/api/auth/mfa/status").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/mfa/setup", "/api/auth/mfa/enable",
+                                "/api/auth/mfa/disable").authenticated()
+                        .requestMatchers(HttpMethod.POST, "/api/auth/mfa/verify-login").permitAll()
                         // Rotas publicas de autenticacao
                         .requestMatchers(HttpMethod.POST, "/api/auth/**").permitAll()
                         .requestMatchers(HttpMethod.GET, "/api/auth/csrf", "/api/auth/confirmar-email",

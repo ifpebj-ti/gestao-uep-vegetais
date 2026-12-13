@@ -29,10 +29,32 @@ class PostgresPersistenceIT {
                 Integer.class
         );
 
-        assertThat(appliedMigrations).isGreaterThanOrEqualTo(18);
+        assertThat(appliedMigrations).isGreaterThanOrEqualTo(21);
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' "
-                        + "AND table_name IN ('turmas', 'turma_alunos')",
+                        + "AND table_name IN ('turmas', 'turma_alunos', 'terrenos_uep')",
+                Integer.class
+        )).isEqualTo(3);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM information_schema.tables WHERE table_schema = 'public' "
+                        + "AND table_name = 'uep_responsaveis'",
+                Integer.class
+        )).isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM canteiros WHERE uep = 'olericultura' AND ativo = TRUE",
+                Integer.class
+        )).isGreaterThanOrEqualTo(31);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT tipo FROM canteiros WHERE id = 'minhocario'",
+                String.class
+        )).isEqualTo("MINHOCARIO");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT largura_m FROM terrenos_uep WHERE uep = 'olericultura'",
+                java.math.BigDecimal.class
+        )).isEqualByComparingTo("32.00");
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM pg_indexes "
+                        + "WHERE schemaname = 'public' AND indexname IN ('uk_canteiros_uep_codigo_ativo', 'idx_canteiros_uep_ativo')",
                 Integer.class
         )).isEqualTo(2);
         assertThat(jdbcTemplate.queryForObject(

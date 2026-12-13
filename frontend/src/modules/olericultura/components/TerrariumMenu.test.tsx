@@ -92,6 +92,7 @@ describe('TerrariumMenu', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -123,5 +124,75 @@ describe('TerrariumMenu', () => {
     fireEvent.click(screen.getByText('Mapa da UEP'));
     expect(handleSelectMode).toHaveBeenCalledWith('mapa_geral');
     expect(handleClose).toHaveBeenCalledTimes(1);
+  });
+
+  it('exibe Configurações & Layout 3D para qualquer professor ativo vinculado à Olericultura', () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof',
+        nome: 'Prof. George',
+        email: 'george@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'olericultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderTerrariumMenu(true);
+
+    expect(screen.getByRole('button', { name: /configurações & layout 3d/i })).toBeInTheDocument();
+  });
+
+  it.each([
+    {
+      caso: 'professor da Fruticultura',
+      user: {
+        token: 't1',
+        nome: 'Prof. Fruticultura',
+        email: 'fruti@belojardim.ifpe.edu.br',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+    },
+    {
+      caso: 'aluno da Olericultura',
+      user: {
+        token: 't2',
+        nome: 'Aluno',
+        email: 'aluno@discente.ifpe.edu.br',
+        role: 'ALUNO',
+        uep: 'olericultura',
+      },
+    },
+    {
+      caso: 'administrador',
+      user: {
+        token: 't3',
+        nome: 'Admin',
+        email: 'admin@belojardim.ifpe.edu.br',
+        role: 'ADMIN',
+      },
+    },
+  ])('oculta Configurações & Layout 3D para $caso', ({ user }) => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user,
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    renderTerrariumMenu(true);
+
+    expect(
+      screen.queryByRole('button', { name: /configurações & layout 3d/i }),
+    ).not.toBeInTheDocument();
   });
 });

@@ -3,6 +3,10 @@ import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter } from 'react-router-dom';
 import { AlunoMapaPage } from './AlunoMapaPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
+import {
+  canteiroLayoutService,
+  DIMENSOES_TERRENO_PADRAO,
+} from '../../../../services/canteiroLayoutService';
 
 vi.mock('../../components/TerrariumMap', () => ({
   TerrariumMap: () => <div data-testid="terrarium-map-mock">Mapa 3D Mock</div>,
@@ -13,6 +17,40 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     localStorage.clear();
     sessionStorage.clear();
     vi.restoreAllMocks();
+
+    vi.spyOn(canteiroLayoutService, 'listarCanteiros').mockResolvedValue([
+      {
+        id: 'c-01',
+        codigo: 'C01',
+        nome: 'Canteiro 01',
+        setor: 'Hortaliças Folhosas',
+        tipo: 'hortalica',
+        cultura: 'Alface Crespa',
+        status: 'em_crescimento',
+        statusLabel: 'Em Crescimento',
+        statusColor: '#0284c7',
+        dataPlantio: '2026-11-01',
+        diasPlantio: 10,
+        diasPrevistosColheita: 40,
+        umidadeSolo: 0,
+        temperaturaSolo: '—',
+        phSolo: 0,
+        areaM2: 8.32,
+        irrigacao: '',
+        adubacao: '',
+        turmaResponsavel: 'Agronomia',
+        professorResponsavel: '',
+        estudanteLider: 'Estudante IFPE',
+        observacoes: '',
+        tarefasPendentes: [],
+        versao: 0,
+        responsaveis: [
+          { id: 'aluno-1', nome: 'Estudante IFPE', email: 'aluno@discente.ifpe.edu.br' },
+        ],
+        posicao: { x: 5, z: -16.5, largura: 5.2, comprimento: 1.6, rotacao: 0 },
+      },
+    ]);
+    vi.spyOn(canteiroLayoutService, 'obterDimensoesTerreno').mockResolvedValue(DIMENSOES_TERRENO_PADRAO);
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
@@ -25,47 +63,46 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   });
 
-  const renderComponent = (initialEntry = '/olericultura/aluno/mapa') =>
+  const renderComponent = () =>
     render(
-      <MemoryRouter initialEntries={[initialEntry]}>
+      <MemoryRouter>
         <AlunoMapaPage />
       </MemoryRouter>
     );
 
-  it('deve iniciar no Mapa 3D da UEP com controles de câmera e permitir abrir Meus Canteiros pelo menu', () => {
+  it('deve renderizar o cabeçalho do aluno, a turma ativa e os canteiros designados vindos da API', async () => {
     renderComponent();
 
     expect(screen.getByText('Área do Aluno')).toBeInTheDocument();
-    expect(screen.getByTestId('terrarium-map-mock')).toBeInTheDocument();
-    expect(screen.getByText(/planta baixa \(2d\)/i)).toBeInTheDocument();
-    expect(screen.getByText(/3d isométrica/i)).toBeInTheDocument();
-    expect(screen.getByText(/nível do solo/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /abrir menu de navegação do sistema/i }));
-    fireEvent.click(screen.getByRole('button', { name: /meus canteiros/i }));
-
     expect(screen.getByText(/painel do estudante/i)).toBeInTheDocument();
     expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
     expect(screen.getByText(/minhas atividades/i)).toBeInTheDocument();
+    expect(await screen.findByText('Alface Crespa')).toBeInTheDocument();
+    expect(canteiroLayoutService.listarCanteiros).toHaveBeenCalledOnce();
+    expect(screen.queryByRole('button', { name: /adicionar canteiro/i })).not.toBeInTheDocument();
   });
 
-  it('deve permitir alternar de volta para o Mapa 3D pelo menu lateral', () => {
-    renderComponent('/olericultura/aluno/mapa?view=canteiros');
+  it('deve permitir alternar para a visualização do Mapa 3D da UEP', () => {
+    renderComponent();
 
-    expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
-
-    fireEvent.click(screen.getByRole('button', { name: /abrir menu de navegação do sistema/i }));
-    fireEvent.click(screen.getByRole('button', { name: /mapa da uep/i }));
+    const btnMapa = screen.getByRole('button', { name: /mapa da uep/i });
+    fireEvent.click(btnMapa);
 
     expect(screen.getByTestId('terrarium-map-mock')).toBeInTheDocument();
+
+    const btnCanteiros = screen.getByRole('button', { name: /meus canteiros/i });
+    fireEvent.click(btnCanteiros);
+
+    expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
   });
 
   it('deve abrir modal de código de turma ao clicar em Trocar e permitir validar novo código', async () => {
-    renderComponent('/olericultura/aluno/mapa?view=canteiros');
+    renderComponent();
 
     const btnTrocar = screen.getByRole('button', { name: /trocar/i });
     fireEvent.click(btnTrocar);
@@ -88,7 +125,7 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
   });
 
   it('deve permitir ao aluno marcar/desmarcar tarefas práticas na lista', () => {
-    renderComponent('/olericultura/aluno/mapa?view=canteiros');
+    renderComponent();
 
     const checkboxes = screen.getAllByRole('checkbox');
     expect(checkboxes.length).toBeGreaterThan(0);
@@ -100,4 +137,3 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     expect((primeira as HTMLInputElement).checked).toBe(!initialChecked);
   });
 });
-

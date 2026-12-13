@@ -43,16 +43,17 @@ services:
     container_name: gestao-uep-backend
     restart: unless-stopped
     env_file:
-      # O backend lê ADMIN_BOOTSTRAP_EMAIL e ADMIN_BOOTSTRAP_PASSWORD deste arquivo na inicialização.
+      # O bootstrap inicial só executa com o profile explícito "bootstrap" e exige troca de senha.
       - .env
     environment:
-      - SPRING_PROFILES_ACTIVE=prod
+      - SPRING_PROFILES_ACTIVE=${SPRING_PROFILES_ACTIVE:-prod}
       - DB_HOST=database
       - DB_PORT=5432
       - DB_NAME=${DB_NAME:?DB_NAME must be set}
       - DB_USER=${DB_USER:?DB_USER must be set}
       - DB_PASS=${DB_PASS:?DB_PASS must be set}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
+      - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY must be set}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - MAIL_HOST=mailpit
       - MAIL_PORT=1025

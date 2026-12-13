@@ -131,18 +131,19 @@ public class FruticulturaAuthorizationService {
     }
 
     /**
-     * Sala de Equipamentos: restrita explicitamente a Professor de Fruticultura.
+     * Sala de Equipamentos: restrita exclusivamente a professores ativos vinculados a UEP Fruticultura.
      */
     public void exigirAcessoEquipamentos(Usuario usuario) {
         if (!eProfessorFruticultura(usuario)) {
             throw new AccessDeniedException(
-                    "Somente professores de Fruticultura podem acessar a Sala de Equipamentos");
+                    "Somente professores ativos vinculados a UEP Fruticultura podem acessar a Sala de Equipamentos");
         }
     }
 
     public void exigirEdicaoFruticultura(Usuario usuario) {
         if (!eProfessorFruticultura(usuario)) {
-            throw new AccessDeniedException("Somente professores de Fruticultura podem editar este recurso");
+            throw new AccessDeniedException(
+                    "Somente professores ativos vinculados a UEP Fruticultura podem editar este recurso");
         }
     }
 

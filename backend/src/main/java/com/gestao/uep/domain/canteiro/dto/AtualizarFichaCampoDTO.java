@@ -28,6 +28,38 @@ public record AtualizarFichaCampoDTO(
         @JsonProperty(access = JsonProperty.Access.READ_ONLY)
         @DecimalMin(value = "0.00") @DecimalMax(value = "100000000.00") BigDecimal plantasPorCanteiroValor
 ) {
+    /**
+     * Compatibilidade de compilação para testes e integrações legadas.
+     * Os campos de avaliação não fazem parte do payload aceito pela API atual.
+     */
+    public AtualizarFichaCampoDTO(
+            String grupo,
+            String turma,
+            String canteiroCodigo,
+            String cultura,
+            String dataPlantio,
+            String espacamento,
+            String plantasPorCanteiro,
+            String previsaoColheita,
+            String adubacao,
+            String controlePragas,
+            String limpaCapina,
+            String obs,
+            String statusEntrega,
+            String dataEntrega,
+            Boolean vistoAssinado,
+            String dataVisto,
+            String parecer,
+            UUID modeloCultivoId,
+            BigDecimal areaCanteiroM2,
+            BigDecimal plantasPorCanteiroValor
+    ) {
+        this(grupo, turma, canteiroCodigo, cultura, dataPlantio, espacamento,
+                plantasPorCanteiro, previsaoColheita, adubacao, controlePragas,
+                limpaCapina, obs, modeloCultivoId, areaCanteiroM2,
+                plantasPorCanteiroValor);
+    }
+
     public boolean estaVazio() {
         return grupo == null
                 && turma == null
@@ -44,5 +76,30 @@ public record AtualizarFichaCampoDTO(
                 && modeloCultivoId == null
                 && areaCanteiroM2 == null
                 && plantasPorCanteiroValor == null;
+    }
+
+    /**
+     * Mantém compatibilidade binária com a implementação legada do serviço.
+     * Esses campos continuam fora do payload de atualização: os fluxos de
+     * entrega, devolução e aprovação usam endpoints específicos e protegidos.
+     */
+    public String statusEntrega() {
+        return null;
+    }
+
+    public String dataEntrega() {
+        return null;
+    }
+
+    public Boolean vistoAssinado() {
+        return null;
+    }
+
+    public String dataVisto() {
+        return null;
+    }
+
+    public String parecer() {
+        return null;
     }
 }

@@ -22,6 +22,7 @@ describe('AlunoIrrigacaoFruticulturaPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -49,6 +50,7 @@ describe('AlunoIrrigacaoFruticulturaPage', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 

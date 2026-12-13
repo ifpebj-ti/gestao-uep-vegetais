@@ -4,6 +4,77 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.8](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.7...gestao-uep-vegetais-v0.1.8) (2026-12-12)
+
+
+### Features
+
+* **auditoria:** adiciona eventos e correlação HTTP ([2595a43](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/2595a4317c9741ab91ee6e8fcd591c01b66d0816))
+* **auditoria:** adiciona eventos e correlação HTTP ([4ae2182](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4ae2182b99abbde4900f7632e02ffa3d8ec4283c))
+* **auditoria:** registra mutações de contas e convites ([5bb937a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/5bb937a5be5be726776c4f3380cb955fe1a26da1))
+* **auditoria:** registra mutações de contas e convites ([00932e4](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/00932e4ab1f9029c1ada98f75374a1438d846cf4))
+* **auditoria:** registra mutações de recursos e vínculos ([07ee659](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/07ee659449e4005ddea821d0ab4bc5317ed8b8c6))
+* **auditoria:** registra mutações de recursos e vínculos ([567bb91](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/567bb91caa4dda068bc63d45992d4efd916917e9))
+* **auth:** moderniza tela de login e remove cadastro manual ([9b53d29](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/9b53d29401a5a62633438f2b8d2b541f29c9efcd))
+* **fruticultura:** integrar pomar e equipamentos com a API ([6bdfcb9](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/6bdfcb9e7f77036eddee190f80cf0f8d198c64b7))
+* **fruticultura:** interface do pomar, sala de equipamentos e segregação de acesso por UEP ([03eb8a4](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/03eb8a407bc387ca1e7a3788eb6ec5bc0ea0393b))
+* **fruticultura:** persist pomar and expose api ([4eeb4f1](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4eeb4f15ce276d3369ed428c23580886dd34f416))
+* **fruticultura:** persist pomar and expose api ([#230](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/230)) ([87bb976](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/87bb976b87c0e5b7c89b3768e823a1bbb1220ccf))
+* **homologation:** add isolated full-stack validation environment ([1cb8f5d](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/1cb8f5dec4cbf4e6936b2c098b385f1966d92bd6))
+* **turmas:** persist classes and student enrollment ([d1567fe](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d1567fe13f9d644cb7a5690e17ad1cd370d67a2c))
+* **turmas:** persist classes and student enrollment ([ed24cad](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ed24cad1b44498a2d2b4db83c19a1b5d955c5683))
+
+
+### Bug Fixes
+
+* **api:** cover unexpected and Google auth errors ([8489b03](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/8489b03de5cb603d91bdabb22df4c0f486d2a8e4))
+* **api:** distinguish missing parameters and state conflicts ([63b5f88](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/63b5f88f4995af29c3403fb46db6614035e86903))
+* **api:** standardize safe error responses ([ca09389](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ca09389ea64a393c348a9c944a0859f0d0f212f6))
+* **audit:** drain queued email outcomes on shutdown ([76c1542](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/76c154246f3237ddd61bc2992bc806f270398324))
+* **auditoria:** correlaciona envios e serializa vínculos do pomar ([1a2177e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/1a2177e8234cb709603f81e2e56d1b05f35b796e))
+* **auditoria:** correlaciona envios e serializa vínculos do pomar ([cd11667](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/cd11667763422d71fea645d0c572096cc0ba2677))
+* **auditoria:** delimita chaves sensíveis de IP ([48fbf15](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/48fbf1537adb429201d7ee2f0d180bd9427bfbd4))
+* **auditoria:** delimita chaves sensíveis de IP ([ec16780](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ec167809b1bb6e2514af79d476182d9ec56fbc91))
+* **auditoria:** preserva siglas IPv6 na validação ([b032706](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/b0327067717c6031919e2deb056835d952cb3aa6))
+* **auditoria:** preserva siglas IPv6 na validação ([0bd9b2d](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/0bd9b2df12c58532002d13b0cb8b9e89bb1d904c))
+* **auditoria:** reconhece chaves compostas de IP ([1ac2ddd](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/1ac2dddea32919da048b661ace6bb466ae8d2196))
+* **auditoria:** reconhece chaves compostas de IP ([35faaf4](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/35faaf47378bdf3713d578b5b1072d56f5e4e75e))
+* **auditoria:** registra logs após o commit ([70f7f69](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/70f7f69518838c9596e3897049c54ffd0a0f454d))
+* **auditoria:** registra logs após o commit ([d5a6448](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d5a6448dbf58e0e43a10d69e730cca9d84f09e43))
+* **auditoria:** usa escala persistida nos snapshots decimais ([1b78426](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/1b78426b9fdfbc2ad26aa870b495e2bb2e6a06f0))
+* **auditoria:** usa escala persistida nos snapshots decimais ([6ceb69a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/6ceb69affe334e8d7a06f9e729997224356ea0dc))
+* **audit:** persist email outcomes asynchronously ([66fd925](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/66fd9251b1e84fdd2708e079bd0bc91168a7042c))
+* **audit:** wait for asynchronous delivery audit result ([aedfc0b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/aedfc0bde2ca1e28337d0a89f568534d1cd07a2a))
+* **auth:** confirm new email tokens with POST ([c1f9120](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/c1f9120713a2c019f817499fbf101e187b1d7bf3))
+* **auth:** exige convite administrativo para professores ([5380049](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/538004920c627b50008f8a362c5c5fcebdcd0a9e))
+* **auth:** preserve legacy professor access ([8d0f635](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/8d0f635a167285014d66b03b02d38b723f79118d))
+* **auth:** prevent referrer leakage from confirmation page ([712038a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/712038a709233f8eb4bc751e5bf4926dc1c295da))
+* **auth:** reject GET without legacy confirmation token ([37a5ed1](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/37a5ed11116376a226b1d00a9ceb753117e3ef83))
+* **auth:** require admin invitation for professors ([e6ff63f](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/e6ff63f7e9205a0c73ab3affcac5a7fa27a7a6fd))
+* **auth:** serve safe email confirmation page ([9858c5e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/9858c5ed9d2ef4e677b7bb106c7f27e679033c54))
+* **auth:** uniformiza resposta pública do reenvio ([4174af2](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4174af229f02dba7ca6c8b487a07ac4c2888cf8c))
+* **auth:** uniformiza resposta pública do reenvio ([cc49c7e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/cc49c7ec1b99e264135e12158aac55af37fe92ec))
+* **ci:** bootstrap CSRF in homologation smoke flow ([a44796a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/a44796ac500cb23801dfbfac63a74a9c029c924c))
+* **ci:** make nginx config cleanup idempotent ([79a4310](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/79a4310947361baf3ecc02763d7939763629bdc7))
+* **ci:** melhora a resiliência do Maven no fluxo OWASP ZAP ([c5c6c8b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/c5c6c8b34f213d0f9cde4491deffbcb3a0b24579))
+* **ci:** pull fresh frontend base image before Trivy ([5dc3ccc](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/5dc3ccc483ddc7224e38367ed66993420240ca23))
+* **ci:** update frontend Alpine security packages ([d3d611b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d3d611bc9058c4ae30e8b0836afbf1cf3ad6f910))
+* **concurrency:** corrige versão otimista e consistência de locks ([8b52910](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/8b529100f70ff3a976021de785df7bb8533ba00e))
+* **db:** preserve distinct seeded cultivars before unique index ([d102673](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d102673603f07244da1010b06dcb71fb3964085f))
+* **field-approval:** finaliza fluxos de devolução, reabertura e auditoria ([3b86d9f](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/3b86d9f0426ffdf93d00ef92fea728e7f4ba337b))
+* **fruticultura:** endurece autorizacao por UEP, persistencia, concorrencia e adapter da API ([#230](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/230)) ([39a97b0](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/39a97b004aa0ba3644ec0e903a9828bc3e22ed1d))
+* **fruticultura:** reject maneuvers for removed plants ([5704cfd](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/5704cfdd05f3ef81bae00316b12cf4969a9fe197))
+* **homologation:** align smoke flow with app contracts ([9a535c7](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/9a535c755febb05bde7e8ca40964cd75f8e03f74))
+* **homologation:** harden isolated full-stack validation ([e1d9ece](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/e1d9ece45cab740e2097e7504559516260f53fc3))
+* **issue-242:** prevent concurrent assignment conflicts ([7030f3b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/7030f3b49cb1f031142eee3b47eb57ba4e910646))
+* **issue-242:** serialize idempotent model creation ([b523b86](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/b523b86c3016845f6ac53411b49a49794195e835))
+* **quality:** corrigir warnings nos testes de fruticultura ([05bee1b](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/05bee1bc6d02ce4f31dd59edf0a2aa15baf0904f))
+* **security:** harden frontend healthcheck and ZAP DAST pipeline ([cd0a017](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/cd0a017118bb4d1f577c5e6e6b7a0be820ccef60))
+* **security:** harden production backend profile ([a7051e6](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/a7051e6d7a99505f77357486a35d76f093b404d5))
+* **security:** include request ids in auth errors ([a9bc6ee](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/a9bc6ee5a5f47e8336c179cc9e45bae63e71316b))
+* **turmas:** avoid flyway migration version collision ([4bdf4f2](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4bdf4f26ed9e02ead4c689f5f818f909b6964ea5))
+* **validation:** define limites superiores nos campos de modelo de cultivo ([7d63484](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/7d6348474bb236f144f972d7ea426fe7a6d0b9eb))
+
 ## [0.1.7](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.6...gestao-uep-vegetais-v0.1.7) (2026-12-01)
 
 

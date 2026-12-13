@@ -37,6 +37,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -54,6 +55,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -74,6 +76,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -96,6 +99,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -121,6 +125,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -145,6 +150,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -168,6 +174,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -192,6 +199,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -217,6 +225,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -241,6 +250,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -265,6 +275,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -315,6 +326,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -339,6 +351,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -363,6 +376,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -393,6 +407,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
         isLoading: false,
         login: vi.fn(),
         loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
         logout: vi.fn(),
       });
 
@@ -421,6 +436,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -446,6 +462,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -481,6 +498,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -526,6 +544,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
         isLoading: false,
         login: vi.fn(),
         loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
         logout: vi.fn(),
       });
 
@@ -553,6 +572,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -581,6 +601,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -603,6 +624,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -630,6 +652,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -654,6 +677,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -695,6 +719,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
         isLoading: false,
         login: vi.fn(),
         loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
         logout: vi.fn(),
       });
 

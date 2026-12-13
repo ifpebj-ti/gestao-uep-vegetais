@@ -31,6 +31,7 @@ describe('ProtectedRoute', () => {
       isLoading: true,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -47,6 +48,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -68,6 +70,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -89,6 +92,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -109,6 +113,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -131,6 +136,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -153,6 +159,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -175,6 +182,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -197,6 +205,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -219,6 +228,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -241,6 +251,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -264,6 +275,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -287,6 +299,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -310,6 +323,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -332,6 +346,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -355,6 +370,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -378,6 +394,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -400,6 +417,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -422,6 +440,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -445,6 +464,7 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
@@ -456,7 +476,7 @@ describe('ProtectedRoute', () => {
     expect(screen.queryByText(/Olericultura/)).not.toBeInTheDocument();
   });
 
-  it('SEGURANÇA: Administrador possui autorização transversal e acessa rota com allowedUep Olericultura', () => {
+  it('SEGURANÇA: Administrador NÃO possui acesso transversal e é bloqueado em rota com allowedUep Olericultura', () => {
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
         token: 'token-admin',
@@ -468,16 +488,18 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
     renderWithRouter('/protegida', ['ADMIN'], ['olericultura']);
 
-    expect(screen.getByText('Conteúdo Protegido')).toBeInTheDocument();
-    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+    expect(screen.queryByText('Conteúdo Protegido')).not.toBeInTheDocument();
+    expect(screen.getByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText('ADMIN')).toBeInTheDocument();
   });
 
-  it('SEGURANÇA: Administrador possui autorização transversal e acessa rota com allowedUep Fruticultura', () => {
+  it('SEGURANÇA: Administrador NÃO possui acesso transversal e é bloqueado em rota com allowedUep Fruticultura', () => {
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
         token: 'token-admin',
@@ -489,13 +511,15 @@ describe('ProtectedRoute', () => {
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
     renderWithRouter('/protegida', ['ADMIN'], ['fruticultura']);
 
-    expect(screen.getByText('Conteúdo Protegido')).toBeInTheDocument();
-    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+    expect(screen.queryByText('Conteúdo Protegido')).not.toBeInTheDocument();
+    expect(screen.getByText('Permissão Insuficiente')).toBeInTheDocument();
+    expect(screen.getByText('ADMIN')).toBeInTheDocument();
   });
 
   it('SEGURANÇA: deve manter carregamento e bloquear renderização enquanto perfil não for validado pelo backend', () => {
@@ -505,6 +529,7 @@ describe('ProtectedRoute', () => {
       isLoading: true, // Handshake/validação com backend ainda pendente
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
