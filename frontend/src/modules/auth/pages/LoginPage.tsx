@@ -5,9 +5,8 @@ import { Button } from '../../../components/Button';
 import { GoogleLoginButton } from '../components/GoogleLoginButton';
 import { Input } from '../../../components/Input';
 import { useAuth } from '../../../contexts/AuthContext';
-import { useUep } from '../../../contexts/UepContext';
 import { AuthLayout } from '../components/AuthLayout';
-import { identifyRoleByEmail } from '../utils/roleIdentifier';
+import { resolveAuthoritativeRole } from '../utils/roleIdentifier';
 import { isMfaChallenge, UserSession } from '../../../services/authService';
 
 interface LoginPageProps {
@@ -94,7 +93,6 @@ function isFromPathAllowedForUser(
 
 export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
     const { login, loginWithGoogle } = useAuth();
-    const { setSelectedUep, clearSelectedUep } = useUep();
     const navigate = useNavigate();
     const location = useLocation();
 
@@ -148,7 +146,11 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
             navigate('/troca-senha-inicial', { replace: true });
             return;
         }
-        const role = identifyRoleByEmail(user.email, user.role);
+        const role = resolveAuthoritativeRole(user.role);
+        if (!role) {
+            setErrorMessage('Perfil de acesso não confirmado pelo servidor.');
+            return;
+        }
 
         // O Admin só tem acesso ao painel de administração (/admin) e não ao mapa
         if (role === 'ADMIN') {
@@ -159,10 +161,14 @@ export const LoginPage: React.FC<LoginPageProps> = ({ onLoginSuccess }) => {
         const confirmedUep: 'olericultura' | 'fruticultura' | null =
             user.uep === 'fruticultura' || user.uep === 'olericultura' ? user.uep : null;
 
-        if (confirmedUep) {
-            setSelectedUep(confirmedUep);
-        } else {
-            clearSelectedUep();
+        if (role === 'ALUNO' && !confirmedUep) {
+            navigate('/aluno/entrar-turma', { replace: true });
+            return;
+        }
+
+        if (!confirmedUep) {
+            setErrorMessage('Sua conta ainda não possui uma UEP vinculada no servidor.');
+            return;
         }
 
         // Define a rota padrão com base no perfil e na UEP autoritativa

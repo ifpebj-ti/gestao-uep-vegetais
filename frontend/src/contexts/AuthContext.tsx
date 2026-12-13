@@ -14,7 +14,8 @@ export interface AuthContextType {
   login: (credentials: LoginCredentials) => Promise<LoginResult>;
   loginWithGoogle: (credential: string) => Promise<LoginResult>;
   completeMfaLogin: (challengeToken: string, code: string) => Promise<UserSession>;
-  logout: () => void;
+  logout: () => Promise<void> | void;
+  refreshSession?: () => Promise<UserSession | null>;
 }
 
 export const AuthContext = createContext<AuthContextType | undefined>(undefined);
@@ -59,7 +60,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         }
         console.error('Falha ao validar sessão de autenticação com o backend:', err);
         // Fail-closed: se falhar ou houver exceção, expurga sessão e impede acesso
-        authService.logout();
+        authService.clearLocalSession();
         if (isMounted && currentRequestId === authRequestIdRef.current) {
           setUser(null);
         }
@@ -111,7 +112,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       if (!validated) {
-        authService.logout();
+        authService.clearLocalSession();
         throw new Error('Não foi possível validar o perfil autoritativo do usuário junto ao servidor.');
       }
 
@@ -158,7 +159,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
       }
 
       if (!validated) {
-        authService.logout();
+        authService.clearLocalSession();
         throw new Error('Não foi possível validar o perfil autoritativo da conta Google junto ao servidor.');
       }
 
@@ -187,7 +188,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         throw new Error('Operação de autenticação cancelada ou substituída.');
       }
       if (!validated) {
-        authService.logout();
+        authService.clearLocalSession();
         throw new Error('Não foi possível validar o perfil autoritativo junto ao servidor.');
       }
       setUser(validated);
@@ -199,11 +200,34 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
     }
   };
 
-  const logout = (): void => {
+  const refreshSession = async (): Promise<UserSession | null> => {
+    const currentRequestId = authService.nextRequestId();
+    authRequestIdRef.current = currentRequestId;
+    const currentSession = user ?? authService.getSession();
+    if (!currentSession?.token) {
+      setUser(null);
+      return null;
+    }
+
+    const validated = await authService.validarSessaoAtiva(currentSession, {
+      requestId: currentRequestId,
+      isCurrent: () => currentRequestId === authRequestIdRef.current,
+      persist: true,
+    });
+
+    if (currentRequestId !== authRequestIdRef.current) {
+      return null;
+    }
+
+    setUser(validated);
+    return validated;
+  };
+
+  const logout = async (): Promise<void> => {
     authRequestIdRef.current++;
-    authService.logout();
     setUser(null);
     setIsLoading(false);
+    await authService.logout();
   };
 
   return (
@@ -216,6 +240,7 @@ export const AuthProvider: React.FC<AuthProviderProps> = ({ children }) => {
         loginWithGoogle,
         completeMfaLogin,
         logout,
+        refreshSession,
       }}
     >
       {children}

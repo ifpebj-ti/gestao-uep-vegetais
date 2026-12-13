@@ -1,17 +1,37 @@
 import React, { useState, useEffect, useRef } from 'react';
 import { KeyRound, GraduationCap, ArrowRight, AlertCircle, CheckCircle2 } from 'lucide-react';
 import { Button } from '../../../components/Button';
-import { Turma, turmaService } from '../../../services/turmaService';
+import { ApiError } from '../../../services/apiClient';
+import {
+  Turma,
+  isCodigoTurmaValido,
+  normalizarCodigoTurma,
+  turmaService,
+} from '../../../services/turmaService';
 
 interface EntrarTurmaModalProps {
-  alunoEmail: string;
   isOpen: boolean;
-  onSuccess: (turma: Turma) => void;
+  onSuccess: (turma: Turma) => void | Promise<void>;
   onClose?: () => void;
 }
 
+function mapearErroIngressoTurma(err: unknown): string {
+  if (err instanceof ApiError) {
+    if (err.status === 404) {
+      return 'Código de turma não encontrado ou expirado. Solicite um código válido ao professor.';
+    }
+    if (err.status === 403) {
+      return 'Você não tem permissão para ingressar nesta turma.';
+    }
+    if (err.status === 400 || err.status === 422) {
+      return err.message || 'Código de turma inválido. Verifique os 8 caracteres informados.';
+    }
+    return err.message || 'Não foi possível validar o código da turma no servidor.';
+  }
+  return err instanceof Error ? err.message : 'Falha ao vincular com a turma.';
+}
+
 export const EntrarTurmaModal: React.FC<EntrarTurmaModalProps> = ({
-  alunoEmail,
   isOpen,
   onSuccess,
   onClose,
@@ -32,25 +52,30 @@ export const EntrarTurmaModal: React.FC<EntrarTurmaModalProps> = ({
 
   if (!isOpen) return null;
 
-  const handleSubmit = (e: React.FormEvent) => {
+  const handleSubmit = async (e: React.FormEvent) => {
     e.preventDefault();
     setErro(null);
 
-    const limpo = codigoInput.trim().toUpperCase();
+    const limpo = normalizarCodigoTurma(codigoInput);
     if (!limpo) {
       setErro('Por favor, digite o código da turma fornecido pelo professor.');
       return;
     }
 
+    if (!isCodigoTurmaValido(limpo)) {
+      setErro('Informe um código válido com exatamente 8 letras ou números.');
+      return;
+    }
+
     setCarregando(true);
     try {
-      const turma = turmaService.vincularAlunoPorCodigo(alunoEmail, limpo);
+      const turma = await turmaService.entrarPorCodigo(limpo);
       setTurmaEncontrada(turma);
       timerRef.current = setTimeout(() => {
-        onSuccess(turma);
-      }, 700);
+        void onSuccess(turma);
+      }, 400);
     } catch (err: unknown) {
-      setErro(err instanceof Error ? err.message : 'Falha ao vincular com a turma.');
+      setErro(mapearErroIngressoTurma(err));
     } finally {
       setCarregando(false);
     }
@@ -75,7 +100,7 @@ export const EntrarTurmaModal: React.FC<EntrarTurmaModalProps> = ({
             Digite o Código da Turma
           </h2>
           <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-            Informe o código fornecido pelo professor no quadro da sala de aula (Ex: <strong>AGRO-459</strong>) para vincular seus canteiros práticos.
+            Informe o código de 8 caracteres fornecido pelo professor em sala para vincular sua conta à turma e à UEP correspondente.
           </p>
         </div>
 
@@ -112,15 +137,14 @@ export const EntrarTurmaModal: React.FC<EntrarTurmaModalProps> = ({
               <input
                 id="codigo-turma-input"
                 type="text"
+                maxLength={8}
+                autoComplete="off"
                 value={codigoInput}
-                onChange={(e) => setCodigoInput(e.target.value.toUpperCase())}
-                placeholder="Ex: AGRO-459"
+                onChange={(e) => setCodigoInput(e.target.value.toUpperCase().replace(/[^A-Z0-9]/g, ''))}
+                placeholder="Ex: A1B2C3D4"
                 className="w-full uppercase font-mono tracking-wider rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-4 text-center text-base font-bold text-slate-900 placeholder:normal-case placeholder:font-sans placeholder:text-sm placeholder:text-slate-400 focus:border-[#27633b] focus:bg-white focus:outline-hidden"
               />
             </div>
-            <p className="mt-1.5 text-[11px] text-slate-400 text-center">
-              Dica: para demonstração use o código <strong>AGRO-459</strong> (Olericultura) ou <strong>FRUT-102</strong> (Fruticultura).
-            </p>
           </div>
 
           <div className="mt-6 flex flex-col gap-2">
@@ -152,4 +176,3 @@ export const EntrarTurmaModal: React.FC<EntrarTurmaModalProps> = ({
     </div>
   );
 };
-

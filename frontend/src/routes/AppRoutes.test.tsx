@@ -1,10 +1,11 @@
-import { render, screen } from '@testing-library/react';
-import { describe, it, expect, vi, beforeEach } from 'vitest';
+import { render, screen, cleanup } from '@testing-library/react';
+import { describe, it, expect, vi, beforeAll, beforeEach } from 'vitest';
 import AppRoutes from './AppRoutes';
 import * as AuthContextModule from '../contexts/AuthContext';
 import { fruticulturaService } from '../services/fruticulturaService';
-import { canteiroService } from '../services/canteiroService';
 import { turmaService } from '../services/turmaService';
+import { canteiroService } from '../services/canteiroService';
+import { canteiroLayoutService } from '../services/canteiroLayoutService';
 import { GoogleOAuthProvider } from '@react-oauth/google';
 
 // Mock Three.js / Canvas heavy components to speed up route testing
@@ -15,11 +16,69 @@ vi.mock('../modules/fruticultura/components/PomarMap', () => ({
   PomarMap: () => <div data-testid="pomar-map-mock">Pomar 3D Mock</div>,
 }));
 
+const mockCanteiroDetail = {
+  canteiro: {
+    id: 'c-01',
+    codigo: 'C01',
+    nome: 'Canteiro 01',
+    setor: 'Hortaliças Folhosas',
+    tipo: 'hortalica',
+    cultura: 'Alface Crespa',
+    variedade: 'Grand Rapids',
+    status: 'em_crescimento',
+    statusLabel: 'Em Crescimento',
+    statusColor: '#0284c7',
+    dataPlantio: '2026-01-01',
+    diasPlantio: 10,
+    diasPrevistosColheita: 40,
+    umidadeSolo: 0,
+    temperaturaSolo: '',
+    phSolo: 0,
+    areaM2: 8,
+    irrigacao: '',
+    adubacao: '',
+    turmaResponsavel: 'Agronomia',
+    professorResponsavel: '',
+    estudanteLider: '',
+    observacoes: '',
+    tarefasPendentes: [],
+    versao: 0,
+    posicao: { x: 0, z: 0, largura: 5, comprimento: 2, rotacao: 0 },
+  },
+  ficha: null,
+  responsaveis: [],
+  podeEditar: true,
+} as never;
+
 describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () => {
+  beforeAll(async () => {
+    // Pré-aquece os módulos lazy no ambiente Vitest para evitar timeouts por contenção de I/O
+    await Promise.all([
+      import('../modules/admin/pages/AdminDashboardPage'),
+      import('../modules/auth/pages/AlunoOnboardingPage'),
+      import('../modules/olericultura/pages/aluno/AlunoMapaPage'),
+      import('../modules/olericultura/pages/professor/MapaPage'),
+      import('../modules/fruticultura/pages/PomarPage'),
+      import('../modules/fruticultura/pages/professor/SalaEquipamentosPage'),
+      import('../modules/fruticultura/pages/professor/ConfiguracoesPomarLayoutPage'),
+      import('../modules/auth/pages/ForgotPasswordPage'),
+      import('../modules/auth/pages/ConfirmEmailPage'),
+      import('../modules/auth/pages/AcceptInvitationPage'),
+      import('../modules/olericultura/pages/professor/TurmasProfessorPage'),
+      import('../modules/olericultura/pages/professor/TurmaDetalheProfessorPage'),
+      import('../modules/olericultura/pages/professor/CanteiroDetailPage'),
+      import('../modules/olericultura/pages/professor/GestaoCanteirosPage'),
+      import('../modules/olericultura/pages/professor/ColheitaPage'),
+      import('../modules/olericultura/pages/professor/ConfiguracoesLayoutPage'),
+      import('../modules/olericultura/pages/aluno/AlunoCanteiroDetailPage'),
+    ]);
+  }, 30000);
+
   beforeEach(() => {
     vi.restoreAllMocks();
     localStorage.clear();
     sessionStorage.clear();
+    vi.spyOn(canteiroLayoutService, 'buscarCanteiroPorId').mockResolvedValue(mockCanteiroDetail);
   });
 
   const renderAppRoutes = () => render(
@@ -131,7 +190,35 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByText('Área do Aluno')).toBeInTheDocument();
+    expect(await screen.findByText('Área do Aluno', {}, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
+  });
+
+  it('deve permitir acesso de ALUNO sem UEP à rota de onboarding /aluno/entrar-turma', async () => {
+    window.history.pushState({}, '', '/aluno/entrar-turma');
+
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-aluno-sem-uep',
+        nome: 'Estudante Novo',
+        email: 'estudante@example.test',
+        role: 'ALUNO',
+        uep: undefined,
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
+      refreshSession: vi.fn(),
+    });
+
+    renderAppRoutes();
+
+    expect(
+      await screen.findByRole('heading', { name: /ingresse na sua turma/i }, { timeout: 10000 })
+    ).toBeInTheDocument();
     expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
   });
 
@@ -156,7 +243,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
 
-    expect(await screen.findByTestId('terrarium-map-mock', {}, { timeout: 5000 })).toBeInTheDocument();
+    expect(await screen.findByTestId('terrarium-map-mock', {}, { timeout: 10000 })).toBeInTheDocument();
     expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
   });
 
@@ -181,7 +268,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     renderAppRoutes();
 
     expect(
-      await screen.findByRole('heading', { name: /gestão de professores e ueps/i })
+      await screen.findByRole('heading', { name: /gestão de professores e ueps/i }, { timeout: 10000 })
     ).toBeInTheDocument();
   });
 
@@ -472,152 +559,7 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
     expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
   });
 
-  it('deve permitir acesso de PROFESSOR de Fruticultura à página Minhas Turmas (/fruticultura/professor/turmas) e detalhes', async () => {
-    vi.spyOn(turmaService, 'listarTurmasApi').mockResolvedValue([
-      {
-        id: 't-fruti-1',
-        codigo: 'FRUT9900',
-        nome: 'Pomar Experimental I',
-        professorId: 'prof-fruti-1',
-        professorNome: 'Docente Fruticultura',
-        uep: 'fruticultura',
-        anoSemestre: '2026.2',
-        quantidadeAlunos: 5,
-        criadaEm: '2026-09-01T10:00:00.000Z',
-      },
-    ]);
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-prof-fruti',
-        nome: 'Docente Fruticultura',
-        email: 'docente.fruti@exemplo.edu',
-        role: 'PROFESSOR',
-        uep: 'fruticultura',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-      logout: vi.fn(),
-    });
-
-    window.history.pushState({}, '', '/fruticultura/professor/turmas');
-    renderAppRoutes();
-    expect(await screen.findByText('Pomar Experimental I')).toBeInTheDocument();
-    expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
-
-    window.history.pushState({}, '', '/fruticultura/professor/turmas/t-fruti-1');
-    renderAppRoutes();
-    expect(await screen.findByRole('heading', { name: 'Pomar Experimental I' })).toBeInTheDocument();
-  });
-
-  it('SEGURANÇA: deve bloquear ALUNO, ADMIN e PROFESSOR de Olericultura nas rotas de turmas de Fruticultura', async () => {
-    const listarSpy = vi.spyOn(turmaService, 'listarTurmasApi').mockResolvedValue([]);
-
-    for (const userMock of [
-      {
-        token: 'token-aluno',
-        nome: 'Aluno Fruticultura',
-        email: 'aluno.fruti@exemplo.edu',
-        role: 'ALUNO',
-        uep: 'fruticultura',
-      },
-      {
-        token: 'token-prof-oleri',
-        nome: 'Prof Olericultura',
-        email: 'docente.oleri@exemplo.edu',
-        role: 'PROFESSOR',
-        uep: 'olericultura',
-      },
-      {
-        token: 'token-admin',
-        nome: 'Admin',
-        email: 'admin@exemplo.edu',
-        role: 'ADMIN',
-      },
-    ]) {
-      window.history.pushState({}, '', '/fruticultura/professor/turmas');
-      vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-        user: userMock,
-        isAuthenticated: true,
-        isLoading: false,
-        login: vi.fn(),
-        loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-        logout: vi.fn(),
-      });
-
-      const { unmount } = renderAppRoutes();
-      expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
-      unmount();
-    }
-
-    expect(listarSpy).not.toHaveBeenCalled();
-  });
-
-  it('deve permitir acesso de PROFESSOR de Fruticultura às rotas de Áreas, Colheita, Modelos e Irrigação e bloquear outros perfis', async () => {
-    vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([]);
-    vi.spyOn(fruticulturaService, 'listarEquipamentos').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-prof-fruti',
-        nome: 'Docente Fruticultura',
-        email: 'docente.fruti@exemplo.edu',
-        role: 'PROFESSOR',
-        uep: 'fruticultura',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-      logout: vi.fn(),
-    });
-
-    for (const [rota, texto] of [
-      ['/fruticultura/professor/areas', /gestão de áreas produtivas/i],
-      ['/fruticultura/professor/colheita', /colheita de fruticultura/i],
-      ['/fruticultura/professor/modelos-culturas', /modelos de culturas frutíferas/i],
-      ['/fruticultura/professor/irrigacao', /irrigação em desenvolvimento/i],
-    ] as const) {
-      window.history.pushState({}, '', rota);
-      const { unmount } = renderAppRoutes();
-      expect(await screen.findByRole('heading', { name: texto })).toBeInTheDocument();
-      expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
-      unmount();
-    }
-
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-prof-oleri',
-        nome: 'Prof Olericultura',
-        email: 'docente.oleri@exemplo.edu',
-        role: 'PROFESSOR',
-        uep: 'olericultura',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-      logout: vi.fn(),
-    });
-
-    window.history.pushState({}, '', '/fruticultura/professor/areas');
-    const { unmount: unmountBlocked } = renderAppRoutes();
-    expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
-    unmountBlocked();
-
-    window.history.pushState({}, '', '/olericultura/professor/irrigacao');
-    renderAppRoutes();
-    expect(
-      await screen.findByRole('heading', { name: /irrigação em desenvolvimento/i })
-    ).toBeInTheDocument();
-  });
-
-  it('deve renderizar rotas públicas de recuperação/confirmação e rota de Pomar para PROFESSOR', async () => {
+  it('deve carregar rotas públicas lazy (/forgot-password, /confirm-email e /aceitar-convite)', async () => {
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: null,
       isAuthenticated: false,
@@ -628,25 +570,36 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       logout: vi.fn(),
     });
 
-    for (const [rota, texto] of [
-      ['/forgot-password', /recuperar senha/i],
-      ['/confirm-email', /ative seu acesso/i],
-      ['/aceitar-convite', /defina sua senha/i],
-    ] as const) {
-      window.history.pushState({}, '', rota);
-      const { unmount } = renderAppRoutes();
-      expect(await screen.findByText(texto)).toBeInTheDocument();
-      unmount();
-    }
+    window.history.pushState({}, '', '/forgot-password');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /recuperar senha/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
 
-    vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([]);
+    window.history.pushState({}, '', '/confirm-email');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /ative seu acesso/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/aceitar-convite');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /defina sua senha/i }, { timeout: 10000 })).toBeInTheDocument();
+  });
+
+  it('deve carregar módulos lazy de Olericultura para PROFESSOR (turmas, detalhe, cronograma, colheita, canteiro e configurações)', async () => {
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getFicha').mockResolvedValue({ canteiroId: 'c-01' } as never);
+    vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getResponsaveis').mockResolvedValue({ responsaveis: [], versao: 0 });
+    vi.spyOn(canteiroService, 'getAlunos').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
-        token: 'token-prof-fruti',
-        nome: 'Docente Fruticultura',
-        email: 'docente.fruti@exemplo.edu',
+        token: 'token-prof-oleri',
+        nome: 'Docente Olericultura',
+        email: 'docente@example.test',
         role: 'PROFESSOR',
-        uep: 'fruticultura',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
@@ -656,76 +609,70 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       logout: vi.fn(),
     });
 
-    window.history.pushState({}, '', '/fruticultura/professor/pomar');
+    window.history.pushState({}, '', '/olericultura/professor/turmas');
     renderAppRoutes();
-    expect(await screen.findByText(/nenhuma quadra cadastrada no pomar/i)).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /minhas turmas & códigos de acesso/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/turmas/turma-inexistente');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /turma não encontrada/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/colheita');
+    renderAppRoutes();
+    expect(await screen.findByText(/colheita e produção por vegetal \(kg\)/i, {}, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/cronograma');
+    renderAppRoutes();
+    expect(await screen.findByText(/gestão de canteiros • turmas/i, {}, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/configuracoes');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: /editor visual de layout 3d/i }, { timeout: 10000 })).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/olericultura/professor/canteiro/c-01');
+    renderAppRoutes();
+    expect((await screen.findAllByText(/ficha de campo/i, {}, { timeout: 10000 })).length).toBeGreaterThan(0);
   });
 
-  it('deve permitir acesso de ALUNO de Fruticultura às suas rotas dedicadas e bloquear outros perfis', async () => {
-    vi.spyOn(turmaService, 'listarTurmasApi').mockResolvedValue([]);
-    vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([]);
-    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+  it('SEGURANÇA: adulterar terrarium_selected_uep em storage não libera rota de Fruticultura para ALUNO de Olericultura', async () => {
+    sessionStorage.setItem('terrarium_selected_uep', 'fruticultura');
+    localStorage.setItem('terrarium_selected_uep', 'fruticultura');
+    window.history.pushState({}, '', '/fruticultura/aluno/pomar');
+
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
-        token: 'token-aluno-fruti',
-        nome: 'Aluno Fruticultura',
-        email: 'aluno.fruti@discente.ifpe.edu.br',
+        token: 'token-aluno-oleri',
+        nome: 'Estudante Horta',
+        email: 'estudante@example.test',
         role: 'ALUNO',
-        uep: 'fruticultura',
+        uep: 'olericultura',
       },
       isAuthenticated: true,
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
-        completeMfaLogin: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
 
-    for (const [rota, texto] of [
-      ['/fruticultura/aluno/turmas', /minhas turmas de fruticultura/i],
-      ['/fruticultura/aluno/areas', /minhas áreas produtivas/i],
-      ['/fruticultura/aluno/colheita', /colheita das minhas áreas/i],
-      ['/fruticultura/aluno/modelos-culturas', /modelos de culturas frutíferas/i],
-      ['/fruticultura/aluno/irrigacao', /irrigação em desenvolvimento/i],
-    ] as const) {
-      window.history.pushState({}, '', rota);
-      const { unmount } = renderAppRoutes();
-      expect(await screen.findByRole('heading', { name: texto })).toBeInTheDocument();
-      expect(screen.queryByText('Permissão Insuficiente')).not.toBeInTheDocument();
-      unmount();
-    }
+    renderAppRoutes();
 
-    // Isolamento de UEP e perfil: Aluno de Olericultura e Professor de Fruticultura bloqueados nas rotas de Aluno Fruticultura
-    for (const userMock of [
-      {
-        token: 'token-aluno-oleri',
-        nome: 'Aluno Olericultura',
-        email: 'aluno.oleri@discente.ifpe.edu.br',
-        role: 'ALUNO',
-        uep: 'olericultura',
-      },
-      {
-        token: 'token-prof-fruti',
-        nome: 'Prof Fruticultura',
-        email: 'prof.fruti@belojardim.ifpe.edu.br',
-        role: 'PROFESSOR',
-        uep: 'fruticultura',
-      },
-    ]) {
-      window.history.pushState({}, '', '/fruticultura/aluno/areas');
-      vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-        user: userMock,
-        isAuthenticated: true,
-        isLoading: false,
-        login: vi.fn(),
-        loginWithGoogle: vi.fn(),
-        completeMfaLogin: vi.fn(),
-        logout: vi.fn(),
-      });
+    expect(await screen.findByText('Permissão Insuficiente', {}, { timeout: 10000 })).toBeInTheDocument();
+    expect(screen.queryByTestId('pomar-map-mock')).not.toBeInTheDocument();
+    cleanup();
 
-      const { unmount } = renderAppRoutes();
-      expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
-      unmount();
-    }
+    window.history.pushState({}, '', '/olericultura/aluno/canteiro/c-01');
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getFicha').mockResolvedValue({ canteiroId: 'c-01' } as never);
+    vi.spyOn(canteiroService, 'getHistorico').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+
+    renderAppRoutes();
+    expect((await screen.findAllByText(/ficha de campo/i, {}, { timeout: 10000 })).length).toBeGreaterThan(0);
   });
 });

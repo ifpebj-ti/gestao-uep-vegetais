@@ -4,12 +4,32 @@ import { MemoryRouter } from 'react-router-dom';
 import { TurmasProfessorPage } from './TurmasProfessorPage';
 import * as AuthContextModule from '../../../../contexts/AuthContext';
 import * as UepContextModule from '../../../../contexts/UepContext';
+import { turmaService, Turma } from '../../../../services/turmaService';
 
-describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () => {
+const turmaInicial: Turma = {
+  id: 'turma-agro-2026-1',
+  codigo: 'AGRO-459',
+  nome: 'Agronomia 2026.1',
+  professorId: 'prof-george',
+  professorNome: 'Prof. George Henrique',
+  uep: 'olericultura',
+  anoSemestre: '2026.1',
+  quantidadeAlunos: 2,
+  criadaEm: '2026-01-15T12:00:00Z',
+};
+
+describe('TurmasProfessorPage - turmas persistidas no servidor', () => {
   beforeEach(() => {
     localStorage.clear();
     sessionStorage.clear();
     vi.restoreAllMocks();
+
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turmaInicial]);
+    vi.spyOn(turmaService, 'criarTurma').mockResolvedValue({
+      ...turmaInicial,
+      id: 'turma-pratica',
+      nome: 'Turma Pratica Vespertino',
+    });
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
@@ -37,107 +57,67 @@ describe('TurmasProfessorPage - Gestão de Turmas e Códigos do Professor', () =
     render(
       <MemoryRouter>
         <TurmasProfessorPage />
-      </MemoryRouter>
+      </MemoryRouter>,
     );
 
-  it('deve renderizar o título da página, botão do menu, botão voltar e lista inicial de turmas', () => {
+  it('renderiza o título e a lista inicial de turmas', async () => {
     renderComponent();
 
-    expect(screen.getByRole('heading', { name: /minhas turmas & códigos de acesso/i })).toBeInTheDocument();
+    expect(screen.getByRole('heading', { name: /minhas turmas/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /abrir menu do sistema/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /voltar/i })).toBeInTheDocument();
-    expect(screen.getByText(/como funciona o acesso dos alunos aos canteiros/i)).toBeInTheDocument();
-    expect(screen.getAllByText('AGRO-459')[0]).toBeInTheDocument();
+    expect(screen.getByText(/como funciona o acesso/i)).toBeInTheDocument();
+    expect((await screen.findAllByText('AGRO-459'))[0]).toBeInTheDocument();
   });
 
-  it('não deve exibir botão duplicado Nova Turma quando não houver turmas cadastradas', () => {
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-prof-sem-turma',
-        nome: 'Profa. Sem Turmas',
-        email: 'sem.turma@belojardim.ifpe.edu.br',
-        role: 'PROFESSOR',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-      logout: vi.fn(),
-    });
-
+  it('mostra o estado vazio quando o servidor não retorna turmas', async () => {
+    vi.mocked(turmaService.listarTurmas).mockResolvedValueOnce([]);
     renderComponent();
 
-    expect(screen.getByText(/nenhuma turma cadastrada no momento/i)).toBeInTheDocument();
+    expect(await screen.findByText(/nenhuma turma cadastrada/i)).toBeInTheDocument();
     expect(screen.queryByRole('button', { name: /nova turma/i })).not.toBeInTheDocument();
     expect(screen.getByRole('button', { name: /criar turma agora/i })).toBeInTheDocument();
   });
 
-  it('deve abrir o menu lateral ao clicar no botão de menu', () => {
+  it('abre o menu lateral', () => {
     renderComponent();
-
-    const btnMenu = screen.getByRole('button', { name: /abrir menu do sistema/i });
-    fireEvent.click(btnMenu);
-
+    fireEvent.click(screen.getByRole('button', { name: /abrir menu do sistema/i }));
     expect(screen.getByText(/módulos do terrarium/i)).toBeInTheDocument();
   });
 
-  it('deve permitir abrir o modal de cadastro e criar uma nova turma com código gerado', async () => {
+  it('cria uma nova turma pela API e atualiza a lista', async () => {
     renderComponent();
-
-    const btnNova = screen.getByRole('button', { name: /nova turma/i });
-    fireEvent.click(btnNova);
+    fireEvent.click(await screen.findByRole('button', { name: /nova turma/i }));
 
     expect(screen.getByRole('heading', { name: /cadastrar nova turma/i })).toBeInTheDocument();
-
-    const inputNome = screen.getByPlaceholderText(/ex: agronomia 2026.1/i);
-    fireEvent.change(inputNome, { target: { value: 'Turma Prática Vespertino' } });
-
-    const btnSalvar = screen.getByRole('button', { name: /salvar e gerar código/i });
-    fireEvent.click(btnSalvar);
+    fireEvent.change(screen.getByPlaceholderText(/ex: agronomia/i), {
+      target: { value: 'Turma Pratica Vespertino' },
+    });
+    fireEvent.click(screen.getByRole('button', { name: /salvar e gerar código/i }));
 
     await waitFor(() => {
-      expect(screen.getByText('Turma Prática Vespertino')).toBeInTheDocument();
+      expect(screen.getByText('Turma Pratica Vespertino')).toBeInTheDocument();
     });
+    expect(turmaService.criarTurma).toHaveBeenCalledWith(
+      expect.objectContaining({ nome: 'Turma Pratica Vespertino' }),
+    );
   });
 
-  it('deve copiar o código da turma para o clipboard ao clicar em Copiar', async () => {
+  it('copia o código da turma', async () => {
     renderComponent();
-
     const writeTextSpy = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: writeTextSpy,
-      },
-    });
+    Object.assign(navigator, { clipboard: { writeText: writeTextSpy } });
 
-    const btnCopiar = screen.getAllByRole('button', { name: /copiar/i })[0];
-    fireEvent.click(btnCopiar);
+    fireEvent.click((await screen.findAllByRole('button', { name: /copiar/i }))[0]);
 
     expect(writeTextSpy).toHaveBeenCalledWith('AGRO-459');
-    expect(await screen.findByText('Copiado!')).toBeInTheDocument();
+    expect(await screen.findByText(/copiado/i)).toBeInTheDocument();
   });
 
-  it('deve abrir o modal de confirmação e permitir excluir uma turma', async () => {
+  it('exibe a ação de detalhes com a contagem de alunos', async () => {
     renderComponent();
-
-    const btnExcluir = screen.getAllByLabelText(/excluir turma/i)[0];
-    fireEvent.click(btnExcluir);
-
-    expect(screen.getByRole('heading', { name: /excluir turma\?/i })).toBeInTheDocument();
-
-    const btnConfirmar = screen.getByRole('button', { name: /sim, excluir turma/i });
-    fireEvent.click(btnConfirmar);
-
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: /excluir turma\?/i })).not.toBeInTheDocument();
-    });
-  });
-
-  it('deve exibir o botão Ver Alunos com a contagem de discentes vinculados', () => {
-    renderComponent();
-
-    const btnsVerAlunos = screen.getAllByRole('button', { name: /ver alunos/i });
-    expect(btnsVerAlunos.length).toBeGreaterThan(0);
+    const botoes = await screen.findAllByRole('button', { name: /ver detalhes/i });
+    expect(botoes.length).toBeGreaterThan(0);
+    expect(screen.getByText(/2 alunos/i)).toBeInTheDocument();
   });
 });

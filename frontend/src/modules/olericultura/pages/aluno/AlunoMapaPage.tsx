@@ -1,4 +1,4 @@
-import React, { useState, useMemo, useContext, useEffect, useCallback } from 'react';
+import React, { useState, useMemo, useEffect, useCallback } from 'react';
 import { useNavigate } from 'react-router-dom';
 import {
   LogOut,
@@ -18,7 +18,6 @@ import { EntrarTurmaModal } from '../../components/EntrarTurmaModal';
 import { Button } from '../../../../components/Button';
 import { APP_CONFIG } from '../../../../config/constants';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { UepContext } from '../../../../contexts/UepContext';
 import { CanteiroData } from '../../data/horticulturaData';
 import {
   canteiroLayoutService,
@@ -29,9 +28,7 @@ import { Turma, turmaService, TarefaAluno } from '../../../../services/turmaServ
 
 export const AlunoMapaPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, logout } = useAuth();
-  const uepContext = useContext(UepContext);
-  const setSelectedUep = uepContext?.setSelectedUep || (() => {});
+  const { user, logout, refreshSession } = useAuth();
 
   const [modalEntrarTurmaAberto, setModalEntrarTurmaAberto] = useState(false);
   const [modoVisualizacao, setModoVisualizacao] = useState<'meus_canteiros' | 'mapa_geral'>('meus_canteiros');
@@ -39,15 +36,16 @@ export const AlunoMapaPage: React.FC = () => {
   const alunoEmail = user?.email || '';
   const alunoNome = user?.nome || 'Aluno';
 
-  const handleLogout = () => {
-    logout();
+  const handleLogout = async () => {
+    await logout();
     navigate('/login');
   };
 
   // Carrega ou busca a turma em que o aluno está vinculado
-  const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(() =>
-    turmaService.obterTurmaDoAluno(alunoEmail)
-  );
+  const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(null);
+  const [carregandoDados, setCarregandoDados] = useState(true);
+  const [turmasConsultadasComSucesso, setTurmasConsultadasComSucesso] = useState(false);
+  const [erroTurmas, setErroTurmas] = useState<string | null>(null);
 
   // Lista de tarefas do estudante
   const [tarefas, setTarefas] = useState<TarefaAluno[]>(() =>
@@ -56,33 +54,36 @@ export const AlunoMapaPage: React.FC = () => {
 
   const [canteirosAtivos, setCanteirosAtivos] = useState<CanteiroData[]>([]);
   const [terreno, setTerreno] = useState<DimensoesTerreno | null>(null);
-  const [carregandoCanteiros, setCarregandoCanteiros] = useState<boolean>(true);
   const [erroCanteiros, setErroCanteiros] = useState<string | null>(null);
 
-  const carregarCanteirosApi = useCallback(async () => {
-    setCarregandoCanteiros(true);
+  const carregarDadosServidor = useCallback(async () => {
+    setCarregandoDados(true);
+    setErroTurmas(null);
     setErroCanteiros(null);
     try {
-      const [lista, dimensoes] = await Promise.all([
+      const [turmas, lista, dimensoes] = await Promise.all([
+        turmaService.listarTurmas(),
         canteiroLayoutService.listarCanteiros(),
         canteiroLayoutService.obterDimensoesTerreno(),
       ]);
+      setTurmaAtiva(turmas[0] ?? null);
+      setTurmasConsultadasComSucesso(true);
       setCanteirosAtivos(lista);
       setTerreno(dimensoes);
     } catch (err: unknown) {
-      setErroCanteiros(
+      setErroTurmas(
         err instanceof Error
           ? err.message
           : 'Não foi possível carregar os canteiros ativos do servidor.',
       );
     } finally {
-      setCarregandoCanteiros(false);
+      setCarregandoDados(false);
     }
   }, []);
 
   useEffect(() => {
-    void carregarCanteirosApi();
-  }, [carregarCanteirosApi]);
+    void carregarDadosServidor();
+  }, [carregarDadosServidor]);
 
   // Canteiros ativos sob responsabilidade do aluno (fonte oficial: PostgreSQL via API)
   const meusCanteiros = useMemo(() => {
@@ -90,12 +91,10 @@ export const AlunoMapaPage: React.FC = () => {
     const vinculadosApi = cultivoAtivos.filter(
       (c) => Array.isArray(c.responsaveis) && c.responsaveis.length > 0,
     );
-    if (vinculadosApi.length > 0) {
-      return vinculadosApi;
-    }
-    if (!turmaAtiva) return [];
-    return cultivoAtivos.filter((c) => turmaAtiva.canteirosIds.includes(c.id));
-  }, [canteirosAtivos, turmaAtiva]);
+    // A API já retorna somente os canteiros autorizados e seus responsáveis.
+    // Não há fallback para IDs armazenados no navegador ou em contratos antigos.
+    return vinculadosApi;
+  }, [canteirosAtivos]);
 
   const tarefasPendentes = useMemo(
     () => tarefas.filter((t) => !t.concluida),
@@ -107,12 +106,21 @@ export const AlunoMapaPage: React.FC = () => {
     [tarefas]
   );
 
-  const handleTurmaVinculadaComSucesso = (turma: Turma) => {
+  const handleTurmaVinculadaComSucesso = async (turma: Turma) => {
     setTurmaAtiva(turma);
-    setSelectedUep(turma.uep);
+    setErroTurmas(null);
+    setTurmasConsultadasComSucesso(true);
     setTarefas(turmaService.listarTarefas(undefined, alunoEmail));
     setModalEntrarTurmaAberto(false);
+    const atualizada = await refreshSession?.();
+    if (atualizada?.uep === 'fruticultura') {
+      navigate('/fruticultura/aluno/pomar', { replace: true });
+      return;
+    }
+    await carregarDadosServidor();
   };
+
+  const erroServidorGeral = erroTurmas || erroCanteiros;
 
   const handleAlternarTarefa = (tarefaId: string, statusAtual: boolean) => {
     const atualizada = turmaService.alternarStatusTarefa(tarefaId, !statusAtual, alunoNome);
@@ -123,8 +131,10 @@ export const AlunoMapaPage: React.FC = () => {
     <div className="flex h-screen flex-col bg-[#f5f8f3] text-slate-800 overflow-hidden font-sans">
       {/* Modal de Primeiro Acesso: Digite o Código da Turma */}
       <EntrarTurmaModal
-        alunoEmail={alunoEmail}
-        isOpen={modalEntrarTurmaAberto || !turmaAtiva}
+        isOpen={
+          modalEntrarTurmaAberto ||
+          (!carregandoDados && turmasConsultadasComSucesso && !erroTurmas && !turmaAtiva)
+        }
         onSuccess={handleTurmaVinculadaComSucesso}
         onClose={turmaAtiva ? () => setModalEntrarTurmaAberto(false) : undefined}
       />
@@ -215,16 +225,16 @@ export const AlunoMapaPage: React.FC = () => {
       {modoVisualizacao === 'mapa_geral' ? (
         /* Modo Consulta Geral: Mapa Interativo 3D (somente leitura, dados da API) */
         <div className="relative flex-1">
-          {erroCanteiros && (
+            {erroServidorGeral && (
             <div
               role="alert"
               className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-2xl border border-red-200 bg-white/95 px-4 py-2.5 text-xs font-semibold text-red-900 shadow-lg"
             >
               <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
-              <span>{erroCanteiros}</span>
+              <span>{erroServidorGeral}</span>
               <button
                 type="button"
-                onClick={() => void carregarCanteirosApi()}
+                onClick={() => void carregarDadosServidor()}
                 className="inline-flex items-center gap-1 rounded-lg bg-red-50 px-2 py-1 text-[11px] font-bold text-red-700 hover:bg-red-100 cursor-pointer"
               >
                 <RefreshCw className="h-3 w-3" />
@@ -301,15 +311,15 @@ export const AlunoMapaPage: React.FC = () => {
                   </span>
                 </div>
 
-                {carregandoCanteiros ? (
+                 {carregandoDados ? (
                   <div role="status" className="rounded-3xl border border-stone-200 bg-white p-10 text-center text-xs font-semibold text-slate-500">
                     Carregando canteiros ativos da UEP...
                   </div>
-                ) : erroCanteiros ? (
+                ) : erroServidorGeral ? (
                   <div role="alert" className="rounded-3xl border border-red-200 bg-white p-8 text-center space-y-3">
                     <AlertCircle className="mx-auto h-7 w-7 text-red-500" />
-                    <p className="text-xs font-bold text-red-900">{erroCanteiros}</p>
-                    <Button type="button" variant="secondary" size="sm" onClick={() => void carregarCanteirosApi()}>
+                    <p className="text-xs font-bold text-red-900">{erroServidorGeral}</p>
+                    <Button type="button" variant="secondary" size="sm" onClick={() => void carregarDadosServidor()}>
                       Tentar novamente
                     </Button>
                   </div>

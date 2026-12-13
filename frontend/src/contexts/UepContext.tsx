@@ -1,13 +1,12 @@
-import React, { createContext, useContext, useState, useEffect } from 'react';
+import React, { createContext, useContext, useMemo } from 'react';
 import { UepType } from '../types/uep';
+import { AuthContext } from './AuthContext';
 
 export interface UepContextType {
   selectedUep: UepType | null;
   setSelectedUep: (uep: UepType) => void;
   clearSelectedUep: () => void;
 }
-
-const STORAGE_KEY = 'terrarium_selected_uep';
 
 export const UepContext = createContext<UepContextType | undefined>(undefined);
 
@@ -16,46 +15,34 @@ interface UepProviderProps {
   initialUep?: UepType;
 }
 
+const noop = () => {};
+
+/**
+ * Expõe a UEP autoritativa confirmada pela sessão autenticada do backend (`user.uep`).
+ *
+ * REQUISITO APPSEC (Issue #247):
+ * Não lê nem grava `sessionStorage`/`localStorage` e não permite alteração manual
+ * de UEP pelo cliente como fonte de autorização.
+ */
 export const UepProvider: React.FC<UepProviderProps> = ({ children, initialUep }) => {
-  const [selectedUep, setSelectedUepState] = useState<UepType | null>(() => {
-    if (initialUep) return initialUep;
-    try {
-      const stored = sessionStorage.getItem(STORAGE_KEY);
-      if (stored === 'olericultura' || stored === 'fruticultura') {
-        return stored;
-      }
-    } catch {
-      // Storage access may fail in restricted sandboxes
-    }
-    return null;
-  });
+  const authContext = useContext(AuthContext);
 
-  const setSelectedUep = (uep: UepType) => {
-    setSelectedUepState(uep);
-    try {
-      sessionStorage.setItem(STORAGE_KEY, uep);
-    } catch {
-      // Ignore storage write errors
+  const authoritativeUep: UepType | null = useMemo(() => {
+    const backendUep = authContext?.user?.uep;
+    if (backendUep === 'olericultura' || backendUep === 'fruticultura') {
+      return backendUep;
     }
-  };
-
-  const clearSelectedUep = () => {
-    setSelectedUepState(null);
-    try {
-      sessionStorage.removeItem(STORAGE_KEY);
-    } catch {
-      // Ignore storage removal errors
-    }
-  };
-
-  useEffect(() => {
-    if (initialUep) {
-      setSelectedUep(initialUep);
-    }
-  }, [initialUep]);
+    return initialUep ?? null;
+  }, [authContext?.user?.uep, initialUep]);
 
   return (
-    <UepContext.Provider value={{ selectedUep, setSelectedUep, clearSelectedUep }}>
+    <UepContext.Provider
+      value={{
+        selectedUep: authoritativeUep,
+        setSelectedUep: noop,
+        clearSelectedUep: noop,
+      }}
+    >
       {children}
     </UepContext.Provider>
   );

@@ -16,6 +16,7 @@ import {
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
+import { resolveAuthoritativeRole } from '../../auth/utils/roleIdentifier';
 import { PerfilUsuario } from '../data/horticulturaData';
 import { PainelTurmasProfessor } from './PainelTurmasProfessor';
 
@@ -41,13 +42,13 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
 
   if (!isOpen) return null;
 
-  const isAdmin = user?.role?.toUpperCase() === 'ADMIN';
+  const role = resolveAuthoritativeRole(user?.role);
+  const isAdmin = role === 'ADMIN';
 
   // Deriva o perfil diretamente da sessão validada (ADMIN não atua como perfil pedagógico)
   const perfil: PerfilUsuario = (() => {
-    const role = (user?.role || '').toLowerCase();
-    if (role === 'aluno') return 'aluno';
-    if (role === 'professor') return 'professor';
+    if (role === 'ALUNO') return 'aluno';
+    if (role === 'PROFESSOR') return 'professor';
     return 'indefinido';
   })();
 

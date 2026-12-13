@@ -23,6 +23,7 @@ import {
   CanteiroDetalheCarregado,
 } from '../../../../services/canteiroLayoutService';
 import {
+  Turma,
   turmaService,
   TarefaAluno,
   RegistroHistoricoAluno,
@@ -124,7 +125,19 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
   const alunoEmail = user?.email || '';
   const alunoNome = user?.nome || 'Aluno';
 
-  const turmaAtiva = turmaService.obterTurmaDoAluno(alunoEmail);
+  const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(null);
+
+  useEffect(() => {
+    let ativo = true;
+    turmaService.listarTurmas()
+      .then((lista) => {
+        if (ativo) setTurmaAtiva(lista[0] ?? null);
+      })
+      .catch(() => {
+        if (ativo) setTurmaAtiva(null);
+      });
+    return () => { ativo = false; };
+  }, []);
 
   const [abaAtiva, setAbaAtiva] = useState<'ficha' | 'tarefas' | 'historico'>('ficha');
   const [modelosCultivo, setModelosCultivo] = useState<ModeloCultivoApi[]>([]);
