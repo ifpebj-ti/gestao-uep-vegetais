@@ -25,7 +25,7 @@ jobs:
           username: ${{ secrets.OCI_USER }}
           key: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
           script: |
-            set -e
+            set -euo pipefail
             cd /home/opc/gestao-uep-vegetais
 
             # Keep manually changed files recoverable instead of allowing them
@@ -42,6 +42,12 @@ jobs:
             fi
 
             git pull --ff-only origin main
-            docker compose config --quiet
-            docker compose up -d --build --remove-orphans
-            docker compose ps
+            compose_files=(-f docker-compose.yml)
+            observability_enabled="$(awk -F= '$1 == "ENABLE_OBSERVABILITY" { print $2 }' .env | tail -n 1 || true)"
+            if [ "${observability_enabled}" = "true" ]; then
+              compose_files+=( -f docker-compose.observability.yml )
+              echo "Observabilidade habilitada pela configuracao da VM."
+            fi
+            docker compose "${compose_files[@]}" config --quiet
+            docker compose "${compose_files[@]}" up -d --build --remove-orphans
+            docker compose "${compose_files[@]}" ps

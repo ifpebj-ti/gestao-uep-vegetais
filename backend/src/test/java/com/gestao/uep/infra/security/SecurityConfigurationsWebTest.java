@@ -158,6 +158,19 @@ class SecurityConfigurationsWebTest {
     }
 
     @Test
+    void naoExpoeActuatorDeObservabilidadePeloPrefixoPublicoDaApi() throws Exception {
+        mockMvc.perform(get("/api/actuator/prometheus"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+
+        mockMvc.perform(get("/api/actuator/metrics"))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+    }
+
+    @Test
     void permitePaginaEJavascriptPublicosDeConfirmacao() throws Exception {
         mockMvc.perform(get("/api/auth/confirmacao"))
                 .andExpect(status().isOk())
