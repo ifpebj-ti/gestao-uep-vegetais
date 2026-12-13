@@ -124,6 +124,7 @@ describe('PomarPage - Integração com API de Fruticultura e Permissões', () =>
       isLoading: false,
       login: vi.fn(),
       loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
       logout: vi.fn(),
     });
   };

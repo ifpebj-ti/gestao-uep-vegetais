@@ -1,4 +1,4 @@
--- Migration aditiva V20: designacao de exatamente um professor responsavel por UEP.
+-- Migration aditiva V28: designacao de exatamente um professor responsavel por UEP.
 -- Garante:
 --   1. Integridade referencial com usuarios (FK professor_id -> usuarios.id)
 --   2. Unicidade por UEP (PK uep: no maximo um responsavel por UEP)

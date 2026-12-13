@@ -1,5 +1,5 @@
--- Migration aditiva V22: configuracao espacial inicial do terreno da UEP Fruticultura.
--- Utiliza a tabela terrenos_uep criada em V19 (que ja suporta 'olericultura' e 'fruticultura').
+-- Migration aditiva V30: configuracao espacial inicial do terreno da UEP Fruticultura.
+-- Utiliza a tabela terrenos_uep criada em V27 (que ja suporta 'olericultura' e 'fruticultura').
 
 INSERT INTO terrenos_uep (
     uep,
