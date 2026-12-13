@@ -1,4 +1,5 @@
-import React, { useState, useMemo, useRef, useCallback } from 'react';
+import React, { useState, useMemo, useRef, useCallback, useEffect } from 'react';
+import { useNavigate } from 'react-router-dom';
 import {
   Settings,
   Plus,
@@ -14,49 +15,100 @@ import {
   Move,
   Menu,
   List,
-  RotateCcw,
+  RefreshCw,
+  Save,
   Sparkles,
   Ruler,
+  ShieldAlert,
+  Undo2,
 } from 'lucide-react';
 import { Button } from '../../../../components/Button';
 import { TerrariumMenu } from '../../components/TerrariumMenu';
 import { TerrariumIcons } from '../../components/layoutIcons';
-import { CanteiroData } from '../../data/horticulturaData';
+import { CanteiroData, TipoSetor } from '../../data/horticulturaData';
+import { useAuth } from '../../../../contexts/AuthContext';
+import { ApiError } from '../../../../services/apiClient';
 import {
   canteiroLayoutService,
   DimensoesTerreno,
+  TERRENO_ORIGEM_X,
+  TERRENO_ORIGEM_Z,
+  gerarProximoCodigoDisponivel,
+  isTipoInfraestrutura,
+  normalizarRotacaoRad,
 } from '../../../../services/canteiroLayoutService';
 
-// Origem de referência física do terreno no sistema de coordenadas (metros)
-const TERRENO_X_MIN = -14.5;
-const TERRENO_Z_MIN = -19.0;
+const DRAFT_ID_PREFIX = 'draft-';
+
+function isDraftId(id: string): boolean {
+  return id.startsWith(DRAFT_ID_PREFIX);
+}
+
+function canteiroAlterado(atual: CanteiroData, original: CanteiroData): boolean {
+  return (
+    atual.codigo.trim().toUpperCase() !== original.codigo.trim().toUpperCase() ||
+    atual.nome.trim() !== original.nome.trim() ||
+    atual.tipo !== original.tipo ||
+    (atual.setor || '').trim() !== (original.setor || '').trim() ||
+    Number(atual.posicao.x) !== Number(original.posicao.x) ||
+    Number(atual.posicao.z) !== Number(original.posicao.z) ||
+    Number(atual.posicao.largura) !== Number(original.posicao.largura) ||
+    Number(atual.posicao.comprimento) !== Number(original.posicao.comprimento) ||
+    normalizarRotacaoRad(atual.posicao.rotacao) !== normalizarRotacaoRad(original.posicao.rotacao)
+  );
+}
+
+function terrenoAlterado(
+  atual: DimensoesTerreno | null,
+  original: DimensoesTerreno | null,
+): boolean {
+  if (!atual || !original) return false;
+  return (
+    Number(atual.largura) !== Number(original.largura) ||
+    Number(atual.comprimento) !== Number(original.comprimento) ||
+    (atual.nomeArea || '').trim() !== (original.nomeArea || '').trim()
+  );
+}
 
 export const ConfiguracoesLayoutPage: React.FC = () => {
-  const [canteiros, setCanteiros] = useState<CanteiroData[]>(() =>
-    canteiroLayoutService.listarCanteiros()
-  );
+  const navigate = useNavigate();
+  const { user } = useAuth();
 
-  // Dimensões reais do lote da UEP
-  const [dimensoesTerreno, setDimensoesTerreno] = useState<DimensoesTerreno>(() =>
-    canteiroLayoutService.obterDimensoesTerreno()
+  const podeEditarLayout =
+    user?.role?.toUpperCase() === 'PROFESSOR' &&
+    user?.uep === 'olericultura';
+
+  const [canteirosServidor, setCanteirosServidor] = useState<CanteiroData[]>([]);
+  const [terrenoServidor, setTerrenoServidor] = useState<DimensoesTerreno | null>(null);
+  const [canteiros, setCanteiros] = useState<CanteiroData[]>([]);
+  const [dimensoesTerreno, setDimensoesTerreno] = useState<DimensoesTerreno | null>(null);
+  const draftCounterRef = useRef(0);
+  const [carregando, setCarregando] = useState<boolean>(podeEditarLayout);
+  const [salvando, setSalvando] = useState<boolean>(false);
+  const [acessoBloqueado, setAcessoBloqueado] = useState<string | null>(
+    podeEditarLayout
+      ? null
+      : 'Somente professores ativos vinculados à UEP Olericultura podem editar o layout e o terreno.',
   );
+  const [erroCarga, setErroCarga] = useState<string | null>(null);
+  const [erroOperacao, setErroOperacao] = useState<string | null>(null);
+  const [conflitoVersao, setConflitoVersao] = useState<boolean>(false);
 
   const [modoVisualizacao, setModoVisualizacao] = useState<'mapa2d' | 'tabela'>('mapa2d');
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [busca, setBusca] = useState('');
-  const [canteiroSelecionadoId, setCanteiroSelecionadoId] = useState<string | null>('c-01');
+  const [canteiroSelecionadoId, setCanteiroSelecionadoId] = useState<string | null>(null);
   const [mensagemSucesso, setMensagemSucesso] = useState<string | null>(null);
 
   // Estados de Modais
   const [modalEditarAberto, setModalEditarAberto] = useState(false);
   const [canteiroParaExcluir, setCanteiroParaExcluir] = useState<CanteiroData | null>(null);
-  const [modalRestaurar, setModalRestaurar] = useState(false);
   const [modalTerrenoAberto, setModalTerrenoAberto] = useState(false);
 
   // Formulário de Dimensões Reais do Terreno
-  const [formTerrenoLargura, setFormTerrenoLargura] = useState(dimensoesTerreno.largura.toString());
-  const [formTerrenoComprimento, setFormTerrenoComprimento] = useState(dimensoesTerreno.comprimento.toString());
-  const [formTerrenoNome, setFormTerrenoNome] = useState(dimensoesTerreno.nomeArea || '');
+  const [formTerrenoLargura, setFormTerrenoLargura] = useState('');
+  const [formTerrenoComprimento, setFormTerrenoComprimento] = useState('');
+  const [formTerrenoNome, setFormTerrenoNome] = useState('');
   const [erroTerreno, setErroTerreno] = useState<string | null>(null);
 
   // Estados de Drag & Drop no SVG
@@ -64,29 +116,164 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
   const [arrastandoId, setArrastandoId] = useState<string | null>(null);
   const dragOffsetRef = useRef<{ dx: number; dz: number }>({ dx: 0, dz: 0 });
 
-  // Formulário de Detalhes
+  // Formulário de Edição de Layout do Canteiro
   const [formCodigo, setFormCodigo] = useState('');
   const [formNome, setFormNome] = useState('');
-  const [formCultura, setFormCultura] = useState('');
-  const [formVariedade, setFormVariedade] = useState('');
+  const [formTipo, setFormTipo] = useState<TipoSetor>('hortalica');
   const [formSetor, setFormSetor] = useState('Hortaliças Folhosas');
-  const [formLargura, setFormLargura] = useState('1.2');
-  const [formComprimento, setFormComprimento] = useState('6.0');
-  const [formTurma, setFormTurma] = useState('Agronomia 2026.1');
+  const [formLargura, setFormLargura] = useState('5.2');
+  const [formComprimento, setFormComprimento] = useState('1.6');
   const [erroForm, setErroForm] = useState<string | null>(null);
+
+  const exibirFeedback = useCallback((msg: string) => {
+    setMensagemSucesso(msg);
+    setErroOperacao(null);
+    setConflitoVersao(false);
+  }, []);
+
+  useEffect(() => {
+    if (!mensagemSucesso) return;
+    const timer = setTimeout(() => setMensagemSucesso(null), 4000);
+    return () => clearTimeout(timer);
+  }, [mensagemSucesso]);
+
+  const carregarDoServidor = useCallback(async () => {
+    if (!podeEditarLayout) {
+      setCarregando(false);
+      return;
+    }
+    setCarregando(true);
+    setErroCarga(null);
+    setErroOperacao(null);
+    setConflitoVersao(false);
+    try {
+      const [lista, terreno] = await Promise.all([
+        canteiroLayoutService.listarCanteiros(),
+        canteiroLayoutService.obterDimensoesTerreno(),
+      ]);
+      setCanteirosServidor(lista);
+      setTerrenoServidor(terreno);
+      setCanteiros(lista);
+      setDimensoesTerreno(terreno);
+      setAcessoBloqueado(null);
+      setCanteiroSelecionadoId((atual) =>
+        atual && lista.some((c) => c.id === atual) ? atual : lista[0]?.id ?? null,
+      );
+    } catch (err: unknown) {
+      if (err instanceof ApiError && err.status === 403) {
+        setAcessoBloqueado(
+          err.message ||
+            'Acesso negado: somente professores ativos vinculados à UEP Olericultura podem gerenciar o layout.',
+        );
+      } else {
+        setErroCarga(
+          err instanceof Error
+            ? err.message
+            : 'Não foi possível carregar o layout dos canteiros do servidor.',
+        );
+      }
+    } finally {
+      setCarregando(false);
+    }
+  }, [podeEditarLayout]);
+
+  useEffect(() => {
+    void carregarDoServidor();
+  }, [carregarDoServidor]);
+
+  const tratarErroMutacao = useCallback(
+    (err: unknown, destino?: (msg: string) => void) => {
+      if (err instanceof ApiError) {
+        if (err.status === 403) {
+          setAcessoBloqueado(
+            err.message ||
+              'Acesso negado: somente professores ativos vinculados à UEP Olericultura podem editar o layout.',
+          );
+          return;
+        }
+        if (err.status === 409) {
+          if (err.code === 'CONFLITO_VERSAO') {
+            setConflitoVersao(true);
+            const msg =
+              'O layout foi alterado em outra sessão. Recarregue os dados do servidor antes de salvar novamente.';
+            setErroOperacao(msg);
+            destino?.(msg);
+            return;
+          }
+          const msg = err.message || 'Já existe um canteiro ativo com o código informado.';
+          setErroOperacao(msg);
+          destino?.(msg);
+          return;
+        }
+        if (err.status === 404) {
+          const msg = 'Este canteiro não existe mais ou já foi desativado. Recarregue o layout.';
+          setErroOperacao(msg);
+          setConflitoVersao(true);
+          destino?.(msg);
+          return;
+        }
+      }
+      const msg = err instanceof Error ? err.message : 'Falha ao persistir a alteração no servidor.';
+      setErroOperacao(msg);
+      destino?.(msg);
+    },
+    [],
+  );
 
   const canteiroSelecionado = useMemo(() => {
     return canteiros.find((c) => c.id === canteiroSelecionadoId) || null;
   }, [canteiros, canteiroSelecionadoId]);
 
-  // Cálculos dinâmicos da geometria do terreno
+  const alteracoesPendentes = useMemo(() => {
+    const mapaServidor = new Map(canteirosServidor.map((c) => [c.id, c]));
+    const idsAtuais = new Set(canteiros.map((c) => c.id));
+
+    const paraExcluir = canteirosServidor.filter((orig) => !idsAtuais.has(orig.id));
+    const paraCriar = canteiros.filter((c) => isDraftId(c.id));
+    const paraAtualizar = canteiros.filter((c) => {
+      const orig = mapaServidor.get(c.id);
+      return Boolean(orig && canteiroAlterado(c, orig));
+    });
+    const terrenoModificado = terrenoAlterado(dimensoesTerreno, terrenoServidor);
+    const total =
+      paraExcluir.length + paraCriar.length + paraAtualizar.length + (terrenoModificado ? 1 : 0);
+
+    return {
+      paraExcluir,
+      paraCriar,
+      paraAtualizar,
+      terrenoModificado,
+      total,
+    };
+  }, [canteiros, canteirosServidor, dimensoesTerreno, terrenoServidor]);
+
+  const temAlteracoesPendentes = alteracoesPendentes.total > 0;
+
+  useEffect(() => {
+    if (!temAlteracoesPendentes) return;
+    const handleBeforeUnload = (e: BeforeUnloadEvent) => {
+      e.preventDefault();
+      e.returnValue = '';
+    };
+    window.addEventListener('beforeunload', handleBeforeUnload);
+    return () => window.removeEventListener('beforeunload', handleBeforeUnload);
+  }, [temAlteracoesPendentes]);
+
+  const origemX = dimensoesTerreno?.origemX ?? TERRENO_ORIGEM_X;
+  const origemZ = dimensoesTerreno?.origemZ ?? TERRENO_ORIGEM_Z;
+  const larguraTerreno = dimensoesTerreno?.largura ?? 32;
+  const comprimentoTerreno = dimensoesTerreno?.comprimento ?? 60;
+
   const areaTotalTerreno = useMemo(
-    () => Number((dimensoesTerreno.largura * dimensoesTerreno.comprimento).toFixed(1)),
-    [dimensoesTerreno]
+    () => Number((larguraTerreno * comprimentoTerreno).toFixed(1)),
+    [larguraTerreno, comprimentoTerreno],
   );
 
   const areaTotalCultivada = useMemo(() => {
-    const soma = canteiros.reduce((acc, c) => acc + (c.areaM2 || c.posicao.largura * c.posicao.comprimento), 0);
+    const soma = canteiros.reduce(
+      (acc, c) => acc + (c.areaM2 || c.posicao.largura * c.posicao.comprimento),
+      0,
+    );
     return Number(soma.toFixed(1));
   }, [canteiros]);
 
@@ -95,93 +282,93 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
     return Math.min(100, Number(((areaTotalCultivada / areaTotalTerreno) * 100).toFixed(1)));
   }, [areaTotalCultivada, areaTotalTerreno]);
 
-  // ViewBox do SVG ajustado dinamicamente para as dimensões do terreno com margem de segurança
-  const viewBoxX = useMemo(() => TERRENO_X_MIN - 2.0, []);
-  const viewBoxWidth = useMemo(() => dimensoesTerreno.largura + 4.0, [dimensoesTerreno.largura]);
-  const viewBoxZ = useMemo(() => TERRENO_Z_MIN - 3.0, []);
-  const viewBoxHeight = useMemo(() => dimensoesTerreno.comprimento + 6.0, [dimensoesTerreno.comprimento]);
+  const viewBoxX = useMemo(() => origemX - 2.0, [origemX]);
+  const viewBoxWidth = useMemo(() => larguraTerreno + 4.0, [larguraTerreno]);
+  const viewBoxZ = useMemo(() => origemZ - 3.0, [origemZ]);
+  const viewBoxHeight = useMemo(() => comprimentoTerreno + 6.0, [comprimentoTerreno]);
 
-  const recarregar = () => {
-    const atualizados = canteiroLayoutService.listarCanteiros();
-    const terrenoAtual = canteiroLayoutService.obterDimensoesTerreno();
-    setCanteiros(atualizados);
-    setDimensoesTerreno(terrenoAtual);
-    return atualizados;
-  };
-
-  const exibirFeedback = (msg: string) => {
-    setMensagemSucesso(msg);
-    setTimeout(() => setMensagemSucesso(null), 3500);
-  };
+  const atualizarItemEmEstado = useCallback((atualizado: CanteiroData) => {
+    setCanteiros((prev) => prev.map((c) => (c.id === atualizado.id ? atualizado : c)));
+  }, []);
 
   const handleSalvarTerreno = (e: React.FormEvent) => {
     e.preventDefault();
+    if (!dimensoesTerreno || salvando) return;
+    setErroTerreno(null);
+
     const l = parseFloat(formTerrenoLargura.replace(',', '.'));
     const c = parseFloat(formTerrenoComprimento.replace(',', '.'));
 
-    if (isNaN(l) || l < 10 || l > 200) {
+    if (Number.isNaN(l) || l < 10 || l > 200) {
       setErroTerreno('A largura real do terreno deve estar entre 10m e 200m.');
       return;
     }
-    if (isNaN(c) || c < 10 || c > 300) {
+    if (Number.isNaN(c) || c < 10 || c > 300) {
       setErroTerreno('O comprimento real do terreno deve estar entre 10m e 300m.');
       return;
     }
 
-    const novas = canteiroLayoutService.atualizarDimensoesTerreno({
-      largura: Number(l.toFixed(1)),
-      comprimento: Number(c.toFixed(1)),
-      nomeArea: formTerrenoNome.trim() || undefined,
+    const larguraAjustada = Number(l.toFixed(2));
+    const comprimentoAjustado = Number(c.toFixed(2));
+    setDimensoesTerreno({
+      ...dimensoesTerreno,
+      nomeArea: formTerrenoNome.trim() || dimensoesTerreno.nomeArea || 'UEP Olericultura',
+      largura: larguraAjustada,
+      comprimento: comprimentoAjustado,
+      areaTotalM2: Number((larguraAjustada * comprimentoAjustado).toFixed(2)),
     });
-
-    setDimensoesTerreno(novas);
     setModalTerrenoAberto(false);
     exibirFeedback(
-      `Dimensões do terreno atualizadas: ${novas.largura}m × ${novas.comprimento}m (${(novas.largura * novas.comprimento).toLocaleString('pt-BR')} m²)!`
+      `Dimensões do terreno ajustadas para ${larguraAjustada}m × ${comprimentoAjustado}m. Clique em Salvar para confirmar.`,
     );
   };
 
   // Converte coordenadas do ponteiro (mouse/touch) para metros no plano SVG (X, Z)
-  const converterParaCoordenadasMetros = useCallback((clientX: number, clientY: number) => {
-    if (!svgRef.current) return { x: 0, z: 0 };
+  const converterParaCoordenadasMetros = useCallback(
+    (clientX: number, clientY: number) => {
+      if (!svgRef.current) return { x: 0, z: 0 };
 
-    if (typeof svgRef.current.getScreenCTM === 'function' && typeof svgRef.current.createSVGPoint === 'function') {
-      const ctm = svgRef.current.getScreenCTM();
-      if (ctm) {
-        const pt = svgRef.current.createSVGPoint();
-        pt.x = clientX;
-        pt.y = clientY;
-        const svgPoint = pt.matrixTransform(ctm.inverse());
-        return {
-          x: Number(svgPoint.x.toFixed(2)),
-          z: Number(svgPoint.y.toFixed(2)),
-        };
+      if (
+        typeof svgRef.current.getScreenCTM === 'function' &&
+        typeof svgRef.current.createSVGPoint === 'function'
+      ) {
+        const ctm = svgRef.current.getScreenCTM();
+        if (ctm) {
+          const pt = svgRef.current.createSVGPoint();
+          pt.x = clientX;
+          pt.y = clientY;
+          const svgPoint = pt.matrixTransform(ctm.inverse());
+          return {
+            x: Number(svgPoint.x.toFixed(2)),
+            z: Number(svgPoint.y.toFixed(2)),
+          };
+        }
       }
-    }
 
-    const rect = svgRef.current.getBoundingClientRect();
-    const ratioX = (clientX - rect.left) / rect.width;
-    const ratioZ = (clientY - rect.top) / rect.height;
+      const rect = svgRef.current.getBoundingClientRect();
+      const ratioX = (clientX - rect.left) / rect.width;
+      const ratioZ = (clientY - rect.top) / rect.height;
 
-    const x = viewBoxX + ratioX * viewBoxWidth;
-    const z = viewBoxZ + ratioZ * viewBoxHeight;
+      const x = viewBoxX + ratioX * viewBoxWidth;
+      const z = viewBoxZ + ratioZ * viewBoxHeight;
 
-    return {
-      x: Number(x.toFixed(2)),
-      z: Number(z.toFixed(2)),
-    };
-  }, [viewBoxX, viewBoxWidth, viewBoxZ, viewBoxHeight]);
+      return {
+        x: Number(x.toFixed(2)),
+        z: Number(z.toFixed(2)),
+      };
+    },
+    [viewBoxX, viewBoxWidth, viewBoxZ, viewBoxHeight],
+  );
 
   // Início do arraste
   const handlePointerDownCanteiro = (e: React.PointerEvent, canteiro: CanteiroData) => {
-    // Permite mover qualquer canteiro de cultivo
-    if (canteiro.tipo !== 'hortalica' && canteiro.tipo !== 'medicinal') {
+    if (salvando || isTipoInfraestrutura(canteiro.tipo)) {
       setCanteiroSelecionadoId(canteiro.id);
       return;
     }
 
     e.stopPropagation();
-    (e.target as Element).setPointerCapture(e.pointerId);
+    (e.target as Element).setPointerCapture?.(e.pointerId);
 
     const coords = converterParaCoordenadasMetros(e.clientX, e.clientY);
     dragOffsetRef.current = {
@@ -201,17 +388,23 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
     const novoXRaw = coords.x + dragOffsetRef.current.dx;
     const novoZRaw = coords.z + dragOffsetRef.current.dz;
 
-    // Snap para grade de 0.5m e restrição aos limites do terreno
     const snapX = Math.round(novoXRaw * 2) / 2;
     const snapZ = Math.round(novoZRaw * 2) / 2;
 
-    const xMin = TERRENO_X_MIN + 0.5;
-    const xMax = TERRENO_X_MIN + dimensoesTerreno.largura - 0.5;
-    const zMin = TERRENO_Z_MIN + 0.5;
-    const zMax = TERRENO_Z_MIN + dimensoesTerreno.comprimento - 0.5;
+    const alvo = canteiros.find((c) => c.id === arrastandoId);
+    const rad = alvo?.posicao.rotacao ?? 0;
+    const w = alvo?.posicao.largura ?? 1;
+    const l = alvo?.posicao.comprimento ?? 1;
+    const halfX = (w * Math.abs(Math.cos(rad)) + l * Math.abs(Math.sin(rad))) / 2;
+    const halfZ = (w * Math.abs(Math.sin(rad)) + l * Math.abs(Math.cos(rad))) / 2;
 
-    const xClamped = Math.max(xMin, Math.min(xMax, snapX));
-    const zClamped = Math.max(zMin, Math.min(zMax, snapZ));
+    const xMin = origemX + halfX;
+    const xMax = origemX + larguraTerreno - halfX;
+    const zMin = origemZ + halfZ;
+    const zMax = origemZ + comprimentoTerreno - halfZ;
+
+    const xClamped = Number(Math.max(xMin, Math.min(xMax, snapX)).toFixed(2));
+    const zClamped = Number(Math.max(zMin, Math.min(zMax, snapZ)).toFixed(2));
 
     setCanteiros((prev) =>
       prev.map((c) =>
@@ -224,163 +417,324 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                 z: zClamped,
               },
             }
-          : c
-      )
+          : c,
+      ),
     );
   };
 
-  // Fim do arraste e gravação automática no serviço
+  // Fim do arraste (mantém alteração em rascunho até clicar em Salvar)
   const handlePointerUpSvg = () => {
-    if (arrastandoId) {
-      const canteiroMovido = canteiros.find((c) => c.id === arrastandoId);
-      if (canteiroMovido) {
-        canteiroLayoutService.atualizarCanteiro(arrastandoId, {
-          posicao: canteiroMovido.posicao,
-        });
-        exibirFeedback(
-          `Posição do canteiro ${canteiroMovido.codigo} calculada e salva: X=${canteiroMovido.posicao.x}m, Z=${canteiroMovido.posicao.z}m.`
-        );
-      }
-      setArrastandoId(null);
-    }
+    if (!arrastandoId) return;
+    setArrastandoId(null);
   };
 
-  // Ações de Toolbar
   const handleAdicionarCanteiroFacil = () => {
-    // Calcula automaticamente o próximo código e uma posição livre na UEP
-    const totalCultivo = canteiros.filter((c) => c.tipo === 'hortalica').length;
-    const novoCodigo = `C${(totalCultivo + 1).toString().padStart(2, '0')}`;
+    if (salvando || !dimensoesTerreno) return;
+    const hortalicas = canteiros.filter((c) => c.tipo === 'hortalica');
+    const ultimo = [...hortalicas].sort((a, b) => b.posicao.z - a.posicao.z)[0];
+    const novoCodigo = gerarProximoCodigoDisponivel(ultimo?.codigo || 'C00', canteiros);
 
-    // Posiciona logo abaixo do último canteiro ou numa posição central segura
-    const ultimo = canteiros
-      .filter((c) => c.tipo === 'hortalica')
-      .sort((a, b) => b.posicao.z - a.posicao.z)[0];
+    const larguraPadrao = 5.2;
+    const comprimentoPadrao = 1.6;
+    const xBase = ultimo ? ultimo.posicao.x : origemX + larguraTerreno / 2;
+    const zDesejado = ultimo ? Number((ultimo.posicao.z + 3.0).toFixed(2)) : origemZ + 10;
 
-    const posX = ultimo ? ultimo.posicao.x : 2.8;
-    const posZ = ultimo ? Math.min(22, Number((ultimo.posicao.z + 3.0).toFixed(1))) : 0;
+    const posX = Number(
+      Math.max(
+        origemX + larguraPadrao / 2,
+        Math.min(origemX + larguraTerreno - larguraPadrao / 2, xBase),
+      ).toFixed(2),
+    );
+    const posZ = Number(
+      Math.max(
+        origemZ + comprimentoPadrao / 2,
+        Math.min(origemZ + comprimentoTerreno - comprimentoPadrao / 2, zDesejado),
+      ).toFixed(2),
+    );
 
-    const novo = canteiroLayoutService.adicionarCanteiro({
+    draftCounterRef.current += 1;
+    const novoRascunho: CanteiroData = {
+      id: `${DRAFT_ID_PREFIX}${Date.now()}-${draftCounterRef.current}`,
       codigo: novoCodigo,
       nome: `Canteiro ${novoCodigo}`,
-      cultura: 'Cultivo Planejado',
       setor: 'Hortaliças Folhosas',
       tipo: 'hortalica',
+      cultura: 'Vazio',
+      variedade: '',
+      status: 'preparacao',
+      statusLabel: 'Vazio',
+      statusColor: '#64748b',
+      dataPlantio: '',
+      diasPlantio: 0,
+      diasPrevistosColheita: 0,
+      umidadeSolo: 0,
+      temperaturaSolo: '—',
+      phSolo: 0,
+      areaM2: Number((larguraPadrao * comprimentoPadrao).toFixed(2)),
+      irrigacao: '',
+      adubacao: '',
+      turmaResponsavel: '',
+      professorResponsavel: '',
+      estudanteLider: '',
+      observacoes: '',
+      tarefasPendentes: [],
+      versao: 0,
       posicao: {
         x: posX,
         z: posZ,
-        largura: 1.2,
-        comprimento: 6.0,
+        largura: larguraPadrao,
+        comprimento: comprimentoPadrao,
         rotacao: 0,
       },
-    });
+    };
 
-    recarregar();
-    setCanteiroSelecionadoId(novo.id);
-    exibirFeedback(`Novo canteiro ${novoCodigo} inserido no mapa! Arraste-o para onde desejar.`);
+    setCanteiros((prev) => [...prev, novoRascunho]);
+    setCanteiroSelecionadoId(novoRascunho.id);
+    exibirFeedback(`Novo canteiro ${novoCodigo} adicionado! Arraste-o e clique em Salvar para confirmar.`);
   };
 
   const handleDuplicarSelecionado = () => {
-    if (!canteiroSelecionado) return;
-    try {
-      const duplicado = canteiroLayoutService.duplicarCanteiro(canteiroSelecionado.id, {
-        dx: 2.8,
-        dz: 0,
-      });
-      recarregar();
-      setCanteiroSelecionadoId(duplicado.id);
-      exibirFeedback(`Canteiro ${duplicado.codigo} duplicado e posicionado na fileira ao lado!`);
-    } catch (err: unknown) {
-      alert(err instanceof Error ? err.message : 'Erro ao duplicar.');
-    }
+    if (!canteiroSelecionado || salvando || isTipoInfraestrutura(canteiroSelecionado.tipo)) return;
+
+    const halfW = canteiroSelecionado.posicao.largura / 2;
+    const halfL = canteiroSelecionado.posicao.comprimento / 2;
+    const maxX = origemX + larguraTerreno - halfW;
+    const minX = origemX + halfW;
+    const maxZ = origemZ + comprimentoTerreno - halfL;
+    const minZ = origemZ + halfL;
+    const dx =
+      canteiroSelecionado.posicao.x + 2.8 <= maxX
+        ? 2.8
+        : canteiroSelecionado.posicao.x - 2.8 >= minX
+          ? -2.8
+          : 0;
+    const dz = dx === 0 ? 2.5 : 0;
+
+    const posX = Number(Math.max(minX, Math.min(maxX, canteiroSelecionado.posicao.x + dx)).toFixed(2));
+    const posZ = Number(Math.max(minZ, Math.min(maxZ, canteiroSelecionado.posicao.z + dz)).toFixed(2));
+    const proximoCodigo = gerarProximoCodigoDisponivel(canteiroSelecionado.codigo, canteiros);
+
+    draftCounterRef.current += 1;
+    const duplicadoRascunho: CanteiroData = {
+      ...canteiroSelecionado,
+      id: `${DRAFT_ID_PREFIX}${Date.now()}-${draftCounterRef.current}`,
+      codigo: proximoCodigo,
+      nome: `Canteiro ${proximoCodigo}`,
+      cultura: 'Vazio',
+      variedade: '',
+      status: 'preparacao',
+      statusLabel: 'Vazio',
+      statusColor: '#64748b',
+      dataPlantio: '',
+      diasPlantio: 0,
+      diasPrevistosColheita: 0,
+      turmaResponsavel: '',
+      estudanteLider: '',
+      responsaveis: [],
+      versao: 0,
+      posicao: {
+        ...canteiroSelecionado.posicao,
+        x: posX,
+        z: posZ,
+      },
+    };
+
+    setCanteiros((prev) => [...prev, duplicadoRascunho]);
+    setCanteiroSelecionadoId(duplicadoRascunho.id);
+    exibirFeedback(`Canteiro ${proximoCodigo} duplicado! Clique em Salvar para confirmar.`);
   };
 
   const handleGirar90Graus = () => {
-    if (!canteiroSelecionado) return;
-    const atualRad = canteiroSelecionado.posicao.rotacao || 0;
-    const novoRad = Number((atualRad + Math.PI / 2).toFixed(4));
-
-    canteiroLayoutService.atualizarCanteiro(canteiroSelecionado.id, {
+    if (!canteiroSelecionado || salvando) return;
+    const novoRad = normalizarRotacaoRad((canteiroSelecionado.posicao.rotacao || 0) + Math.PI / 2);
+    const atualizado: CanteiroData = {
+      ...canteiroSelecionado,
       posicao: {
         ...canteiroSelecionado.posicao,
         rotacao: novoRad,
       },
-    });
-
-    recarregar();
+    };
+    atualizarItemEmEstado(atualizado);
     const graus = Math.round((novoRad * 180) / Math.PI) % 360;
-    exibirFeedback(`Canteiro ${canteiroSelecionado.codigo} girado para ${graus}°!`);
-  };
-
-  const handleAjustarMedida = (dimensao: 'largura' | 'comprimento', delta: number) => {
-    if (!canteiroSelecionado) return;
-    const atual = canteiroSelecionado.posicao[dimensao];
-    const nova = Math.max(0.6, Number((atual + delta).toFixed(1)));
-
-    canteiroLayoutService.atualizarCanteiro(canteiroSelecionado.id, {
-      posicao: {
-        ...canteiroSelecionado.posicao,
-        [dimensao]: nova,
-      },
-    });
-
-    recarregar();
+    exibirFeedback(`Canteiro ${atualizado.codigo} girado para ${graus}°. Clique em Salvar para confirmar.`);
   };
 
   const abrirModalEditarDetalhes = (c: CanteiroData) => {
+    setCanteiroSelecionadoId(c.id);
     setFormCodigo(c.codigo);
     setFormNome(c.nome);
-    setFormCultura(c.cultura);
-    setFormVariedade(c.variedade || '');
-    setFormSetor(c.setor);
+    setFormTipo(c.tipo);
+    setFormSetor(c.setor || '');
     setFormLargura(c.posicao.largura.toString());
     setFormComprimento(c.posicao.comprimento.toString());
-    setFormTurma(c.turmaResponsavel);
     setErroForm(null);
     setModalEditarAberto(true);
   };
 
   const handleSalvarDetalhes = (e: React.FormEvent) => {
     e.preventDefault();
-    if (!canteiroSelecionado) return;
+    if (!canteiroSelecionado || salvando) return;
+    setErroForm(null);
 
-    try {
-      canteiroLayoutService.atualizarCanteiro(canteiroSelecionado.id, {
-        codigo: formCodigo.trim().toUpperCase(),
-        nome: formNome.trim() || `Canteiro ${formCodigo.trim().toUpperCase()}`,
-        cultura: formCultura.trim(),
-        variedade: formVariedade.trim(),
-        setor: formSetor,
-        turmaResponsavel: formTurma,
-        posicao: {
-          ...canteiroSelecionado.posicao,
-          largura: Math.max(0.5, parseFloat(formLargura.replace(',', '.')) || 1.2),
-          comprimento: Math.max(0.5, parseFloat(formComprimento.replace(',', '.')) || 6.0),
-        },
-      });
+    const codigoLimpo = formCodigo.trim().toUpperCase();
+    if (!codigoLimpo) {
+      setErroForm('Informe um código para o canteiro.');
+      return;
+    }
+    const codigoDuplicado = canteiros.some(
+      (c) => c.id !== canteiroSelecionado.id && c.codigo.trim().toUpperCase() === codigoLimpo,
+    );
+    if (codigoDuplicado) {
+      setErroForm(`Já existe um canteiro ativo com o código ${codigoLimpo}.`);
+      return;
+    }
 
-      recarregar();
-      setModalEditarAberto(false);
-      exibirFeedback('Dados do canteiro atualizados com sucesso!');
-    } catch (err: unknown) {
-      setErroForm(err instanceof Error ? err.message : 'Falha ao salvar dados.');
+    const largura = parseFloat(formLargura.replace(',', '.'));
+    const comprimento = parseFloat(formComprimento.replace(',', '.'));
+    if (Number.isNaN(largura) || largura < 0.5 || largura > 50) {
+      setErroForm('A largura do canteiro deve estar entre 0,50 m e 50,00 m.');
+      return;
+    }
+    if (Number.isNaN(comprimento) || comprimento < 0.5 || comprimento > 100) {
+      setErroForm('O comprimento do canteiro deve estar entre 0,50 m e 100,00 m.');
+      return;
+    }
+
+    const larguraFinal = Number(largura.toFixed(2));
+    const comprimentoFinal = Number(comprimento.toFixed(2));
+    const atualizado: CanteiroData = {
+      ...canteiroSelecionado,
+      codigo: codigoLimpo,
+      nome: formNome.trim() || `Canteiro ${codigoLimpo}`,
+      tipo: isTipoInfraestrutura(canteiroSelecionado.tipo) ? canteiroSelecionado.tipo : formTipo,
+      setor: formSetor.trim() || (isTipoInfraestrutura(canteiroSelecionado.tipo) ? 'Apoio UEP' : 'Sem setor'),
+      areaM2: Number((larguraFinal * comprimentoFinal).toFixed(2)),
+      posicao: {
+        ...canteiroSelecionado.posicao,
+        largura: larguraFinal,
+        comprimento: comprimentoFinal,
+      },
+    };
+
+    atualizarItemEmEstado(atualizado);
+    setModalEditarAberto(false);
+    exibirFeedback(`Alterações do canteiro ${atualizado.codigo} aplicadas. Clique em Salvar para confirmar.`);
+  };
+
+  const handleExcluirConfirmado = (alvo: CanteiroData) => {
+    if (salvando) return;
+    setCanteiros((prev) => {
+      const restantes = prev.filter((c) => c.id !== alvo.id);
+      setCanteiroSelecionadoId((atual) => (atual === alvo.id ? restantes[0]?.id ?? null : atual));
+      return restantes;
+    });
+    setCanteiroParaExcluir(null);
+    if (isDraftId(alvo.id)) {
+      exibirFeedback(`Canteiro ${alvo.codigo} removido do rascunho.`);
+    } else {
+      exibirFeedback(`Canteiro ${alvo.codigo} marcado para exclusão. Clique em Salvar para confirmar.`);
     }
   };
 
-  const handleExcluirConfirmado = (id: string) => {
-    canteiroLayoutService.removerCanteiro(id);
-    const atualizados = recarregar();
-    setCanteiroParaExcluir(null);
-    setCanteiroSelecionadoId(atualizados[0]?.id || null);
-    exibirFeedback('Canteiro removido do layout da UEP com sucesso.');
+  const handleDescartarAlteracoes = () => {
+    if (salvando || !temAlteracoesPendentes) return;
+    setCanteiros(canteirosServidor);
+    setDimensoesTerreno(terrenoServidor);
+    setCanteiroSelecionadoId((atual) =>
+      atual && canteirosServidor.some((c) => c.id === atual)
+        ? atual
+        : canteirosServidor[0]?.id ?? null,
+    );
+    setErroOperacao(null);
+    setConflitoVersao(false);
+    exibirFeedback('Alterações descartadas.');
   };
 
-  const handleRestaurarPadrao = () => {
-    const padrao = canteiroLayoutService.redefinirLayoutPadrao();
-    setCanteiros(padrao);
-    setDimensoesTerreno(canteiroLayoutService.obterDimensoesTerreno());
-    setCanteiroSelecionadoId(padrao[0]?.id || null);
-    setModalRestaurar(false);
-    exibirFeedback('Layout padrão e medidas originais da UEP restaurados.');
+  const handleSalvarTudo = async () => {
+    if (salvando || carregando) return;
+    if (!temAlteracoesPendentes) {
+      exibirFeedback('Nenhuma alteração pendente.');
+      return;
+    }
+
+    setSalvando(true);
+    setErroOperacao(null);
+    setConflitoVersao(false);
+
+    let servidorAtual = [...canteirosServidor];
+    let listaAtual = [...canteiros];
+    let terrenoSrvAtual = terrenoServidor;
+    let terrenoLocalAtual = dimensoesTerreno;
+    let selecionadoAtual = canteiroSelecionadoId;
+
+    const sincronizarEstados = () => {
+      setCanteirosServidor(servidorAtual);
+      setCanteiros(listaAtual);
+      setTerrenoServidor(terrenoSrvAtual);
+      setDimensoesTerreno(terrenoLocalAtual);
+      setCanteiroSelecionadoId(selecionadoAtual);
+    };
+
+    try {
+      // 1. Desativar canteiros removidos primeiro (libera códigos únicos antes de edições/criações)
+      for (const alvo of alteracoesPendentes.paraExcluir) {
+        await canteiroLayoutService.removerCanteiro(alvo.id, alvo.versao ?? 0);
+        servidorAtual = servidorAtual.filter((c) => c.id !== alvo.id);
+      }
+
+      // 2. Atualizar dimensões do terreno, se modificadas
+      if (alteracoesPendentes.terrenoModificado && terrenoLocalAtual && terrenoSrvAtual) {
+        const novoTerreno = await canteiroLayoutService.atualizarDimensoesTerreno({
+          nomeArea: terrenoLocalAtual.nomeArea?.trim() || terrenoSrvAtual.nomeArea || 'UEP Olericultura',
+          largura: Number(terrenoLocalAtual.largura.toFixed(2)),
+          comprimento: Number(terrenoLocalAtual.comprimento.toFixed(2)),
+          espacamentoGrade: terrenoLocalAtual.espacamentoGrade ?? 0.5,
+          tipoFormato: terrenoLocalAtual.tipoFormato ?? 'retangular',
+          versao: terrenoSrvAtual.versao,
+        });
+        terrenoSrvAtual = novoTerreno;
+        terrenoLocalAtual = novoTerreno;
+      }
+
+      // 3. Atualizar canteiros existentes modificados
+      for (const item of alteracoesPendentes.paraAtualizar) {
+        const orig = servidorAtual.find((c) => c.id === item.id);
+        const atualizado = await canteiroLayoutService.atualizarCanteiro(item.id, {
+          codigo: item.codigo,
+          nome: item.nome,
+          tipo: item.tipo,
+          setor: item.setor || null,
+          posicao: item.posicao,
+          versao: orig?.versao ?? item.versao ?? 0,
+        });
+        servidorAtual = servidorAtual.map((c) => (c.id === atualizado.id ? atualizado : c));
+        listaAtual = listaAtual.map((c) => (c.id === atualizado.id ? atualizado : c));
+      }
+
+      // 4. Criar novos canteiros adicionados ou duplicados
+      for (const novo of alteracoesPendentes.paraCriar) {
+        const criado = await canteiroLayoutService.adicionarCanteiro({
+          codigo: novo.codigo,
+          nome: novo.nome,
+          tipo: novo.tipo,
+          setor: novo.setor || null,
+          posicao: novo.posicao,
+        });
+        servidorAtual = [...servidorAtual, criado];
+        listaAtual = listaAtual.map((c) => (c.id === novo.id ? criado : c));
+        if (selecionadoAtual === novo.id) {
+          selecionadoAtual = criado.id;
+        }
+      }
+
+      sincronizarEstados();
+      exibirFeedback('Alterações salvas com sucesso!');
+    } catch (err: unknown) {
+      sincronizarEstados();
+      tratarErroMutacao(err);
+    } finally {
+      setSalvando(false);
+    }
   };
 
   const canteirosFiltrados = useMemo(() => {
@@ -391,12 +745,54 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
         c.codigo.toLowerCase().includes(termo) ||
         c.nome.toLowerCase().includes(termo) ||
         c.cultura.toLowerCase().includes(termo) ||
-        c.setor.toLowerCase().includes(termo)
+        c.setor.toLowerCase().includes(termo),
     );
   }, [canteiros, busca]);
 
+  if (acessoBloqueado) {
+    return (
+      <div className="min-h-screen bg-[#f5f8f3] text-slate-800 font-sans">
+        <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-emerald-950/10 bg-white/95 px-4 backdrop-blur-md sm:px-6 shadow-xs">
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen(true)}
+            aria-label="Abrir menu do sistema"
+            className="group flex h-10 items-center gap-2 rounded-2xl bg-[#27633b] px-3.5 text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] transition cursor-pointer"
+          >
+            <Menu className="h-4 w-4" />
+            <span className="text-xs font-bold tracking-wider uppercase">Menu</span>
+          </button>
+          <Button type="button" variant="secondary" size="sm" onClick={() => navigate('/mapa')}>
+            Voltar ao Mapa
+          </Button>
+        </header>
+
+        <main className="mx-auto max-w-2xl p-6 sm:p-10">
+          <div
+            role="alert"
+            className="rounded-3xl border border-amber-300 bg-white p-8 shadow-sm text-center space-y-4"
+          >
+            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-700">
+              <ShieldAlert className="h-7 w-7" />
+            </div>
+            <h1 className="text-xl font-extrabold text-slate-900">
+              Edição de Layout Restrita à UEP Olericultura
+            </h1>
+            <p className="text-sm text-slate-600 leading-relaxed">{acessoBloqueado}</p>
+            <div className="pt-2">
+              <Button type="button" variant="primary" size="md" onClick={() => navigate('/mapa')}>
+                Voltar ao Mapa da UEP
+              </Button>
+            </div>
+          </div>
+        </main>
+        <TerrariumMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
+      </div>
+    );
+  }
+
   return (
-    <div className="min-h-screen bg-[#f4f1e7] text-slate-800 font-sans pb-12 select-none">
+    <div className="min-h-screen bg-[#f5f8f3] text-slate-800 font-sans pb-12 select-none">
       {/* Top Header */}
       <header className="sticky top-0 z-30 flex h-16 items-center justify-between border-b border-emerald-950/10 bg-white/95 px-4 backdrop-blur-md sm:px-6 shadow-xs">
         <div className="flex items-center gap-3">
@@ -419,9 +815,6 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                 Planta Baixa Interativa
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">
-              Clique e arraste os canteiros no terreno &bull; O sistema calcula as coordenadas automaticamente
-            </p>
           </div>
         </div>
 
@@ -452,15 +845,40 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
             </button>
           </div>
 
+          {temAlteracoesPendentes && (
+            <Button
+              type="button"
+              variant="secondary"
+              size="sm"
+              onClick={handleDescartarAlteracoes}
+              disabled={carregando || salvando}
+              leftIcon={<Undo2 className="h-3.5 w-3.5" />}
+              title="Descartar alterações não salvas"
+            >
+              <span className="hidden md:inline">Descartar</span>
+            </Button>
+          )}
+
           <Button
             type="button"
-            variant="secondary"
+            variant={temAlteracoesPendentes ? 'primary' : 'secondary'}
             size="sm"
-            onClick={() => setModalRestaurar(true)}
-            leftIcon={<RotateCcw className="h-3.5 w-3.5" />}
-            title="Restaurar layout original da UEP"
+            onClick={() => void handleSalvarTudo()}
+            disabled={carregando || salvando || !temAlteracoesPendentes}
+            isLoading={salvando}
+            leftIcon={<Save className="h-3.5 w-3.5" />}
+            title={
+              temAlteracoesPendentes
+                ? 'Salvar alterações pendentes do layout'
+                : 'Nenhuma alteração pendente para salvar'
+            }
           >
-            <span className="hidden md:inline">Restaurar Padrão</span>
+            <span className="inline-flex items-center gap-1.5">
+              <span>Salvar</span>
+              {temAlteracoesPendentes && (
+                <span className="h-2 w-2 rounded-full bg-[#9ec24b]" aria-hidden="true" />
+              )}
+            </span>
           </Button>
 
           <Button
@@ -468,6 +886,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
             variant="primary"
             size="sm"
             onClick={handleAdicionarCanteiroFacil}
+            disabled={carregando || salvando || !dimensoesTerreno}
             leftIcon={<Plus className="h-4 w-4" />}
           >
             Adicionar Canteiro
@@ -477,35 +896,82 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
 
       {/* Main Studio Area */}
       <main className="mx-auto max-w-7xl p-4 sm:p-6 lg:p-8 space-y-4">
-        {/* Notificação Flutuante de Sucesso */}
+        {/* Notificação de Sucesso */}
         {mensagemSucesso && (
-          <div className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-950 flex items-center gap-2 shadow-xs animate-in fade-in">
+          <div
+            role="status"
+            className="rounded-2xl border border-emerald-300 bg-emerald-50 px-4 py-3 text-xs font-semibold text-emerald-950 flex items-center gap-2 shadow-xs animate-in fade-in"
+          >
             <CheckCircle2 className="h-4 w-4 text-[#27633b] shrink-0" />
             <span>{mensagemSucesso}</span>
           </div>
         )}
 
-        {modoVisualizacao === 'mapa2d' ? (
+        {/* Notificação de Erro / Conflito 409 */}
+        {erroOperacao && (
+          <div
+            role="alert"
+            className="rounded-2xl border border-red-300 bg-red-50 px-4 py-3 text-xs font-semibold text-red-900 flex flex-wrap items-center justify-between gap-3 shadow-xs"
+          >
+            <div className="flex items-center gap-2">
+              <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
+              <span>{erroOperacao}</span>
+            </div>
+            {conflitoVersao && (
+              <Button
+                type="button"
+                variant="secondary"
+                size="sm"
+                onClick={() => void carregarDoServidor()}
+                leftIcon={<RefreshCw className="h-3.5 w-3.5" />}
+              >
+                Recarregar layout atual
+              </Button>
+            )}
+          </div>
+        )}
+
+        {carregando ? (
+          <div
+            role="status"
+            className="rounded-3xl border border-stone-200 bg-white p-14 text-center shadow-sm"
+          >
+            <div className="mx-auto h-9 w-9 animate-spin rounded-full border-4 border-[#27633b] border-t-transparent" />
+            <p className="mt-3 text-sm font-semibold text-slate-600">
+              Carregando layout dos canteiros do servidor...
+            </p>
+          </div>
+        ) : erroCarga ? (
+          <div
+            role="alert"
+            className="rounded-3xl border border-red-200 bg-white p-10 text-center shadow-sm space-y-3"
+          >
+            <AlertCircle className="mx-auto h-8 w-8 text-red-500" />
+            <p className="text-sm font-bold text-red-900">{erroCarga}</p>
+            <Button type="button" variant="secondary" size="sm" onClick={() => void carregarDoServidor()}>
+              Tentar novamente
+            </Button>
+          </div>
+        ) : modoVisualizacao === 'mapa2d' ? (
           /* ======================================================== */
-          /* MODO STUDIO 2D: GRID INTERATIVO + PAINEL LATERAL (ESTILO GARDENBOX) */
+          /* MODO STUDIO 2D: MAPA INTEGRADO À PÁGINA + PAINEL VERDE   */
           /* ======================================================== */
-          <div className="grid grid-cols-1 lg:grid-cols-12 gap-6 items-start">
-            {/* CANVAS INTERATIVO 2D DA UEP */}
-            <div className="lg:col-span-8 rounded-3xl border border-stone-300/80 bg-white p-4 sm:p-6 shadow-sm overflow-hidden flex flex-col">
-              {/* Barra de Instruções & Bússola */}
-              <div className="flex items-center justify-between pb-3 border-b border-slate-100 text-xs">
-                <div className="flex items-center gap-2 text-slate-600">
-                  <span className="flex h-6 w-6 items-center justify-center rounded-lg bg-emerald-100 text-[#27633b]">
-                    <Move className="h-3.5 w-3.5" />
-                  </span>
-                  <span className="font-semibold">
+          <div className="grid grid-cols-1 lg:grid-cols-12 gap-8 items-start">
+            {/* ÁREA DO MAPA 2D INTEGRADA DIRETAMENTE NO FUNDO DA PÁGINA */}
+            <div className="lg:col-span-8 flex flex-col">
+              {/* Barra superior de instruções e terreno direto sobre o fundo da página */}
+              <div className="flex flex-wrap items-center justify-between gap-3 pb-3 border-b border-[#225430]/15 text-xs">
+                <div className="flex items-center gap-2 text-[#1f4229]">
+                  <Move className="h-4 w-4 text-[#27633b] shrink-0" />
+                  <span className="font-medium">
                     Clique em um canteiro e <strong>arraste</strong> para reposicioná-lo na grade
                   </span>
                 </div>
 
-                <div className="flex items-center gap-2">
+                {dimensoesTerreno && (
                   <button
                     type="button"
+                    disabled={salvando}
                     onClick={() => {
                       setFormTerrenoLargura(dimensoesTerreno.largura.toString());
                       setFormTerrenoComprimento(dimensoesTerreno.comprimento.toString());
@@ -514,25 +980,25 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                       setModalTerrenoAberto(true);
                     }}
                     aria-label="Configurar tamanho real do terreno"
-                    className="flex items-center gap-1.5 rounded-full bg-emerald-50 px-3 py-1 text-xs font-bold text-emerald-900 border border-emerald-900/15 hover:bg-emerald-100 hover:scale-105 active:scale-95 transition cursor-pointer shadow-2xs"
+                    className="inline-flex items-center gap-2 rounded-full bg-[#225430]/10 px-3.5 py-1.5 text-xs font-bold text-[#1b4426] hover:bg-[#225430]/15 transition cursor-pointer disabled:opacity-50"
                     title="Configurar dimensões reais do terreno"
                   >
-                    <Ruler className="h-3.5 w-3.5 text-[#27633b]" />
+                    <Ruler className="h-3.5 w-3.5 text-[#225430]" />
                     <span>
-                      Terreno: {dimensoesTerreno.largura}m &times; {dimensoesTerreno.comprimento}m ({areaTotalTerreno} m&sup2;)
+                      Terreno: {dimensoesTerreno.largura}m &times; {dimensoesTerreno.comprimento}m (
+                      {areaTotalTerreno} m&sup2;)
                     </span>
-                    <span className="text-[10px] uppercase font-black tracking-wider text-[#27633b] bg-white px-1.5 py-0.5 rounded-md border border-emerald-900/10 ml-0.5">
+                    <span className="text-[10px] uppercase font-extrabold tracking-wider text-[#225430] underline underline-offset-2 ml-0.5">
                       Editar
                     </span>
                   </button>
-                </div>
+                )}
               </div>
 
-              {/* Viewport SVG com Zoom e Drag */}
-              <div className="relative mt-4 w-full h-[620px] bg-[#eef3ea] rounded-2xl border border-emerald-900/10 overflow-hidden cursor-crosshair">
-                {/* Marcador da Entrada Principal */}
-                <div className="pointer-events-none absolute bottom-3.5 inset-x-0 flex justify-center z-10">
-                  <span className="rounded-full bg-white/95 px-4 py-1 text-[11px] font-black uppercase tracking-wider text-emerald-950 shadow-xs border border-emerald-900/15 flex items-center gap-2 backdrop-blur-xs">
+              {/* Viewport SVG diretamente integrado ao fundo da página (sem card externo) */}
+              <div className="relative mt-4 w-full h-[640px] cursor-crosshair">
+                <div className="pointer-events-none absolute bottom-3 inset-x-0 flex justify-center z-10">
+                  <span className="rounded-full bg-[#225430] px-4 py-1 text-[11px] font-bold uppercase tracking-wider text-[#f5f8f3] shadow-sm flex items-center gap-2">
                     <span>&darr;</span>
                     <span>Entrada Principal</span>
                   </span>
@@ -546,7 +1012,6 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                   onPointerUp={handlePointerUpSvg}
                 >
                   <defs>
-                    {/* Padrão de Grade Quadriculada em Metros (1m x 1m) */}
                     <pattern id="grid-1m" width="1" height="1" patternUnits="userSpaceOnUse">
                       <path d="M 1 0 L 0 0 0 1" fill="none" stroke="#d5e2cd" strokeWidth="0.04" />
                     </pattern>
@@ -556,57 +1021,52 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                     </pattern>
                   </defs>
 
-                  {/* Fundo do Terreno */}
                   <rect
                     x={viewBoxX}
                     y={viewBoxZ}
                     width={viewBoxWidth}
                     height={viewBoxHeight}
-                    fill="#f7f6f0"
+                    fill="#f5f8f3"
                   />
 
-                  {/* Delimitação Perimetral Tracejada da UEP */}
                   <rect
-                    x={TERRENO_X_MIN}
-                    y={TERRENO_Z_MIN}
-                    width={dimensoesTerreno.largura}
-                    height={dimensoesTerreno.comprimento}
+                    x={origemX}
+                    y={origemZ}
+                    width={larguraTerreno}
+                    height={comprimentoTerreno}
                     rx="1.5"
                     fill="url(#grid-5m)"
-                    stroke="#27633b"
+                    stroke="#225430"
                     strokeWidth="0.32"
                     strokeDasharray="1.2 0.8"
                   />
 
-                  {/* Rótulo de Dimensão no Topo do Terreno */}
                   <text
-                    x={TERRENO_X_MIN + dimensoesTerreno.largura / 2}
-                    y={TERRENO_Z_MIN - 0.9}
+                    x={origemX + larguraTerreno / 2}
+                    y={origemZ - 0.9}
                     textAnchor="middle"
                     dominantBaseline="central"
-                    fill="#27633b"
+                    fill="#225430"
                     fontSize="0.9"
                     fontWeight="bold"
                   >
-                    Largura Real do Terreno: {dimensoesTerreno.largura}m
+                    Largura Real do Terreno: {larguraTerreno}m
                   </text>
 
-                  {/* Caminho Central / Corredor Principal */}
                   <rect
                     x="-0.8"
-                    y={TERRENO_Z_MIN + 1}
+                    y={origemZ + 1}
                     width="1.6"
-                    height={Math.max(20, dimensoesTerreno.comprimento - 3)}
+                    height={Math.max(20, comprimentoTerreno - 3)}
                     fill="#ded7c5"
                     opacity="0.85"
                     rx="0.3"
                   />
 
-                  {/* Elementos da UEP (Infraestruturas e Canteiros) */}
                   {canteiros.map((canteiro) => {
                     const isSelecionado = canteiro.id === canteiroSelecionadoId;
                     const isArrastando = canteiro.id === arrastandoId;
-                    const isInfra = canteiro.tipo !== 'hortalica' && canteiro.tipo !== 'medicinal';
+                    const isInfra = isTipoInfraestrutura(canteiro.tipo);
 
                     const { x, z, largura, comprimento, rotacao } = canteiro.posicao;
                     const rectX = x - largura / 2;
@@ -622,21 +1082,21 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                           isInfra ? 'cursor-pointer' : 'cursor-grab active:cursor-grabbing'
                         }`}
                       >
-                        {/* Caixa do Canteiro */}
                         <rect
                           x={rectX}
                           y={rectZ}
                           width={largura}
                           height={comprimento}
                           rx={0.25}
-                          fill={isInfra ? '#475569' : isSelecionado ? '#27633b' : '#654321'}
-                          stroke={isSelecionado ? '#22c55e' : isInfra ? '#334155' : '#452a15'}
+                          fill={isInfra ? '#475569' : isSelecionado ? '#225430' : '#654321'}
+                          stroke={isSelecionado ? '#8eb841' : isInfra ? '#334155' : '#452a15'}
                           strokeWidth={isSelecionado ? 0.35 : 0.12}
                           opacity={isArrastando ? 0.85 : 1}
-                          filter={isSelecionado ? 'drop-shadow(0px 0px 0.5px rgba(34,197,94,0.8))' : undefined}
+                          filter={
+                            isSelecionado ? 'drop-shadow(0px 0px 0.5px rgba(142,184,65,0.85))' : undefined
+                          }
                         />
 
-                        {/* Solo Interno do Canteiro */}
                         {!isInfra && (
                           <rect
                             x={rectX + 0.15}
@@ -648,7 +1108,6 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                           />
                         )}
 
-                        {/* Rótulo de Identificação (Código) */}
                         <text
                           x={x}
                           y={z}
@@ -668,209 +1127,138 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                 </svg>
               </div>
 
-              {/* Legenda do Mapa */}
-              <div className="mt-4 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-500 pt-2 border-t border-slate-100">
-                <div className="flex items-center gap-4">
+              {/* Legenda limpa diretamente sobre o fundo da página */}
+              <div className="mt-3 flex flex-wrap items-center justify-between gap-4 text-xs text-slate-600 pt-3 border-t border-[#225430]/15">
+                <div className="flex flex-wrap items-center gap-5">
                   <div className="flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded-md bg-[#654321]" />
+                    <span className="h-3 w-3 rounded-sm bg-[#654321]" />
                     <span>Canteiros de Cultivo</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded-md bg-[#27633b] ring-2 ring-emerald-400" />
+                    <span className="h-3 w-3 rounded-sm bg-[#225430] ring-2 ring-[#8eb841]" />
                     <span>Canteiro Selecionado</span>
                   </div>
                   <div className="flex items-center gap-1.5">
-                    <span className="h-3 w-3 rounded-md bg-[#475569]" />
+                    <span className="h-3 w-3 rounded-sm bg-[#475569]" />
                     <span>Apoio / Infraestrutura</span>
                   </div>
                 </div>
 
-                <div className="text-[11px] text-slate-400">
-                  Total renderizado: <strong>{canteiros.length} elementos</strong>
+                <div className="text-[11px] text-slate-500">
+                  Total renderizado: <strong className="text-[#1f4229]">{canteiros.length} elementos</strong>
                 </div>
               </div>
             </div>
 
-            {/* PAINEL LATERAL DE PROPRIEDADES (INSPECTOR DE OBJETO) */}
-            <div className="lg:col-span-4 rounded-3xl border border-stone-300/80 bg-white p-5 sm:p-6 shadow-sm space-y-5">
+            {/* PAINEL LATERAL VERDE (ORGÂNICO, CLEAN, SEM SUB-CARDS INTERNOS) */}
+            <aside className="lg:col-span-4 rounded-3xl bg-gradient-to-b from-[#255934] to-[#1b4326] p-6 sm:p-7 text-[#f7f6f0] shadow-xl shadow-[#1b4326]/20 lg:sticky lg:top-22">
               {canteiroSelecionado ? (
-                <>
-                  <div className="border-b border-slate-100 pb-4">
+                <div className="space-y-6">
+                  {/* Cabeçalho do elemento selecionado */}
+                  <div className="border-b border-white/15 pb-5">
                     <div className="flex items-center justify-between gap-2">
-                      <span className="rounded-xl bg-[#27633b] px-3 py-1 font-mono text-sm font-black text-white shadow-xs">
+                      <span className="inline-flex items-center rounded-lg bg-[#9ec24b] px-3 py-1 font-mono text-xs font-black tracking-wide text-[#14331d]">
                         {canteiroSelecionado.codigo}
                       </span>
-                      <span
-                        style={{
-                          backgroundColor: `${canteiroSelecionado.statusColor}18`,
-                          color: canteiroSelecionado.statusColor,
-                        }}
-                        className="rounded-full px-2.5 py-1 text-[11px] font-bold"
-                      >
+                      <span className="text-[11px] font-semibold uppercase tracking-wider text-[#d7e6b7]">
                         {canteiroSelecionado.statusLabel}
                       </span>
                     </div>
 
-                    <h3 className="mt-2 text-base font-extrabold text-slate-900">
+                    <h3 className="mt-3 text-xl font-extrabold tracking-tight text-white">
                       {canteiroSelecionado.nome}
                     </h3>
-                    <p className="text-xs font-semibold text-emerald-800">
-                      {canteiroSelecionado.cultura}
+                    <p className="mt-0.5 text-xs font-medium text-[#d7e6b7]/90">
+                      {canteiroSelecionado.cultura} &bull; Versão{' '}
+                      <strong className="text-white">v{canteiroSelecionado.versao ?? 0}</strong>
                     </p>
                   </div>
 
-                  {/* Coordenadas Calculadas Automaticamente pelo Sistema */}
-                  <div className="rounded-2xl bg-emerald-50/80 p-4 border border-emerald-100 space-y-2">
-                    <div className="flex items-center justify-between text-xs">
-                      <span className="font-bold text-[#174b32] uppercase tracking-wider flex items-center gap-1.5">
-                        <Sparkles className="h-3.5 w-3.5 text-[#27633b]" />
-                        Coordenadas 3D Automáticas:
-                      </span>
-                    </div>
-                    <div className="grid grid-cols-2 gap-2 text-center pt-1">
-                      <div className="rounded-xl bg-white p-2 border border-emerald-200/60">
-                        <span className="text-[10px] font-bold text-slate-400 block">Posição X (Leste-Oeste)</span>
-                        <span className="font-mono text-sm font-black text-slate-800">
-                          {canteiroSelecionado.posicao.x} m
-                        </span>
-                      </div>
-                      <div className="rounded-xl bg-white p-2 border border-emerald-200/60">
-                        <span className="text-[10px] font-bold text-slate-400 block">Posição Z (Norte-Sul)</span>
-                        <span className="font-mono text-sm font-black text-slate-800">
-                          {canteiroSelecionado.posicao.z} m
-                        </span>
-                      </div>
-                    </div>
-                    <p className="text-[10px] text-emerald-800/80 text-center leading-tight pt-1">
-                      Você não precisa digitar nada: ao arrastar o canteiro no mapa, esses valores são recalculados sozinhos!
-                    </p>
-                  </div>
-
-                  {/* Ajuste Rápido de Dimensões e Orientação */}
-                  <div className="space-y-3 pt-1">
-                    <span className="text-xs font-bold text-slate-700 block uppercase tracking-wider">
-                      Dimensões Físicas no Terreno
+                  {/* Coordenadas 3D diretamente sobre o card verde (sem sub-cards) */}
+                  <div className="border-b border-white/15 pb-5 space-y-3">
+                    <span className="text-[11px] font-bold uppercase tracking-widest text-[#d7e6b7] flex items-center gap-1.5">
+                      <Sparkles className="h-3.5 w-3.5 text-[#9ec24b]" />
+                      Coordenadas 3D Automáticas
                     </span>
 
-                    {/* Largura */}
-                    <div className="flex items-center justify-between rounded-2xl bg-stone-50 p-2.5 border border-stone-200">
+                    <div className="grid grid-cols-2 gap-6 pt-1">
                       <div>
-                        <span className="text-xs font-semibold text-slate-700 block">Largura</span>
-                        <span className="font-mono text-xs text-slate-400 font-bold">
-                          {canteiroSelecionado.posicao.largura} metros
+                        <span className="text-[11px] text-white/65 block">Posição X (Leste-Oeste)</span>
+                        <span className="mt-0.5 block font-mono text-2xl font-extrabold text-white">
+                          {canteiroSelecionado.posicao.x} <span className="text-sm font-semibold text-white/70">m</span>
                         </span>
                       </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => handleAjustarMedida('largura', -0.2)}
-                          className="h-7 w-7 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <button
-                          onClick={() => handleAjustarMedida('largura', 0.2)}
-                          className="h-7 w-7 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                        >
-                          +
-                        </button>
+                      <div className="border-l border-white/15 pl-5">
+                        <span className="text-[11px] text-white/65 block">Posição Z (Norte-Sul)</span>
+                        <span className="mt-0.5 block font-mono text-2xl font-extrabold text-white">
+                          {canteiroSelecionado.posicao.z} <span className="text-sm font-semibold text-white/70">m</span>
+                        </span>
                       </div>
                     </div>
 
-                    {/* Comprimento */}
-                    <div className="flex items-center justify-between rounded-2xl bg-stone-50 p-2.5 border border-stone-200">
-                      <div>
-                        <span className="text-xs font-semibold text-slate-700 block">Comprimento</span>
-                        <span className="font-mono text-xs text-slate-400 font-bold">
-                          {canteiroSelecionado.posicao.comprimento} metros
-                        </span>
-                      </div>
-                      <div className="flex items-center gap-1.5">
-                        <button
-                          onClick={() => handleAjustarMedida('comprimento', -0.5)}
-                          className="h-7 w-7 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                        >
-                          -
-                        </button>
-                        <button
-                          onClick={() => handleAjustarMedida('comprimento', 0.5)}
-                          className="h-7 w-7 rounded-lg bg-white border border-slate-200 font-bold text-slate-700 hover:bg-slate-100 flex items-center justify-center cursor-pointer"
-                        >
-                          +
-                        </button>
-                      </div>
-                    </div>
-
-                    {/* Área total */}
-                    <div className="flex items-center justify-between px-3 text-xs text-slate-500 font-medium">
-                      <span>Área cultivável:</span>
-                      <span className="font-mono font-bold text-[#27633b]">
-                        {canteiroSelecionado.areaM2} m²
-                      </span>
-                    </div>
+                    <p className="text-[11px] text-white/60 leading-relaxed">
+                      Arraste diretamente no mapa para reposicionar e clique em Salvar para confirmar.
+                    </p>
                   </div>
 
-                  {/* Ações com o Canteiro Selecionado */}
-                  <div className="pt-2 border-t border-slate-100 space-y-2">
-                    <div className="grid grid-cols-2 gap-2">
-                      <Button
+                  {/* Ações limpas */}
+                  <div className="space-y-2.5">
+                    <div className="grid grid-cols-2 gap-2.5">
+                      <button
                         type="button"
-                        variant="secondary"
-                        size="sm"
+                        disabled={salvando}
                         onClick={handleGirar90Graus}
-                        leftIcon={<RotateCw className="h-3.5 w-3.5" />}
                         title="Girar o canteiro em 90 graus"
-                        fullWidth
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition cursor-pointer disabled:opacity-40"
                       >
-                        Girar 90°
-                      </Button>
+                        <RotateCw className="h-3.5 w-3.5" />
+                        <span>Girar 90°</span>
+                      </button>
 
-                      <Button
+                      <button
                         type="button"
-                        variant="secondary"
-                        size="sm"
+                        disabled={salvando || isTipoInfraestrutura(canteiroSelecionado.tipo)}
                         onClick={handleDuplicarSelecionado}
-                        leftIcon={<Copy className="h-3.5 w-3.5" />}
                         title="Duplicar canteiro ao lado"
-                        fullWidth
+                        className="inline-flex items-center justify-center gap-1.5 rounded-xl border border-white/25 bg-white/10 px-3 py-2.5 text-xs font-bold text-white hover:bg-white/20 transition cursor-pointer disabled:opacity-40 disabled:cursor-not-allowed"
                       >
-                        Duplicar
-                      </Button>
+                        <Copy className="h-3.5 w-3.5" />
+                        <span>Duplicar</span>
+                      </button>
                     </div>
 
-                    <Button
+                    <button
                       type="button"
-                      variant="outline"
-                      size="sm"
+                      disabled={salvando}
                       onClick={() => abrirModalEditarDetalhes(canteiroSelecionado)}
-                      leftIcon={<Settings className="h-3.5 w-3.5" />}
-                      fullWidth
+                      className="inline-flex w-full items-center justify-center gap-2 rounded-xl bg-[#9ec24b] px-4 py-2.5 text-xs font-extrabold text-[#14331d] hover:bg-[#b0d45e] transition cursor-pointer disabled:opacity-50 shadow-sm"
                     >
-                      Editar Dados Agronômicos
-                    </Button>
+                      <Settings className="h-3.5 w-3.5" />
+                      <span>Editar</span>
+                    </button>
 
-                    {canteiroSelecionado.tipo === 'hortalica' && (
-                      <Button
+                    {!isTipoInfraestrutura(canteiroSelecionado.tipo) && (
+                      <button
                         type="button"
-                        variant="danger"
-                        size="sm"
+                        disabled={salvando}
                         onClick={() => setCanteiroParaExcluir(canteiroSelecionado)}
-                        leftIcon={<Trash2 className="h-3.5 w-3.5" />}
-                        fullWidth
+                        className="inline-flex w-full items-center justify-center gap-2 rounded-xl border border-red-300/40 bg-red-500/20 px-4 py-2.5 text-xs font-bold text-red-100 hover:bg-red-500/35 transition cursor-pointer disabled:opacity-50"
                       >
-                        Excluir Canteiro
-                      </Button>
+                        <Trash2 className="h-3.5 w-3.5" />
+                        <span>Excluir Canteiro</span>
+                      </button>
                     )}
                   </div>
-                </>
+                </div>
               ) : (
-                <div className="py-12 text-center text-slate-400">
-                  <Compass className="mx-auto h-12 w-12 text-slate-300" />
-                  <p className="mt-2 text-xs font-semibold">
+                <div className="py-16 text-center text-white/70">
+                  <Compass className="mx-auto h-12 w-12 text-[#9ec24b]/80" />
+                  <p className="mt-3 text-xs font-semibold">
                     Clique em um canteiro no mapa para inspecionar e editar
                   </p>
                 </div>
               )}
-            </div>
+            </aside>
           </div>
         ) : (
           /* ======================================================== */
@@ -907,20 +1295,27 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
 
                     <div className="mt-3 rounded-2xl bg-stone-50 p-2.5 text-[11px] space-y-1 text-slate-600">
                       <div>
-                        Dimensões: <strong>{c.posicao.largura}m &times; {c.posicao.comprimento}m ({c.areaM2}m²)</strong>
+                        Dimensões:{' '}
+                        <strong>
+                          {c.posicao.largura}m &times; {c.posicao.comprimento}m ({c.areaM2}m²)
+                        </strong>
                       </div>
                       <div>
-                        Coordenadas: <strong>X={c.posicao.x}m, Z={c.posicao.z}m</strong>
+                        Coordenadas:{' '}
+                        <strong>
+                          X={c.posicao.x}m, Z={c.posicao.z}m
+                        </strong>
                       </div>
                     </div>
                   </div>
 
                   <div className="mt-4 pt-3 border-t border-slate-100 flex items-center justify-between gap-2">
-                    {c.tipo === 'hortalica' ? (
+                    {!isTipoInfraestrutura(c.tipo) ? (
                       <Button
                         type="button"
                         variant="danger"
                         size="sm"
+                        disabled={salvando}
                         onClick={() => setCanteiroParaExcluir(c)}
                         leftIcon={<TerrariumIcons.Excluir className="h-3.5 w-3.5" />}
                         title={`Excluir canteiro ${c.codigo}`}
@@ -948,6 +1343,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                         type="button"
                         variant="outline"
                         size="sm"
+                        disabled={salvando}
                         onClick={() => abrirModalEditarDetalhes(c)}
                         leftIcon={<TerrariumIcons.Editar className="h-3.5 w-3.5" />}
                       >
@@ -962,7 +1358,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
         )}
       </main>
 
-      {/* Modal: Editar Informações Agronômicas */}
+      {/* Modal: Editar Propriedades de Layout do Canteiro */}
       {modalEditarAberto && (
         <div
           role="dialog"
@@ -972,7 +1368,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
           <div className="w-full max-w-lg rounded-3xl bg-white p-6 shadow-2xl sm:p-7 max-h-[90vh] overflow-y-auto">
             <div className="flex items-center justify-between border-b border-slate-100 pb-3">
               <h3 className="text-base font-extrabold text-slate-900">
-                Editar Dados do Canteiro {formCodigo}
+                Editar Layout do Canteiro {formCodigo}
               </h3>
               <button
                 type="button"
@@ -985,7 +1381,10 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
 
             <form onSubmit={handleSalvarDetalhes} className="mt-4 space-y-3.5">
               {erroForm && (
-                <div className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2">
+                <div
+                  role="alert"
+                  className="rounded-xl border border-red-200 bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2"
+                >
                   <AlertCircle className="h-4 w-4 shrink-0" />
                   <span>{erroForm}</span>
                 </div>
@@ -1014,30 +1413,28 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
               </div>
 
               <div className="grid grid-cols-2 gap-3">
-                <div>
-                  <label className="block text-xs font-bold text-slate-700">Cultura Plantada</label>
+                {!isTipoInfraestrutura(canteiroSelecionado?.tipo) && (
+                  <div>
+                    <label className="block text-xs font-bold text-slate-700">Tipo</label>
+                    <select
+                      value={formTipo}
+                      onChange={(e) => setFormTipo(e.target.value as TipoSetor)}
+                      className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#27633b] focus:outline-hidden bg-white"
+                    >
+                      <option value="hortalica">Hortaliça</option>
+                      <option value="medicinal">Plantas Medicinais</option>
+                    </select>
+                  </div>
+                )}
+                <div className={isTipoInfraestrutura(canteiroSelecionado?.tipo) ? 'col-span-2' : ''}>
+                  <label className="block text-xs font-bold text-slate-700">Setor</label>
                   <input
                     type="text"
-                    value={formCultura}
-                    onChange={(e) => setFormCultura(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#27633b] focus:outline-hidden"
-                  />
-                </div>
-                <div>
-                  <label className="block text-xs font-bold text-slate-700">Setor</label>
-                  <select
                     value={formSetor}
                     onChange={(e) => setFormSetor(e.target.value)}
-                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#27633b] focus:outline-hidden bg-white"
-                  >
-                    <option value="Hortaliças Folhosas">Hortaliças Folhosas</option>
-                    <option value="Raízes e Tubérculos">Raízes e Tubérculos</option>
-                    <option value="Brássicas">Brássicas</option>
-                    <option value="Cucurbitáceas">Cucurbitáceas</option>
-                    <option value="Frutos Solanáceas">Frutos Solanáceas</option>
-                    <option value="Condimentares e Folhosas">Condimentares</option>
-                    <option value="Plantas Medicinais">Plantas Medicinais</option>
-                  </select>
+                    placeholder="Ex: Hortaliças Folhosas"
+                    className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#27633b] focus:outline-hidden"
+                  />
                 </div>
               </div>
 
@@ -1048,6 +1445,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                     type="number"
                     step="0.1"
                     min="0.5"
+                    max="50"
                     value={formLargura}
                     onChange={(e) => setFormLargura(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono font-bold focus:border-[#27633b] focus:outline-hidden"
@@ -1059,6 +1457,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                     type="number"
                     step="0.1"
                     min="0.5"
+                    max="100"
                     value={formComprimento}
                     onChange={(e) => setFormComprimento(e.target.value)}
                     className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs font-mono font-bold focus:border-[#27633b] focus:outline-hidden"
@@ -1066,15 +1465,9 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                 </div>
               </div>
 
-              <div>
-                <label className="block text-xs font-bold text-slate-700">Turma Responsável</label>
-                <input
-                  type="text"
-                  value={formTurma}
-                  onChange={(e) => setFormTurma(e.target.value)}
-                  className="mt-1 w-full rounded-xl border border-slate-200 px-3 py-2 text-xs focus:border-[#27633b] focus:outline-hidden"
-                />
-              </div>
+              <p className="text-[11px] text-slate-500">
+                Os dados de cultivo, turma e avaliações permanecem preservados na Ficha de Campo do canteiro.
+              </p>
 
               <div className="flex gap-2 pt-3">
                 <Button
@@ -1082,12 +1475,13 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                   variant="secondary"
                   size="md"
                   fullWidth
+                  disabled={salvando}
                   onClick={() => setModalEditarAberto(false)}
                 >
                   Cancelar
                 </Button>
                 <Button type="submit" variant="primary" size="md" fullWidth>
-                  Salvar Alterações
+                  Aplicar
                 </Button>
               </div>
             </form>
@@ -1095,7 +1489,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Confirmar Exclusão de Canteiro */}
+      {/* Modal: Confirmar Desativação Lógica de Canteiro */}
       {canteiroParaExcluir && (
         <div
           role="dialog"
@@ -1111,7 +1505,8 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
               Excluir Canteiro {canteiroParaExcluir.codigo}?
             </h3>
             <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-              O canteiro <strong>{canteiroParaExcluir.nome}</strong> deixará de ser renderizado na UEP e no mapa 3D.
+              O canteiro <strong>{canteiroParaExcluir.nome}</strong> será desativado e deixará de
+              aparecer no mapa 3D. Fichas de campo, responsáveis e histórico continuam preservados.
             </p>
 
             <div className="mt-6 flex flex-col sm:flex-row gap-2">
@@ -1120,6 +1515,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                 variant="secondary"
                 size="md"
                 fullWidth
+                disabled={salvando}
                 onClick={() => setCanteiroParaExcluir(null)}
               >
                 Cancelar
@@ -1129,7 +1525,7 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                 variant="danger"
                 size="md"
                 fullWidth
-                onClick={() => handleExcluirConfirmado(canteiroParaExcluir.id)}
+                onClick={() => handleExcluirConfirmado(canteiroParaExcluir)}
               >
                 Sim, Excluir
               </Button>
@@ -1138,51 +1534,8 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
         </div>
       )}
 
-      {/* Modal: Confirmar Restauração do Layout Padrão */}
-      {modalRestaurar && (
-        <div
-          role="dialog"
-          aria-modal="true"
-          className="fixed inset-0 z-50 flex items-center justify-center bg-slate-900/60 p-4 backdrop-blur-sm animate-in fade-in"
-        >
-          <div className="w-full max-w-md rounded-3xl bg-white p-6 shadow-2xl sm:p-7 text-center">
-            <div className="mx-auto flex h-14 w-14 items-center justify-center rounded-2xl bg-amber-100 text-amber-600">
-              <RotateCcw className="h-7 w-7" />
-            </div>
-
-            <h3 className="mt-4 text-xl font-extrabold text-slate-900">
-              Restaurar Layout Original da UEP?
-            </h3>
-            <p className="mt-2 text-xs text-slate-500 leading-relaxed">
-              Todas as modificações de posições e novos canteiros serão restaurados para a planta arquitetural original.
-            </p>
-
-            <div className="mt-6 flex flex-col sm:flex-row gap-2">
-              <Button
-                type="button"
-                variant="secondary"
-                size="md"
-                fullWidth
-                onClick={() => setModalRestaurar(false)}
-              >
-                Cancelar
-              </Button>
-              <Button
-                type="button"
-                variant="primary"
-                size="md"
-                fullWidth
-                onClick={handleRestaurarPadrao}
-              >
-                Confirmar Restauração
-              </Button>
-            </div>
-          </div>
-        </div>
-      )}
-
       {/* Modal: Editar Dimensões Reais do Terreno */}
-      {modalTerrenoAberto && (
+      {modalTerrenoAberto && dimensoesTerreno && (
         <div
           role="dialog"
           aria-modal="true"
@@ -1213,7 +1566,10 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
             </div>
 
             {erroTerreno && (
-              <div className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2">
+              <div
+                role="alert"
+                className="mt-4 rounded-xl bg-red-50 p-3 text-xs text-red-700 flex items-center gap-2"
+              >
                 <AlertCircle className="h-4 w-4 shrink-0" />
                 <span>{erroTerreno}</span>
               </div>
@@ -1249,7 +1605,9 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-8 text-xs font-semibold focus:border-[#27633b] focus:outline-hidden"
                       required
                     />
-                    <span className="absolute right-3 top-2 text-xs text-slate-400 font-bold">m</span>
+                    <span className="absolute right-3 top-2 text-xs text-slate-400 font-bold">
+                      m
+                    </span>
                   </div>
                   <span className="text-[10px] text-slate-400">Ex: 32m (leste a oeste)</span>
                 </div>
@@ -1269,13 +1627,14 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                       className="w-full rounded-xl border border-slate-200 px-3 py-2 pr-8 text-xs font-semibold focus:border-[#27633b] focus:outline-hidden"
                       required
                     />
-                    <span className="absolute right-3 top-2 text-xs text-slate-400 font-bold">m</span>
+                    <span className="absolute right-3 top-2 text-xs text-slate-400 font-bold">
+                      m
+                    </span>
                   </div>
                   <span className="text-[10px] text-slate-400">Ex: 60m (norte ao sul)</span>
                 </div>
               </div>
 
-              {/* Painel de Cálculo em Tempo Real */}
               <div className="rounded-2xl bg-emerald-50/60 p-4 border border-emerald-900/10 space-y-2">
                 <div className="flex items-center justify-between text-xs font-bold text-emerald-950">
                   <span>Área Total Calculada:</span>
@@ -1294,12 +1653,11 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                   </div>
                   <div>
                     <span className="text-slate-400">Área Ocupada:</span>{' '}
-                    <strong>{areaTotalCultivada} m² ({percentualOcupado}%)</strong>
+                    <strong>
+                      {areaTotalCultivada} m² ({percentualOcupado}%)
+                    </strong>
                   </div>
                 </div>
-                <p className="text-[11px] text-emerald-800 leading-snug pt-1">
-                  💡 Aumentar as dimensões reais expande os limites do grid 2D e do mapa 3D, permitindo adicionar novos canteiros e planejar expansões físicas.
-                </p>
               </div>
 
               <div className="flex gap-2 pt-2">
@@ -1308,12 +1666,13 @@ export const ConfiguracoesLayoutPage: React.FC = () => {
                   variant="secondary"
                   size="md"
                   fullWidth
+                  disabled={salvando}
                   onClick={() => setModalTerrenoAberto(false)}
                 >
                   Cancelar
                 </Button>
                 <Button type="submit" variant="primary" size="md" fullWidth>
-                  Salvar Medidas do Terreno
+                  Aplicar Medidas
                 </Button>
               </div>
             </form>

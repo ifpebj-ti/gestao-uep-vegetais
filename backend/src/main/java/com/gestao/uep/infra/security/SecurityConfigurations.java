@@ -57,6 +57,8 @@ public class SecurityConfigurations {
     ) throws Exception {
         var csrfTokens = csrfTokenRepository(csrfCookieSecure);
         var rotasAdministrativas = PathPatternRequestMatcher.withDefaults().matcher("/api/admin/**");
+        var rotasCanteiros = PathPatternRequestMatcher.withDefaults().matcher("/api/canteiros/**");
+        var rotasOlericultura = PathPatternRequestMatcher.withDefaults().matcher("/api/olericultura/**");
         var rotasFruticultura = PathPatternRequestMatcher.withDefaults().matcher("/api/fruticultura/**");
         var rotaAuthMe = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/me");
         var rotaAuthLogout = PathPatternRequestMatcher.withDefaults().matcher("/api/auth/logout");
@@ -81,6 +83,8 @@ public class SecurityConfigurations {
                 )
                 .exceptionHandling(exceptions -> exceptions
                         .defaultAuthenticationEntryPointFor(apiErrors, rotasAdministrativas)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotasCanteiros)
+                        .defaultAuthenticationEntryPointFor(apiErrors, rotasOlericultura)
                         .defaultAuthenticationEntryPointFor(apiErrors, rotasFruticultura)
                         .defaultAuthenticationEntryPointFor(apiErrors, rotaAuthMe)
                         .defaultAuthenticationEntryPointFor(apiErrors, rotaAuthLogout)

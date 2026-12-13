@@ -10,6 +10,8 @@ import {
   QuadraPomarInput,
   QuadraPomarResponsaveisInput,
   ResponsavelPomarApi,
+  TerrenoPomarApi,
+  TerrenoPomarInput,
 } from '../types/fruticultura';
 
 export type FruticulturaConflictCode =
@@ -113,6 +115,22 @@ function assertEntityResponse<T extends { id: string }>(payload: unknown, contex
   return payload as T;
 }
 
+function assertTerrenoResponse(payload: unknown, contexto: string): TerrenoPomarApi {
+  if (
+    !payload ||
+    typeof payload !== 'object' ||
+    typeof (payload as { largura?: unknown }).largura !== 'number' ||
+    typeof (payload as { comprimento?: unknown }).comprimento !== 'number'
+  ) {
+    throw new FruticulturaInvalidResponseError(
+      `Contrato inválido em ${contexto}: dimensões do terreno ausentes.`,
+      200,
+      payload
+    );
+  }
+  return payload as TerrenoPomarApi;
+}
+
 async function executeRequest<T>(request: Promise<T>, validate?: (value: unknown) => T): Promise<T> {
   try {
     const result = await request;
@@ -123,6 +141,20 @@ async function executeRequest<T>(request: Promise<T>, validate?: (value: unknown
 }
 
 export const fruticulturaService = {
+  obterTerreno(): Promise<TerrenoPomarApi> {
+    return executeRequest(
+      apiClient.get<TerrenoPomarApi>('/fruticultura/terreno'),
+      (data) => assertTerrenoResponse(data, 'obterTerreno')
+    );
+  },
+
+  atualizarTerreno(input: TerrenoPomarInput): Promise<TerrenoPomarApi> {
+    return executeRequest(
+      apiClient.put<TerrenoPomarApi>('/fruticultura/terreno', input),
+      (data) => assertTerrenoResponse(data, 'atualizarTerreno')
+    );
+  },
+
   listarQuadras(): Promise<QuadraPomarApi[]> {
     return executeRequest(
       apiClient.get<QuadraPomarApi[]>('/fruticultura/quadras'),

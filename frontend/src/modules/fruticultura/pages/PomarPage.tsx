@@ -28,7 +28,7 @@ import {
   fruticulturaService,
   quadraApiToLayoutCompat,
 } from '../../../services/fruticulturaService';
-import { QuadraPomarLayoutCompat } from '../../../types/fruticultura';
+import { QuadraPomarLayoutCompat, TerrenoPomarApi } from '../../../types/fruticultura';
 import { ApiError } from '../../../services/apiClient';
 import { APP_CONFIG } from '../../../config/constants';
 import { useAuth } from '../../../contexts/AuthContext';
@@ -47,6 +47,7 @@ export const PomarPage: React.FC = () => {
 
   const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [quadras, setQuadras] = useState<QuadraPomarLayoutCompat[]>([]);
+  const [terreno, setTerreno] = useState<TerrenoPomarApi | null>(null);
   const [isLoading, setIsLoading] = useState(true);
   const [errorState, setErrorState] = useState<PomarErrorState | null>(null);
   const [selectedQuadraId, setSelectedQuadraId] = useState<string | null>(null);
@@ -61,17 +62,28 @@ export const PomarPage: React.FC = () => {
     [quadras, selectedQuadraId]
   );
 
-  const carregarQuadras = useCallback(async () => {
+  const carregarQuadras = useCallback(async (opcoes?: { silencioso?: boolean }) => {
     const reqId = ++requestIdRef.current;
-    setIsLoading(true);
+    if (!opcoes?.silencioso) {
+      setIsLoading(true);
+    }
     setErrorState(null);
 
     try {
-      const resposta = await fruticulturaService.listarQuadras();
+      const [respostaQuadras, respostaTerreno] = await Promise.all([
+        fruticulturaService.listarQuadras(),
+        fruticulturaService.obterTerreno().catch((err: unknown) => {
+          if (err instanceof ApiError && err.status === 403) {
+            throw err;
+          }
+          return null;
+        }),
+      ]);
       if (reqId !== requestIdRef.current) return;
 
-      const mapeadas = resposta.map(quadraApiToLayoutCompat);
+      const mapeadas = respostaQuadras.map(quadraApiToLayoutCompat);
       setQuadras(mapeadas);
+      setTerreno(respostaTerreno);
       setSelectedQuadraId((atual) =>
         atual && mapeadas.some((q) => q.id === atual) ? atual : null
       );
@@ -79,6 +91,7 @@ export const PomarPage: React.FC = () => {
       if (reqId !== requestIdRef.current) return;
 
       setQuadras([]);
+      setTerreno(null);
       setSelectedQuadraId(null);
 
       if (err instanceof ApiError && err.status === 403) {
@@ -106,8 +119,13 @@ export const PomarPage: React.FC = () => {
 
   useEffect(() => {
     void carregarQuadras();
+    const handleFocus = () => {
+      void carregarQuadras({ silencioso: true });
+    };
+    window.addEventListener('focus', handleFocus);
     return () => {
       requestIdRef.current++;
+      window.removeEventListener('focus', handleFocus);
     };
   }, [carregarQuadras]);
 
@@ -125,7 +143,7 @@ export const PomarPage: React.FC = () => {
   const hasQuadras = !isLoading && !errorState && quadras.length > 0;
 
   return (
-    <div className="relative h-screen w-screen overflow-hidden bg-[#f4f1e7] font-sans">
+    <div className="relative h-screen w-screen overflow-hidden bg-[#f5f8f3] font-sans">
       {/* 1. CABEÇALHO */}
       <header className="pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between p-4 sm:p-6">
         <div className="pointer-events-auto flex items-center gap-2.5">
@@ -138,18 +156,30 @@ export const PomarPage: React.FC = () => {
             <Menu className="h-5 w-5 transition group-hover:rotate-6" />
             <span className="hidden text-xs font-bold tracking-wider uppercase sm:inline">Menu</span>
           </button>
+
+          {isProfessor && hasQuadras && (
+            <button
+              type="button"
+              onClick={() => navigate('/fruticultura/professor/configuracoes')}
+              className="hidden sm:inline-flex h-12 items-center gap-2 rounded-2xl border border-emerald-950/15 bg-white/95 px-4 text-xs font-bold text-[#27633b] shadow-lg backdrop-blur-md transition hover:bg-emerald-50 cursor-pointer"
+              title="Abrir Editor de Layout 2D do Pomar"
+            >
+              <Edit3 className="h-4 w-4" />
+              <span>Editor de Layout 2D</span>
+            </button>
+          )}
         </div>
 
         <div className="pointer-events-auto flex flex-col items-end">
-          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-900/10 bg-white/90 px-4 py-2 shadow-xl backdrop-blur-md">
-            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#27633b] to-[#4ade80] text-white shadow-sm">
+          <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-950/10 bg-white/95 px-4 py-2 shadow-xl backdrop-blur-md">
+            <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-[#27633b] text-[#d7e6b7] shadow-sm">
               <Apple className="h-4 w-4" />
             </div>
             <div className="text-right">
               <h1 className="text-xl font-bold tracking-tight text-[#27633b] font-brand sm:text-2xl leading-none">
                 {APP_CONFIG.name}
               </h1>
-              <p className="text-[10px] font-semibold text-emerald-900/70 tracking-wide uppercase mt-0.5">
+              <p className="text-[10px] font-semibold text-emerald-900/75 tracking-wide uppercase mt-0.5">
                 UEP Fruticultura • IFPE
               </p>
             </div>
@@ -303,6 +333,7 @@ export const PomarPage: React.FC = () => {
             selectedQuadraId={selectedQuadra?.id || null}
             onSelectQuadra={(q) => setSelectedQuadraId(q?.id ?? null)}
             quadras={quadras}
+            terreno={terreno}
           />
 
           <div className="pointer-events-none absolute inset-x-0 bottom-4 z-20 flex justify-start px-4 sm:px-6">
@@ -316,7 +347,7 @@ export const PomarPage: React.FC = () => {
         </>
       )}
 
-      {/* 5. CARD DA QUADRA SELECIONADA */}
+      {/* 5. CARD DA QUADRA SELECIONADA (PADRONIZADO COM O MAPA 3D DA OLERICULTURA) */}
       {selectedQuadra && (
         <aside
           role="complementary"
@@ -329,14 +360,18 @@ export const PomarPage: React.FC = () => {
                 {selectedQuadra.codigo}
               </span>
               <div>
-                <h3 className="text-base font-extrabold text-slate-900 leading-tight">{selectedQuadra.nome}</h3>
-                <p className="text-xs font-semibold text-emerald-800">{selectedQuadra.culturas.join(', ')}</p>
+                <h3 className="text-base font-extrabold text-slate-900 leading-tight">
+                  {selectedQuadra.nome}
+                </h3>
+                <p className="text-xs font-semibold text-emerald-800">
+                  {selectedQuadra.culturas.join(', ')}
+                </p>
               </div>
             </div>
             <button
               onClick={() => setSelectedQuadraId(null)}
               aria-label="Fechar painel de detalhes da quadra"
-              className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition"
+              className="rounded-xl p-1 text-slate-400 hover:bg-slate-100 hover:text-slate-600 transition cursor-pointer"
             >
               <X className="h-4 w-4" />
             </button>
@@ -373,7 +408,7 @@ export const PomarPage: React.FC = () => {
                   <span className="text-[11px] font-semibold uppercase tracking-wider text-slate-400">
                     Cultura Plantada
                   </span>
-                  <p className="text-sm font-bold text-slate-800 flex items-center gap-2">
+                  <p className="mt-0.5 text-sm font-bold text-slate-800 flex items-center gap-2">
                     <span
                       className="inline-block h-3 w-3 rounded-full"
                       style={{ backgroundColor: CORES_FRUTEIRAS[selectedQuadra.tipoFruteira].copa }}
@@ -397,15 +432,22 @@ export const PomarPage: React.FC = () => {
                   </div>
                 </div>
 
+                <div className="rounded-xl bg-slate-50 p-2.5 border border-slate-100 text-[11px] flex items-center justify-between">
+                  <span className="font-semibold text-slate-500">Espaçamento da grade:</span>
+                  <span className="font-mono font-bold text-slate-700">
+                    {selectedQuadra.passoX} × {selectedQuadra.passoY} px
+                  </span>
+                </div>
+
                 {selectedQuadra.podeEditar && isProfessor && (
-                  <div className="pt-2 border-t border-slate-100">
+                  <div className="pt-3 border-t border-slate-100">
                     <button
                       onClick={() =>
                         navigate(
                           `/fruticultura/professor/configuracoes?quadra=${encodeURIComponent(selectedQuadra.id)}&editar=true`
                         )
                       }
-                      className="flex w-full items-center justify-center gap-2 rounded-xl border border-emerald-200 bg-emerald-50 py-2.5 px-3 text-xs font-bold text-[#27633b] hover:bg-emerald-100 transition cursor-pointer"
+                      className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#27633b] py-3 px-4 text-xs font-bold text-white shadow-lg shadow-[#27633b]/20 hover:bg-[#1a4428] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
                     >
                       <Edit3 className="h-3.5 w-3.5" />
                       <span>Editar esta quadra & plantio</span>
