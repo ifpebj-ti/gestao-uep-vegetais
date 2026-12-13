@@ -8,6 +8,11 @@ import {
   LogOut,
   Settings,
   Wrench,
+  Users,
+  TreeDeciduous,
+  Scale,
+  Leaf,
+  Droplets,
   ShieldCheck,
 } from 'lucide-react';
 import { APP_CONFIG } from '../../../config/constants';
@@ -114,24 +119,83 @@ export const PomarMenu: React.FC<PomarMenuProps> = ({ isOpen, onClose }) => {
           </button>
 
           {isProfessor && (
-            <button
-              onClick={() => handleNavigate('/fruticultura/professor/equipamentos')}
-              className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
-                isEquipamentosActive
-                  ? 'bg-emerald-50 font-bold text-[#27633b]'
-                  : 'font-semibold text-slate-700 hover:bg-slate-100'
-              }`}
-            >
-              <div className="flex items-center gap-3">
-                <Wrench className={`h-4 w-4 ${isEquipamentosActive ? 'text-[#27633b]' : 'text-emerald-700'}`} />
-                <span>Materiais & Equipamentos</span>
-              </div>
-              {isEquipamentosActive ? (
-                <span className="h-2 w-2 rounded-full bg-[#27633b]" />
-              ) : (
+            <>
+              <button
+                onClick={() => handleNavigate('/fruticultura/professor/turmas')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Users className="h-4 w-4 text-emerald-700" />
+                  <span>Minhas Turmas</span>
+                </div>
                 <ChevronRight className="h-4 w-4 text-slate-400" />
-              )}
-            </button>
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/professor/areas')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <TreeDeciduous className="h-4 w-4 text-emerald-700" />
+                  <span>Gestão de Áreas</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/professor/colheita')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Scale className="h-4 w-4 text-emerald-700" />
+                  <span>Colheita</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/professor/modelos-culturas')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-700 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Leaf className="h-4 w-4 text-emerald-600" />
+                  <span>Modelos de Culturas</span>
+                </div>
+                <ChevronRight className="h-4 w-4 text-slate-400" />
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/professor/irrigacao')}
+                className="flex w-full items-center justify-between rounded-xl px-3.5 py-3 font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+              >
+                <div className="flex items-center gap-3">
+                  <Droplets className="h-4 w-4 text-sky-600/70" />
+                  <span>Irrigação &amp; Reservatório</span>
+                </div>
+                <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                  Em breve
+                </span>
+              </button>
+
+              <button
+                onClick={() => handleNavigate('/fruticultura/professor/equipamentos')}
+                className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+                  isEquipamentosActive
+                    ? 'bg-emerald-50 font-bold text-[#27633b]'
+                    : 'font-semibold text-slate-700 hover:bg-slate-100'
+                }`}
+              >
+                <div className="flex items-center gap-3">
+                  <Wrench className={`h-4 w-4 ${isEquipamentosActive ? 'text-[#27633b]' : 'text-emerald-700'}`} />
+                  <span>Materiais & Equipamentos</span>
+                </div>
+                {isEquipamentosActive ? (
+                  <span className="h-2 w-2 rounded-full bg-[#27633b]" />
+                ) : (
+                  <ChevronRight className="h-4 w-4 text-slate-400" />
+                )}
+              </button>
+            </>
           )}
 
           <div className="pt-3 pb-1 text-[11px] font-semibold uppercase tracking-wider text-slate-400 px-3">

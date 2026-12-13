@@ -442,15 +442,14 @@ export const PomarPage: React.FC = () => {
                 {selectedQuadra.podeEditar && isProfessor && (
                   <div className="pt-3 border-t border-slate-100">
                     <button
+                      type="button"
                       onClick={() =>
-                        navigate(
-                          `/fruticultura/professor/configuracoes?quadra=${encodeURIComponent(selectedQuadra.id)}&editar=true`
-                        )
+                        navigate(`/fruticultura/professor/areas/${encodeURIComponent(selectedQuadra.id)}`)
                       }
                       className="flex w-full items-center justify-center gap-2 rounded-2xl bg-[#27633b] py-3 px-4 text-xs font-bold text-white shadow-lg shadow-[#27633b]/20 hover:bg-[#1a4428] transition-all hover:scale-[1.01] active:scale-[0.99] cursor-pointer"
                     >
-                      <Edit3 className="h-3.5 w-3.5" />
-                      <span>Editar esta quadra & plantio</span>
+                      <span>Ver mais</span>
+                      <ExternalLink className="h-3.5 w-3.5" />
                     </button>
                   </div>
                 )}

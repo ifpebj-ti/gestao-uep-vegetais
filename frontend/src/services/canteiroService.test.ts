@@ -199,4 +199,26 @@ describe('canteiroService ficha API', () => {
       confirmarRemocao: false,
     });
   });
+
+  it('cria um modelo de cultivo usando a rota persistida da API', async () => {
+    const modeloInput = {
+      cultura: 'Goiaba',
+      variedade: 'Paluma',
+      categoria: 'Frutífera',
+      cicloDias: 180,
+      espacamentoLinhasM: 4,
+      espacamentoPlantasM: 4,
+      produtividadeKgPorPlanta: 12,
+      pesoMedioKgPorUnidade: null,
+      pesoMedioKgPorPlanta: 12,
+      unidadeProducao: 'KG' as const,
+      fatorAproveitamento: 0.85,
+      ativo: true,
+    };
+    const modeloCriado = { id: 'mod-1', versao: 0, ...modeloInput };
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValue(modeloCriado);
+
+    await expect(canteiroService.createModeloCultivo(modeloInput)).resolves.toEqual(modeloCriado);
+    expect(postSpy).toHaveBeenCalledWith('/modelos-cultivo', modeloInput);
+  });
 });

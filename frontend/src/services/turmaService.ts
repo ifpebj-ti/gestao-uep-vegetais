@@ -1,5 +1,5 @@
 import { UepType } from '../types/uep';
-import { apiClient } from './apiClient';
+import { ApiError, apiClient } from './apiClient';
 
 export interface Turma {
   id: string;
@@ -17,6 +17,13 @@ export interface CriarTurmaInput {
   nome: string;
   anoSemestre: string;
 }
+
+// Compatibilidade de contrato para as telas de Fruticultura da PR #285.
+// O contrato autoritativo continua sendo o mesmo da main e usa a API do backend.
+export type TurmaApi = Turma;
+export type CriarTurmaApiInput = CriarTurmaInput;
+
+const CODIGO_TURMA_API_REGEX = /^[A-Z0-9]{8}$/;
 
 export interface TarefaAluno {
   id: string;
@@ -253,5 +260,46 @@ export const turmaService = {
 
     const todos = lerJSON<RegistroHistoricoAluno[]>(STORAGE_KEY_HISTORICO, []);
     salvarJSON(STORAGE_KEY_HISTORICO, [novo, ...todos]);
+  },
+
+  async listarTurmasApi(): Promise<TurmaApi[]> {
+    const dados = await apiClient.get<TurmaApi[]>('/turmas');
+    if (!Array.isArray(dados)) {
+      throw new ApiError(
+        'Contrato inválido recebido da API de turmas.',
+        200,
+        dados,
+        'INVALID_RESPONSE'
+      );
+    }
+    return dados;
+  },
+
+  async criarTurmaApi(dados: CriarTurmaApiInput): Promise<TurmaApi> {
+    const nome = dados.nome.trim();
+    const anoSemestre = dados.anoSemestre.trim();
+    if (!nome) {
+      throw new Error('Informe o nome da turma.');
+    }
+    if (nome.length > 120) {
+      throw new Error('O nome da turma deve ter no máximo 120 caracteres.');
+    }
+    if (!anoSemestre) {
+      throw new Error('Informe o ano/semestre da turma.');
+    }
+    if (anoSemestre.length > 20) {
+      throw new Error('O ano/semestre deve ter no máximo 20 caracteres.');
+    }
+
+    return apiClient.post<TurmaApi>('/turmas', { nome, anoSemestre });
+  },
+
+  async entrarPorCodigoApi(codigo: string): Promise<TurmaApi> {
+    const normalizado = normalizarCodigoTurma(codigo);
+    if (!CODIGO_TURMA_API_REGEX.test(normalizado)) {
+      throw new Error('Informe um código de turma válido com 8 letras ou números.');
+    }
+
+    return apiClient.post<TurmaApi>('/turmas/entrar', { codigo: normalizado });
   },
 };
