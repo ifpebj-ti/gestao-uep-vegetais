@@ -1,5 +1,5 @@
 import { UepType } from '../types/uep';
-import { apiClient } from './apiClient';
+import { ApiError, apiClient } from './apiClient';
 
 export interface Turma {
   id: string;
@@ -17,6 +17,13 @@ export interface CriarTurmaInput {
   nome: string;
   anoSemestre: string;
 }
+
+// Compatibilidade de contrato para as telas de Fruticultura da PR #285.
+// O contrato autoritativo continua sendo o mesmo da main e usa a API do backend.
+export type TurmaApi = Turma;
+export type CriarTurmaApiInput = CriarTurmaInput;
+
+const CODIGO_TURMA_API_REGEX = /^[A-Z0-9]{8}$/;
 
 export interface TarefaAluno {
   id: string;
@@ -255,9 +262,6 @@ export const turmaService = {
     salvarJSON(STORAGE_KEY_HISTORICO, [novo, ...todos]);
   },
 
-  // --------------------------------------------------------------------------
-  // INTEGRAÇÃO COM API REAL (/api/turmas) — SEM DADOS LOCAIS OU SEEDS
-  // --------------------------------------------------------------------------
   async listarTurmasApi(): Promise<TurmaApi[]> {
     const dados = await apiClient.get<TurmaApi[]>('/turmas');
     if (!Array.isArray(dados)) {
@@ -274,7 +278,6 @@ export const turmaService = {
   async criarTurmaApi(dados: CriarTurmaApiInput): Promise<TurmaApi> {
     const nome = dados.nome.trim();
     const anoSemestre = dados.anoSemestre.trim();
-
     if (!nome) {
       throw new Error('Informe o nome da turma.');
     }
@@ -288,10 +291,7 @@ export const turmaService = {
       throw new Error('O ano/semestre deve ter no máximo 20 caracteres.');
     }
 
-    return apiClient.post<TurmaApi>('/turmas', {
-      nome,
-      anoSemestre,
-    });
+    return apiClient.post<TurmaApi>('/turmas', { nome, anoSemestre });
   },
 
   async entrarPorCodigoApi(codigo: string): Promise<TurmaApi> {

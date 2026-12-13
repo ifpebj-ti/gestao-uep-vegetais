@@ -261,6 +261,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
   it('salva na API, mantém os edits em caso de erro e só atualiza a ficha após sucesso', async () => {
     renderComponent();
     const cultura = await screen.findByLabelText('Cultura');
+    await waitFor(() => expect(cultura).toHaveValue('Cultura API'));
     fireEvent.change(cultura, { target: { value: 'Cultura editada' } });
 
     vi.mocked(canteiroService.saveFicha).mockRejectedValueOnce(new Error('Falha no servidor'));

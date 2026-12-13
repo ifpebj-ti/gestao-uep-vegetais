@@ -59,6 +59,10 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
       import('../modules/olericultura/pages/aluno/AlunoMapaPage'),
       import('../modules/olericultura/pages/professor/MapaPage'),
       import('../modules/fruticultura/pages/PomarPage'),
+      import('../modules/fruticultura/pages/professor/GestaoAreasPage'),
+      import('../modules/fruticultura/pages/professor/ColheitaFruticulturaPage'),
+      import('../modules/fruticultura/pages/professor/ModelosCulturasFruticulturaPage'),
+      import('../modules/fruticultura/pages/professor/IrrigacaoFruticulturaPage'),
       import('../modules/fruticultura/pages/professor/SalaEquipamentosPage'),
       import('../modules/fruticultura/pages/professor/ConfiguracoesPomarLayoutPage'),
       import('../modules/auth/pages/ForgotPasswordPage'),
@@ -674,5 +678,124 @@ describe('AppRoutes - Verificação da Arquitetura de Rotas e Permissões', () =
 
     renderAppRoutes();
     expect((await screen.findAllByText(/ficha de campo/i, {}, { timeout: 10000 })).length).toBeGreaterThan(0);
+  });
+
+  it('permite ao professor de Fruticultura acessar turmas e detalhes', async () => {
+    vi.spyOn(turmaService, 'listarTurmasApi').mockResolvedValue([
+      {
+        id: 't-fruti-1',
+        codigo: 'FRUT9900',
+        nome: 'Pomar Experimental I',
+        professorId: 'prof-fruti-1',
+        professorNome: 'Docente Fruticultura',
+        uep: 'fruticultura',
+        anoSemestre: '2026.2',
+        quantidadeAlunos: 5,
+        criadaEm: '2026-09-01T10:00:00.000Z',
+      },
+    ]);
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof-fruti',
+        nome: 'Docente Fruticultura',
+        email: 'docente.fruti@exemplo.edu',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    window.history.pushState({}, '', '/fruticultura/professor/turmas');
+    renderAppRoutes();
+    expect(await screen.findByText('Pomar Experimental I')).toBeInTheDocument();
+    cleanup();
+
+    window.history.pushState({}, '', '/fruticultura/professor/turmas/t-fruti-1');
+    renderAppRoutes();
+    expect(await screen.findByRole('heading', { name: 'Pomar Experimental I' })).toBeInTheDocument();
+    cleanup();
+  });
+
+  it('bloqueia perfis sem autorizacao nas rotas de turmas de Fruticultura', async () => {
+    const listarSpy = vi.spyOn(turmaService, 'listarTurmasApi').mockResolvedValue([]);
+    const users = [
+      {
+        token: 'token-aluno',
+        nome: 'Aluno Fruticultura',
+        email: 'aluno.fruti@exemplo.edu',
+        role: 'ALUNO' as const,
+        uep: 'fruticultura' as const,
+      },
+      {
+        token: 'token-prof-oleri',
+        nome: 'Prof Olericultura',
+        email: 'docente.oleri@exemplo.edu',
+        role: 'PROFESSOR' as const,
+        uep: 'olericultura' as const,
+      },
+      {
+        token: 'token-admin',
+        nome: 'Admin',
+        email: 'admin@exemplo.edu',
+        role: 'ADMIN' as const,
+      },
+    ];
+
+    for (const user of users) {
+      window.history.pushState({}, '', '/fruticultura/professor/turmas');
+      vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+        user,
+        isAuthenticated: true,
+        isLoading: false,
+        login: vi.fn(),
+        loginWithGoogle: vi.fn(),
+        completeMfaLogin: vi.fn(),
+        logout: vi.fn(),
+      });
+
+      renderAppRoutes();
+      expect(await screen.findByText('Permissão Insuficiente')).toBeInTheDocument();
+      cleanup();
+    }
+
+    expect(listarSpy).not.toHaveBeenCalled();
+  });
+
+  it('permite ao professor de Fruticultura acessar as telas de gestao do pomar', async () => {
+    vi.spyOn(fruticulturaService, 'listarQuadras').mockResolvedValue([]);
+    vi.spyOn(fruticulturaService, 'listarEquipamentos').mockResolvedValue([]);
+    vi.spyOn(canteiroService, 'getModelosCultivo').mockResolvedValue([]);
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'token-prof-fruti',
+        nome: 'Docente Fruticultura',
+        email: 'docente.fruti@exemplo.edu',
+        role: 'PROFESSOR',
+        uep: 'fruticultura',
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      logout: vi.fn(),
+    });
+
+    for (const [route, heading] of [
+      ['/fruticultura/professor/areas', /gestão de áreas produtivas/i],
+      ['/fruticultura/professor/colheita', /colheita de fruticultura/i],
+      ['/fruticultura/professor/modelos-culturas', /modelos de culturas frutíferas/i],
+      ['/fruticultura/professor/irrigacao', /irrigação em desenvolvimento/i],
+    ] as const) {
+      window.history.pushState({}, '', route);
+      renderAppRoutes();
+      expect(await screen.findByRole('heading', { name: heading })).toBeInTheDocument();
+      cleanup();
+    }
   });
 });
