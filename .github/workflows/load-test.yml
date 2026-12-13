@@ -1,0 +1,155 @@
+name: k6 Load Test
+
+on:
+  workflow_dispatch:
+    inputs:
+      vus:
+        description: "Numero de usuarios virtuais"
+        required: true
+        default: "5"
+        type: string
+      duration:
+        description: "Duracao do teste (ex.: 1m, 5m)"
+        required: true
+        default: "1m"
+        type: string
+  schedule:
+    - cron: "30 3 * * 1"
+
+permissions:
+  contents: read
+
+concurrency:
+  group: k6-load-test
+  cancel-in-progress: true
+
+jobs:
+  load-test:
+    name: Controlled k6 load test
+    runs-on: ubuntu-latest
+    timeout-minutes: 30
+    env:
+      K6_VUS: ${{ inputs.vus || '5' }}
+      K6_DURATION: ${{ inputs.duration || '1m' }}
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Validate load parameters
+        shell: bash
+        run: |
+          set -euo pipefail
+          [[ "${K6_VUS}" =~ ^[1-9][0-9]?$ ]] || {
+            echo "VUs deve ser um inteiro entre 1 e 99." >&2
+            exit 1
+          }
+          (( K6_VUS <= 50 )) || {
+            echo "VUs acima de 50 exigem uma mudança explícita no workflow." >&2
+            exit 1
+          }
+          [[ "${K6_DURATION}" =~ ^([1-9][0-9]*)(s|m)$ ]] || {
+            echo "A duração deve usar segundos ou minutos, por exemplo 60s ou 5m." >&2
+            exit 1
+          }
+          value="${BASH_REMATCH[1]}"
+          unit="${BASH_REMATCH[2]}"
+          seconds="${value}"
+          [[ "${unit}" == "m" ]] && seconds=$((value * 60))
+          (( seconds <= 600 )) || {
+            echo "A duração máxima desta suíte é 10 minutos." >&2
+            exit 1
+          }
+
+      - name: Prepare disposable homologation credentials
+        shell: bash
+        run: bash .github/scripts/prepare-k6-environment.sh
+
+      - name: Validate isolated Compose configuration
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .env.homologation
+          bash .github/scripts/validate-homologation-env.sh
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml config --quiet
+
+      - name: Start disposable full-stack environment
+        shell: bash
+        run: |
+          set -euo pipefail
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml up -d --build --wait
+
+      - name: Run preflight smoke with synthetic account
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .env.homologation
+          export HOMOLOGATION_BACKEND_URL="http://127.0.0.1:${HOMOLOGATION_BACKEND_PORT}"
+          export HOMOLOGATION_FRONTEND_URL="http://127.0.0.1:${HOMOLOGATION_FRONTEND_PORT}"
+          export HOMOLOGATION_API_URL="${HOMOLOGATION_FRONTEND_URL}"
+          export HOMOLOGATION_AUTH_EMAIL="${HOMOLOGATION_OLERICULTURA_EMAIL}"
+          export HOMOLOGATION_AUTH_PASSWORD="${HOMOLOGATION_OLERICULTURA_PASSWORD}"
+          export HOMOLOGATION_RUN_AUTH_FLOW=true
+          export HOMOLOGATION_CHECK_GOOGLE_NEGATIVE=false
+          export HOMOLOGATION_CONTRACT_PROBES='/api/canteiros|401,403'
+          export HOMOLOGATION_AUTHENTICATED_PROBES='/api/canteiros|200'
+          bash .github/scripts/homologation-smoke.sh \
+            | tee preflight-smoke.txt
+
+      - name: Run k6 against the isolated stack
+        shell: bash
+        run: |
+          set -euo pipefail
+          source .env.homologation
+          mkdir -p load-test-artifacts
+          docker run --rm --network "${HOMOLOGATION_NETWORK}" \
+            -e K6_BASE_URL=http://frontend \
+            -e K6_BACKEND_URL=http://backend \
+            -e K6_USER_EMAIL \
+            -e K6_USER_PASSWORD \
+            -e K6_AUTHENTICATED=true \
+            -e K6_WRITE_ENABLED=true \
+            -e K6_WRITE_EVERY=10 \
+            -e K6_VUS \
+            -e K6_DURATION \
+            -e K6_RESULT_DIR=/results \
+            -v "${GITHUB_WORKSPACE}/tests/load:/scripts:ro" \
+            -v "${GITHUB_WORKSPACE}/load-test-artifacts:/results" \
+            grafana/k6:0.55.2 run /scripts/terrarium-load.js
+
+      - name: Upload k6 evidence
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: k6-load-test-${{ github.run_id }}
+          path: |
+            load-test-artifacts/
+            preflight-smoke.txt
+          if-no-files-found: warn
+          retention-days: 14
+
+      - name: Capture sanitized service logs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p load-test-artifacts
+          docker compose --env-file .env.homologation \
+            -f docker-compose.homologation.yml logs --no-color 2>&1 \
+            | sed -E \
+                -e 's/(password|secret|token|cookie)[=:][[:space:]]*[^[:space:]]+/\1=[REDACTED]/Ig' \
+                -e 's/(Authorization:[[:space:]]*Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+            > load-test-artifacts/homologation-logs.txt
+
+      - name: Destroy only the disposable load-test environment
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          if [[ -f .env.homologation ]]; then
+            docker compose --env-file .env.homologation \
+              -f docker-compose.homologation.yml down -v --remove-orphans
+          fi
+          rm -f .env.homologation
