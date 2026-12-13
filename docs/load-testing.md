@@ -136,20 +136,136 @@ O script recusa URLs fora de `localhost`, `127.0.0.1`, `frontend` e `backend`
 por padrao. `K6_ALLOW_NON_LOCAL=true` existe apenas para ambientes controlados
 previamente aprovados e nunca deve apontar para producao.
 
-## Limitacoes e analise de gargalos
+## Baseline inicial medido (Run #2 — execucao local em Docker)
 
-- Os resultados refletem um ambiente Docker isolado em host unico ou runner da
-  CI e **nao** comprovam capacidade de producao.
-- **Status atual da execucao**: a execucao real da imagem `grafana/k6:0.55.2`
-  ainda precisa ser concluida em um host com Docker ativo e acesso ao Docker
-  Hub (ou via disparo manual de `k6 Load Test` na CI) para gerar o baseline
-  medido. Nenhum gargalo ou metrica foi estimado artificialmente.
+Os dados abaixo correspondem a uma **execucao local em Docker Desktop** sobre o
+commit `14c69a1` da branch `codex/issue-289-k6-load-test` (nao se trata de
+execucao na CI):
 
-Apos a primeira execucao controlada (e a cada regressao), registrar na Issue
-#289:
+- **Ambiente e imagem**: stack descartavel `docker-compose.homologation.yml` em
+  Docker Desktop local, imagem `grafana/k6:0.55.2` (`--cpus=1 --memory=512m`).
+- **Configuracao efetiva**: `LOAD_VUS=5`, `LOAD_DURATION=1m`,
+  `K6_AUTHENTICATED=true`, `K6_WRITE_ENABLED=true` (`5` VUs em `public_health`
+  e `authenticated_read`, `3` VUs em `authorized_write`, `2` VUs / `8`
+  iteracoes em `institutional_auth`).
+- **Volume e integridade**:
+  - `86.423` requisicoes HTTP totais (`1.423,93 req/s`);
+  - `49.449` iteracoes completas e `0` iteracoes interrompidas;
+  - `0` erros HTTP (`0%`);
+  - `136.510` checks aprovados e `0` reprovados (`100%`);
+  - `24/24` thresholds globais e por cenario aprovados (`exit code 0`);
+  - `312` respostas `POST /api/canteiros` com HTTP `201` e `312` respostas
+    `DELETE /api/canteiros/{id}` com HTTP `204` (`0` respostas `DELETE` `403`);
+  - `0` registros `K6-*` ativos no PostgreSQL antes do teardown (`312`
+    desativados logicamente);
+  - `0` containers, redes e volumes residuais apos `docker compose down -v` e
+    remocao de `.env.homologation`.
 
-1. commit, runner/host e configuracao (VUs, duracao, cenarios ativos);
+### Resultados por cenario
+
+| Cenario | Requisicoes | req/s | p95 | p99 | Erros |
+|---|---:|---:|---:|---:|---:|
+| Global | 86.423 | 1.423,93 | 34,18 ms | 58,77 ms | 0% |
+| `public_health` | 72.040 | 1.186,95 | 11,40 ms | 49,82 ms | 0% |
+| `institutional_auth` | 24 | 0,40 | 197,38 ms | 198,45 ms | 0% |
+| `authenticated_read` | 13.109 | 215,99 | 57,55 ms | 76,39 ms | 0% |
+| `authorized_write` | 1.248 | 20,56 | 56,95 ms | 69,27 ms | 0% |
+
+### Origem da diferenca de duas requisicoes (`86.421` vs. `86.423`)
+
+A soma das requisicoes atribuidas aos quatro cenarios nomeados e `86.421`
+(`72.040 + 24 + 13.109 + 1.248`), enquanto o total global reportado pelo k6 e
+`86.423`. As **duas requisicoes adicionais** sao executadas na funcao de ciclo
+de vida `setup()` antes do inicio dos cenarios:
+
+1. `GET /api/auth/csrf` (obtencao do token/cookie CSRF inicial);
+2. `POST /api/auth/login` (obtencao do JWT reutilizado em `authenticated_read`
+   e `authorized_write`).
+
+Essas duas chamadas entram na metrica global `http_reqs`, mas nao pertencem a
+nenhum dos quatro cenarios nomeados.
+
+## Analise de desempenho e gargalos
+
+### Observacoes comprovadas
+
+- **Latencias medidas**: todos os cenarios permaneceram dentro dos thresholds
+  iniciais, com `p95` global de `34,18 ms` e `p99` global de `58,77 ms`.
+  `institutional_auth` apresentou a maior latencia unitaria (`p95 197,38 ms`,
+  `p99 198,45 ms`; nos logs do backend, `POST /api/auth/login` variou de
+  `99 ms` a `396 ms`).
+- **Throughput e erros**: o ensaio sustentou `1.423,93 req/s` globais com `0%`
+  de erros HTTP e `100%` dos checks aprovados (`136.510/136.510`).
+- **Escrita e exclusao logica**: `312/312` criacoes (`POST 201`) e `312/312`
+  desativacoes (`DELETE 204`) concluiram com renovacao de CSRF e sem colisoes
+  de codigo `K6-*`.
+- **Diferenca entre backend e k6**: em `GET /api/canteiros`, o `p95` registrado
+  nos logs do backend foi `22 ms` (`max 267 ms`), enquanto a medicao ponta a
+  ponta no k6 foi `57,55 ms` (`p99 76,39 ms`); a diferenca foi observada e sua
+  origem ainda precisa ser isolada.
+
+### Hipoteses nao comprovadas
+
+Os pontos abaixo **nao** foram comprovados como gargalos nesta carga leve e
+demandam medicao dedicada antes de qualquer conclusao ou mudanca de codigo:
+
+- custo de CPU do `BCryptPasswordEncoder` na autenticacao sob maior
+  concorrencia;
+- possivel contencao no pool de conexoes HikariCP em cargas mais altas;
+- locks e custo de consultas SQL (`canteiros`, `fichas`, `responsaveis`) com
+  massa de dados proxima a producao;
+- contencao de CPU e memoria entre backend, PostgreSQL, Nginx e k6 no mesmo
+  host;
+- efeitos de warm-up e compilacao JIT nos primeiros segundos apos subida do
+  container;
+- overhead de proxy reverso, rede Docker e enfileiramento sob alto volume de
+  requisicoes de `public_health`.
+
+## Limitacoes do experimento
+
+- Duracao curta de apenas `1` minuto.
+- Carga leve: `5` VUs principais (`public_health` e `authenticated_read`), `3`
+  VUs de escrita (`authorized_write`) e `2` VUs de autenticacao.
+- Amostra estatisticamente reduzida no cenario `institutional_auth` (`24`
+  requisicoes / `8` logins), limitada intencionalmente pelo rate limit real.
+- Banco PostgreSQL recem-criado com volume minimo de dados sinteticos (apenas
+  seed inicial + registros transitorios `K6-*`).
+- Execucao em ambiente local unico (Docker Desktop), com recursos compartilhados
+  entre gerador de carga e aplicacao.
+- Ausencia de teste de saturacao ou descoberta de ponto de ruptura.
+- Os resultados **nao** representam capacidade maxima nem comprovam desempenho
+  de producao.
+
+## Plano de acao
+
+| Observacao | Evidencia | Hipotese | Investigacao necessaria | Prioridade | Criterio de conclusao |
+|---|---|---|---|---|---|
+| `institutional_auth` apresenta a maior latencia unitaria (`p95 197,38 ms`, `p99 198,45 ms`; amostra de 24 reqs) | `summary.json` e logs do backend (`POST /api/auth/login`: `99–396 ms`) | Custo esperado de BCrypt + escrita de bucket de rate limit sob CPU compartilhada | Avaliar latencia de login com pool ampliado de contas descartaveis (respeitando rate limit) e telemetria de CPU | Media | Relatorio comparando o novo ensaio com o baseline, causa da latencia evidenciada e eventuais novos limites aprovados explicitamente na Issue |
+| Diferenca observada entre `p95` no backend (`22 ms`) e no k6 (`57,55 ms`) em `GET /api/canteiros` | Comparacao entre `homologation-logs.txt` e `summary.json` sob `1.423,93 req/s` | Possivel contribuicao de proxy reverso, rede Docker, enfileiramento ou gerador de carga (`--cpus=1`), ainda nao isolada | Isolar a origem da diferenca comparando metricas por camada (backend, proxy e cliente k6) em ensaio controlado | Media | Origem da diferenca identificada com evidencias objetivas, registrada na Issue e aderente aos thresholds vigentes da suite |
+| Banco descartavel contem volume minimo de dados durante o ensaio | `docker-compose.homologation.yml` sobe volume PostgreSQL vazio + seed inicial | Consultas SQL e locks em `GET`/`POST /api/canteiros` podem degradar com maior cardinalidade | Executar ensaio controlado com massa sintetica maior de canteiros e fichas e inspecionar planos de consulta | Media | Comparacao documentada contra o baseline, evidencias de planos/indices avaliados e conformidade com os thresholds vigentes (ou aprovacao explicita de ajuste) |
+| Ensaio baseline durou apenas `1` minuto com `5` VUs | Configuracao da Run #2 (`LOAD_VUS=5`, `LOAD_DURATION=1m`) | Efeitos de warm-up/JIT, GC ou vazamento de recursos podem surgir apenas em regime prolongado | Executar ensaio controlado mais longo (ex.: `5m`–`10m`) dentro dos limites do workflow | Media | Evolucao temporal de latencia e erros comparada ao baseline, sem degradacao progressiva nao explicada e dentro dos thresholds vigentes |
+| Ausencia de telemetria de CPU e memoria dos containers durante a carga | Run #2 coletou metricas HTTP e logs, sem serie temporal de `docker stats` | Contencao de CPU/RAM entre Tomcat, PostgreSQL, Nginx e k6 pode mascarar gargalos reais | Coletar uso de CPU, memoria e pool HikariCP durante execucao controlada | Media | Recurso limitante identificado com evidencias de telemetria e correlacionado as metricas do baseline |
+| Workflow `k6 Load Test` ainda nao foi executado no GitHub Actions | `gh run list` com `0` execucoes de `k6 Load Test`; commits `ba58ccb` e `14c69a1` ainda locais | Diferencas entre Docker Desktop (Windows) e `ubuntu-latest` (permissoes UID/GID, `jq` no smoke, rede) | Apos push autorizado, disparar `workflow_dispatch` (`vus=5`, `duration=1m`) e auditar artefatos | Alta | Execucao concluida com `SUCCESS`, 4 artefatos publicados sem segredos, teardown limpo e comparacao registrada com o baseline local |
+
+## Situacao atual da CI
+
+- Os **17 checks** existentes na PR #297 foram executados sobre o commit antigo
+  `061f4fa`.
+- Os commits de correcao `ba58ccb` e `14c69a1` ainda estao **somente locais** e
+  nao foram enviados (`push`) ao repositorio remoto.
+- O workflow `.github/workflows/load-test.yml` (`k6 Load Test`) ainda **nao
+  possui execucao real comprovada** no GitHub Actions.
+- E necessaria uma execucao manual (`workflow_dispatch`) apos push autorizado
+  para validar o fluxo completo em `ubuntu-latest` e confirmar os checks
+  atualizados da PR.
+
+## Registro de futuras investigacoes
+
+A cada nova execucao ou regressao relevante, registrar na Issue #289:
+
+1. commit, runner/host e configuracao (`LOAD_VUS`, `LOAD_DURATION`, cenarios);
 2. throughput (`req/s`), `p95`, `p99`, taxa de erro e checks por cenario;
-3. servico ou endpoint responsavel pela maior latencia ou erro;
-4. causa raiz evidenciada pelos logs/metricas;
-5. plano de acao objetivo (responsavel, correcao proposta e criterio de reteste).
+3. servico ou endpoint associado a maior latencia ou erro;
+4. causa raiz evidenciada por logs e metricas;
+5. plano de acao objetivo (prioridade, investigacao/correcao e criterio de
+   conclusao).
