@@ -117,4 +117,3 @@ jobs:
           fi
 
           echo "No open high/critical Code Scanning alerts found on ${security_ref} at ${EXPECTED_SHA}."
-
