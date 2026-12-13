@@ -150,7 +150,6 @@ public class AuthController {
     }
 
     @GetMapping("/csrf")
-    @GetMapping("/csrf")
     public ResponseEntity<Map<String, String>> csrf(CsrfToken token) {
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
@@ -264,7 +263,6 @@ public class AuthController {
         return respostaAposAutenticacao(usuario);
     }
 
-    @PostMapping("/mfa/verify-login")
     @PostMapping("/mfa/verify-login")
     public ResponseEntity<?> verificarSegundoFatorNoLogin(@RequestBody @Valid MfaVerifyLoginDTO dados) {
         if (mfaService == null) {
