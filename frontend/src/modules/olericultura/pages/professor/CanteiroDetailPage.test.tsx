@@ -154,7 +154,7 @@ describe('CanteiroDetailPage', () => {
     renderCanteiroPage('c-01');
     await screen.findAllByText('C01');
 
-    expect(screen.getByText(/OLERICULTURA – George Guimarães/i)).toBeInTheDocument();
+    expect(screen.getByText(/OLERICULTURA .* Ficha de Campo/i)).toBeInTheDocument();
     expect(screen.getByText(/^Grupo:$/i)).toBeInTheDocument();
     expect(screen.getByText(/^Canteiro:$/i)).toBeInTheDocument();
     expect(screen.getByText(/^Cultura:$/i)).toBeInTheDocument();

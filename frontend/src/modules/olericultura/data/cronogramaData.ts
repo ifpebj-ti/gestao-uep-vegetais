@@ -222,8 +222,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Hortaliças Folhosas',
     setorBadge: 'Setor A',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Ana Beatriz Souza',
-    turma: 'Agronomia 3º Período - Turma A',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-08-22',
     previsaoColheita: '14/10/2026',
     fasesGerais: {
@@ -403,8 +403,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Hortaliças Folhosas',
     setorBadge: 'Setor A',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Lucas Gabriel Lima',
-    turma: 'Agronomia 3º Período - Turma A',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-09-05',
     previsaoColheita: '28/10/2026',
     fasesGerais: {
@@ -543,8 +543,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Raízes e Tubérculos',
     setorBadge: 'Setor B',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Mariana Duarte',
-    turma: 'Técnico Agropecuária - 2º Módulo',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-09-18',
     previsaoColheita: '14/10/2026',
     fasesGerais: {
@@ -668,8 +668,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Hortaliças Folhosas',
     setorBadge: 'Setor C',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Guilherme Rocha',
-    turma: 'Técnico Agropecuária - 1º Módulo',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-07-28',
     previsaoColheita: 'Contínua',
     fasesGerais: {
@@ -793,8 +793,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Manejo de Solos',
     setorBadge: 'Setor B',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Felipe Menezes',
-    turma: 'Agronomia 5º Período - Olericultura',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-08-15',
     previsaoColheita: 'Novo Plantio em Nov/2026',
     fasesGerais: {
@@ -918,8 +918,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Raízes e Tubérculos',
     setorBadge: 'Setor B',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Camila Peixoto',
-    turma: 'Agronomia 5º Período - Olericultura',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-08-20',
     previsaoColheita: '04/11/2026',
     fasesGerais: {
@@ -1042,8 +1042,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Condimentares e Folhosas',
     setorBadge: 'Setor C',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Letícia Barbosa',
-    turma: 'Agronomia 3º Período - Turma B',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-09-01',
     previsaoColheita: '14/10/2026',
     fasesGerais: {
@@ -1166,8 +1166,8 @@ export const CRONOGRAMA_CANTEIROS: CanteiroCronograma[] = [
     setor: 'Hortaliças Folhosas',
     setorBadge: 'Setor A',
     dimensao: '1,20m x 6,00m (7.2 m²)',
-    estudanteLider: 'Daniela Gusmão',
-    turma: 'Técnico Agropecuária - 1º Módulo',
+    estudanteLider: '',
+    turma: '',
     dataPlantio: '2026-08-24',
     previsaoColheita: '14/10/2026',
     fasesGerais: {
@@ -1355,7 +1355,7 @@ export const gerarCronogramaParaCanteiro = (canteiro: CanteiroData): CanteiroCro
       ? { fase: 'vegetativo', label: 'Crescimento', irrigacao: canteiro.irrigacao, nutricao: canteiro.adubacao, tratosCulturais: ['Capina manual'], tarefasPraticas: [{ id: 'tg-1', titulo: 'Capina manual entre linhas', concluida: true }], statusConclusao: 'concluido', vistoProfessor: true }
       : { fase: 'semeadura', label: 'Semeadura', irrigacao: canteiro.irrigacao, nutricao: 'Adubação de base', tratosCulturais: ['Preparo dos sulcos'], tarefasPraticas: [{ id: 'tg-1', titulo: 'Semeadura no canteiro', concluida: true }], statusConclusao: 'concluido', vistoProfessor: true },
     42: isProntoColheita
-      ? { fase: 'colheita', label: 'Colheita (40 kg)', sublabel: '40 kg', irrigacao: 'Irrigação matinal pré-colheita', nutricao: 'Sem fertilizantes pré-corte', tratosCulturais: ['Corte rente ao solo', 'Higienização e pesagem'], tarefasPraticas: [{ id: 'tg-2', titulo: 'Colheita e pesagem inicial', concluida: false }, { id: 'tg-3', titulo: 'Registro oficial na Ficha de Campo', concluida: false }], statusConclusao: 'em_andamento', vistoProfessor: false, observacaoProfessor: `Excelente desenvolvimento de ${canteiro.cultura} sob responsabilidade de ${canteiro.estudanteLider}.` }
+      ? { fase: 'colheita', label: 'Colheita (40 kg)', sublabel: '40 kg', irrigacao: 'Irrigação matinal pré-colheita', nutricao: 'Sem fertilizantes pré-corte', tratosCulturais: ['Corte rente ao solo', 'Higienização e pesagem'], tarefasPraticas: [{ id: 'tg-2', titulo: 'Colheita e pesagem inicial', concluida: false }, { id: 'tg-3', titulo: 'Registro oficial na Ficha de Campo', concluida: false }], statusConclusao: 'em_andamento', vistoProfessor: false, observacaoProfessor: `Excelente desenvolvimento de ${canteiro.cultura}.` }
       : isEmCrescimento
       ? { fase: 'vegetativo', label: 'Desenvolvimento', sublabel: 'Vegetativo', irrigacao: canteiro.irrigacao, nutricao: canteiro.adubacao, tratosCulturais: ['Aeração e desbaste'], tarefasPraticas: [{ id: 'tg-2', titulo: 'Manutenção de umidade e capina', concluida: false }], statusConclusao: 'em_andamento', vistoProfessor: false, observacaoProfessor: 'Desenvolvimento dentro da média esperada.' }
       : { fase: 'mudas', label: 'Germinação', irrigacao: canteiro.irrigacao, nutricao: 'Umedecimento leve', tratosCulturais: ['Proteção de mudas'], tarefasPraticas: [{ id: 'tg-2', titulo: 'Verificar emergência das plântulas', concluida: false }], statusConclusao: 'em_andamento', vistoProfessor: false },

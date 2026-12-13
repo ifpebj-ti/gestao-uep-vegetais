@@ -1,29 +1,25 @@
-import { render, screen, fireEvent, waitFor } from '@testing-library/react';
+import { render, screen, fireEvent } from '@testing-library/react';
 import { describe, it, expect, vi, beforeEach } from 'vitest';
 import { MemoryRouter, Route, Routes } from 'react-router-dom';
 import { TurmaDetalheProfessorPage } from './TurmaDetalheProfessorPage';
-import * as AuthContextModule from '../../../../contexts/AuthContext';
+import { turmaService, Turma } from '../../../../services/turmaService';
 
-describe('TurmaDetalheProfessorPage - Gestão de Alunos da Turma', () => {
+const turmaInicial: Turma = {
+  id: 'turma-agro-2026-1',
+  codigo: 'AGRO-459',
+  nome: 'Agronomia 2026.1',
+  professorId: 'prof-george',
+  professorNome: 'Prof. George Henrique',
+  uep: 'olericultura',
+  anoSemestre: '2026.1',
+  quantidadeAlunos: 2,
+  criadaEm: '2026-01-15T12:00:00Z',
+};
+
+describe('TurmaDetalheProfessorPage - detalhes autorizados pelo servidor', () => {
   beforeEach(() => {
-    localStorage.clear();
-    sessionStorage.clear();
     vi.restoreAllMocks();
-
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-prof',
-        nome: 'Prof. George Henrique',
-        email: 'george@belojardim.ifpe.edu.br',
-        role: 'PROFESSOR',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-      logout: vi.fn(),
-    });
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turmaInicial]);
   });
 
   const renderComponent = (turmaId = 'turma-agro-2026-1') =>
@@ -35,87 +31,56 @@ describe('TurmaDetalheProfessorPage - Gestão de Alunos da Turma', () => {
             element={<TurmaDetalheProfessorPage />}
           />
         </Routes>
-      </MemoryRouter>
+      </MemoryRouter>,
     );
 
-  it('deve renderizar os detalhes da turma, código de acesso e listagem de alunos', () => {
+  it('renderiza os detalhes da turma e o código de acesso retornados pelo servidor', async () => {
     renderComponent();
 
-    expect(screen.getByRole('heading', { name: /agronomia 2026.1/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /agronomia 2026.1/i })).toBeInTheDocument();
     expect(screen.getAllByText('AGRO-459')[0]).toBeInTheDocument();
-    expect(screen.getByText(/alunos da turma/i)).toBeInTheDocument();
-    expect(screen.getByText(/estudante ifpe/i)).toBeInTheDocument();
+    expect(screen.getByText(/alunos matriculados/i)).toBeInTheDocument();
+    expect(screen.getByText(/listagem individual e remo/i)).toBeInTheDocument();
   });
 
-  it('deve filtrar os alunos pelo campo de busca', () => {
+  it('exibe a UEP e a quantidade de alunos autorizada pela API', async () => {
     renderComponent();
 
-    const inputBusca = screen.getByPlaceholderText(/buscar por nome ou e-mail/i);
-    fireEvent.change(inputBusca, { target: { value: 'Daniela' } });
-
-    expect(screen.getByText(/daniela gusmão/i)).toBeInTheDocument();
-    expect(screen.queryByText(/estudante ifpe/i)).not.toBeInTheDocument();
+    expect(await screen.findByText(/horta \/ olericultura/i)).toBeInTheDocument();
+    expect(screen.getAllByText('2')[0]).toBeInTheDocument();
   });
 
-  it('deve copiar o código da turma ao clicar em Copiar Código', async () => {
+  it('copia o código da turma', async () => {
     renderComponent();
+    await screen.findByRole('heading', { name: /agronomia 2026.1/i });
 
     const writeTextSpy = vi.fn().mockResolvedValue(undefined);
-    Object.assign(navigator, {
-      clipboard: {
-        writeText: writeTextSpy,
-      },
-    });
+    Object.assign(navigator, { clipboard: { writeText: writeTextSpy } });
 
-    const btnCopiar = screen.getByRole('button', { name: /copiar código/i });
-    fireEvent.click(btnCopiar);
+    fireEvent.click(screen.getByRole('button', { name: /copiar código/i }));
 
     expect(writeTextSpy).toHaveBeenCalledWith('AGRO-459');
     expect(await screen.findByText(/código copiado/i)).toBeInTheDocument();
   });
 
-  it('deve abrir modal de confirmação e permitir desvincular um aluno', async () => {
+  it('informa que a gestão individual de discentes depende de endpoint próprio', async () => {
     renderComponent();
-
-    const btnRemover = screen.getAllByLabelText(/remover discente/i)[0];
-    fireEvent.click(btnRemover);
-
-    expect(screen.getByRole('heading', { name: /remover aluno da turma\?/i })).toBeInTheDocument();
-
-    const btnConfirmar = screen.getByRole('button', { name: /confirmar remoção/i });
-    fireEvent.click(btnConfirmar);
-
-    await waitFor(() => {
-      expect(screen.queryByRole('heading', { name: /remover aluno da turma\?/i })).not.toBeInTheDocument();
-    });
+    expect(await screen.findByText(/gestão individual de discentes e exclusão de turmas/i)).toBeInTheDocument();
   });
 
-  it('deve exibir mensagem amigável quando a turma não existir', () => {
+  it('exibe mensagem amigável quando a turma não existir', async () => {
+    vi.mocked(turmaService.listarTurmas).mockResolvedValueOnce([]);
     renderComponent('turma-inexistente-999');
 
-    expect(screen.getByRole('heading', { name: /turma não encontrada/i })).toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /turma não encontrada/i })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: /voltar para minhas turmas/i })).toBeInTheDocument();
   });
 
-  it('SEGURANÇA: deve bloquear outro professor ao tentar acessar os detalhes da turma (BOLA/IDOR)', () => {
-    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
-      user: {
-        token: 'token-outro-prof',
-        nome: 'Prof. Invasor',
-        email: 'outro.professor@belojardim.ifpe.edu.br',
-        role: 'PROFESSOR',
-      },
-      isAuthenticated: true,
-      isLoading: false,
-      login: vi.fn(),
-      loginWithGoogle: vi.fn(),
-      completeMfaLogin: vi.fn(),
-      logout: vi.fn(),
-    });
-
+  it('SEGURANÇA: bloqueia uma turma que não veio na lista autorizada pela API', async () => {
+    vi.mocked(turmaService.listarTurmas).mockResolvedValueOnce([]);
     renderComponent('turma-agro-2026-1');
 
-    expect(screen.getByText('Permissão Insuficiente')).toBeInTheDocument();
-    expect(screen.queryByText(/alunos da turma/i)).not.toBeInTheDocument();
+    expect(await screen.findByRole('heading', { name: /turma não encontrada/i })).toBeInTheDocument();
+    expect(screen.queryByText(/alunos matriculados/i)).not.toBeInTheDocument();
   });
 });

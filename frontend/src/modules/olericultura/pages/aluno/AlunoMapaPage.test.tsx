@@ -7,6 +7,7 @@ import {
   canteiroLayoutService,
   DIMENSOES_TERRENO_PADRAO,
 } from '../../../../services/canteiroLayoutService';
+import { turmaService, Turma } from '../../../../services/turmaService';
 
 vi.mock('../../components/TerrariumMap', () => ({
   TerrariumMap: () => <div data-testid="terrarium-map-mock">Mapa 3D Mock</div>,
@@ -51,6 +52,19 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
       },
     ]);
     vi.spyOn(canteiroLayoutService, 'obterDimensoesTerreno').mockResolvedValue(DIMENSOES_TERRENO_PADRAO);
+    const turma: Turma = {
+      id: 'turma-agro-2026-1',
+      codigo: 'AGRO2026',
+      nome: 'Agronomia 2026.1',
+      professorId: 'prof-1',
+      professorNome: 'Professora da Turma',
+      uep: 'olericultura',
+      anoSemestre: '2026.1',
+      quantidadeAlunos: 1,
+      criadaEm: '2026-01-15T12:00:00Z',
+    };
+    vi.spyOn(turmaService, 'listarTurmas').mockResolvedValue([turma]);
+    vi.spyOn(turmaService, 'entrarPorCodigo').mockResolvedValue(turma);
 
     vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
       user: {
@@ -104,19 +118,19 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
   it('deve abrir modal de código de turma ao clicar em Trocar e permitir validar novo código', async () => {
     renderComponent();
 
-    const btnTrocar = screen.getByRole('button', { name: /trocar/i });
+    const btnTrocar = await screen.findByRole('button', { name: /trocar/i });
     fireEvent.click(btnTrocar);
 
     expect(screen.getByRole('heading', { name: /digite o código da turma/i })).toBeInTheDocument();
 
     const inputCodigo = screen.getByLabelText(/código da turma/i);
-    fireEvent.change(inputCodigo, { target: { value: 'AGRO-459' } });
+    fireEvent.change(inputCodigo, { target: { value: 'AGRO2026' } });
 
     const btnEntrar = screen.getByRole('button', { name: /entrar na turma/i });
     fireEvent.click(btnEntrar);
 
     await waitFor(() => {
-      expect(screen.getByText(/turma .* vinculada com sucesso/i)).toBeInTheDocument();
+      expect(screen.getByText(/vinculada com sucesso/i)).toBeInTheDocument();
     });
 
     await waitFor(() => {
@@ -124,16 +138,10 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     }, { timeout: 2000 });
   });
 
-  it('deve permitir ao aluno marcar/desmarcar tarefas práticas na lista', () => {
+  it('não exibe tarefas fictícias quando o servidor/localStorage não retorna tarefas', async () => {
     renderComponent();
 
-    const checkboxes = screen.getAllByRole('checkbox');
-    expect(checkboxes.length).toBeGreaterThan(0);
-
-    const primeira = checkboxes[0];
-    const initialChecked = (primeira as HTMLInputElement).checked;
-
-    fireEvent.click(primeira);
-    expect((primeira as HTMLInputElement).checked).toBe(!initialChecked);
+    expect(await screen.findByText(/cadastrou tarefas/i)).toBeInTheDocument();
+    expect(screen.queryAllByRole('checkbox')).toHaveLength(0);
   });
 });

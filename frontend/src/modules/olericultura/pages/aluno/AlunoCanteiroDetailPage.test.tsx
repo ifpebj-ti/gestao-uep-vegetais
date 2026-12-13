@@ -221,7 +221,7 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     fireEvent.click(screen.getByRole('button', { name: /linha do tempo & histórico/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível carregar as alterações da ficha/i);
-    expect(screen.getByText('Transplantio Concluído')).toBeInTheDocument();
+    expect(screen.getByText(/nenhum registro no histórico/i)).toBeInTheDocument();
   });
 
   it('deve exibir a aba de Ficha de Campo de Olericultura e carregar dados do servidor', async () => {
