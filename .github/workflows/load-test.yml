@@ -21,7 +21,7 @@ permissions:
 
 concurrency:
   group: k6-load-test
-  cancel-in-progress: true
+  cancel-in-progress: false
 
 jobs:
   load-test:
@@ -69,7 +69,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
+          set -a
           source .env.homologation
+          set +a
           bash .github/scripts/validate-homologation-env.sh
           docker compose --env-file .env.homologation \
             -f docker-compose.homologation.yml config --quiet
@@ -105,19 +107,43 @@ jobs:
           source .env.homologation
           mkdir -p load-test-artifacts
           docker run --rm --network "${HOMOLOGATION_NETWORK}" \
+            --user "$(id -u):$(id -g)" \
+            --cpus=1 \
+            --memory=512m \
             -e K6_BASE_URL=http://frontend \
-            -e K6_BACKEND_URL=http://backend \
+            -e K6_BACKEND_URL=http://backend:8080 \
             -e K6_USER_EMAIL \
             -e K6_USER_PASSWORD \
+            -e K6_AUTH_POOL_EMAIL_1 \
+            -e K6_AUTH_POOL_PASSWORD_1 \
+            -e K6_AUTH_POOL_EMAIL_2 \
+            -e K6_AUTH_POOL_PASSWORD_2 \
             -e K6_AUTHENTICATED=true \
             -e K6_WRITE_ENABLED=true \
-            -e K6_WRITE_EVERY=10 \
             -e K6_VUS \
             -e K6_DURATION \
             -e K6_RESULT_DIR=/results \
             -v "${GITHUB_WORKSPACE}/tests/load:/scripts:ro" \
             -v "${GITHUB_WORKSPACE}/load-test-artifacts:/results" \
             grafana/k6:0.55.2 run /scripts/terrarium-load.js
+
+      - name: Capture sanitized service logs
+        if: always()
+        shell: bash
+        run: |
+          set +e
+          mkdir -p load-test-artifacts
+          if [[ -f .env.homologation ]]; then
+            docker compose --env-file .env.homologation \
+              -f docker-compose.homologation.yml logs --no-color 2>&1 \
+              | sed -E \
+                  -e 's/"(password|senha|secret|token|cookie|authorization|xsrf)"[[:space:]]*:[[:space:]]*"[^"]*"/"\1":"[REDACTED]"/Ig' \
+                  -e 's/(password|senha|secret|token|cookie|xsrf)[=:][[:space:]]*[^[:space:];,"]+/\1=[REDACTED]/Ig' \
+                  -e 's/(Authorization:[[:space:]]*Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
+                  -e 's/(Set-Cookie:[[:space:]]*)[^[:space:];]+/\1[REDACTED]/Ig' \
+                  -e 's/eyJ[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+\.[A-Za-z0-9_-]+/[REDACTED_JWT]/g' \
+              > load-test-artifacts/homologation-logs.txt
+          fi
 
       - name: Upload k6 evidence
         if: always()
@@ -129,19 +155,6 @@ jobs:
             preflight-smoke.txt
           if-no-files-found: warn
           retention-days: 14
-
-      - name: Capture sanitized service logs
-        if: always()
-        shell: bash
-        run: |
-          set +e
-          mkdir -p load-test-artifacts
-          docker compose --env-file .env.homologation \
-            -f docker-compose.homologation.yml logs --no-color 2>&1 \
-            | sed -E \
-                -e 's/(password|secret|token|cookie)[=:][[:space:]]*[^[:space:]]+/\1=[REDACTED]/Ig' \
-                -e 's/(Authorization:[[:space:]]*Bearer[[:space:]]+)[^[:space:]]+/\1[REDACTED]/Ig' \
-            > load-test-artifacts/homologation-logs.txt
 
       - name: Destroy only the disposable load-test environment
         if: always()

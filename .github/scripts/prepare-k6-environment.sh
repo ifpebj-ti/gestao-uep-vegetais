@@ -1,7 +1,13 @@
 #!/usr/bin/env bash
 set -euo pipefail
 
-run_id="${GITHUB_RUN_ID:-local-$(date +%s)}"
+umask 077
+
+if [[ -n "${GITHUB_RUN_ID:-}" ]]; then
+  run_id="${GITHUB_RUN_ID}-${GITHUB_RUN_ATTEMPT:-1}"
+else
+  run_id="local-$(date +%s)-$$"
+fi
 safe_run_id="$(printf '%s' "${run_id}" | tr -cd '[:alnum:]-' | cut -c1-24)"
 safe_run_id="${safe_run_id:-local}"
 project_name="gestao-uep-homologation-load-${safe_run_id}"
@@ -15,15 +21,24 @@ random_hex() {
 
 db_password="$(random_hex)"
 jwt_secret="$(random_hex)"
+mfa_encryption_key="$(random_hex)"
 admin_password="$(random_hex)"
 professor_password="$(random_hex)"
 fruticultura_password="$(random_hex)"
 aluno_password="$(random_hex)"
 
-for secret in "${db_password}" "${jwt_secret}" "${admin_password}" "${professor_password}" "${fruticultura_password}" "${aluno_password}"; do
+for secret in \
+  "${db_password}" \
+  "${jwt_secret}" \
+  "${mfa_encryption_key}" \
+  "${admin_password}" \
+  "${professor_password}" \
+  "${fruticultura_password}" \
+  "${aluno_password}"; do
   echo "::add-mask::${secret}"
 done
 
+install -m 600 /dev/null .env.homologation
 cat > .env.homologation <<EOF
 COMPOSE_PROJECT_NAME=${project_name}
 HOMOLOGATION_NETWORK=${project_name}-network
@@ -32,7 +47,7 @@ HOMOLOGATION_DB_NAME=gestao_uep_homologation
 HOMOLOGATION_DB_USER=postgres
 HOMOLOGATION_DB_PASSWORD=${db_password}
 HOMOLOGATION_JWT_SECRET=${jwt_secret}
-HOMOLOGATION_MFA_ENCRYPTION_KEY=${jwt_secret}
+HOMOLOGATION_MFA_ENCRYPTION_KEY=${mfa_encryption_key}
 HOMOLOGATION_FRONTEND_PORT=${frontend_port}
 HOMOLOGATION_BACKEND_PORT=${backend_port}
 HOMOLOGATION_MAILPIT_PORT=${mailpit_port}
@@ -59,9 +74,13 @@ if [[ -n "${GITHUB_ENV:-}" ]]; then
   cat >> "${GITHUB_ENV}" <<EOF
 K6_PROJECT_NAME=${project_name}
 K6_BASE_URL=http://frontend
-K6_BACKEND_URL=http://backend
+K6_BACKEND_URL=http://backend:8080
 K6_USER_EMAIL=professor.k6@belojardim.ifpe.edu.br
 K6_USER_PASSWORD=${professor_password}
+K6_AUTH_POOL_EMAIL_1=fruticultura.k6@belojardim.ifpe.edu.br
+K6_AUTH_POOL_PASSWORD_1=${fruticultura_password}
+K6_AUTH_POOL_EMAIL_2=aluno.k6@discente.ifpe.edu.br
+K6_AUTH_POOL_PASSWORD_2=${aluno_password}
 K6_AUTHENTICATED=true
 K6_WRITE_ENABLED=true
 EOF
