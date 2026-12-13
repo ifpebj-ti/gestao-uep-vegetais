@@ -60,3 +60,33 @@ docker compose logs --tail=100
 
 Uma alteração controlada pode ser validada fazendo um novo merge na `main` e
 confirmando no log do job as quatro etapas acima.
+
+## Observabilidade opcional
+
+O stack de observabilidade não é iniciado por padrão. Para habilitá-lo na VM,
+adicione ao `.env` de produção:
+
+```dotenv
+ENABLE_OBSERVABILITY=true
+GRAFANA_ADMIN_PASSWORD=uma-senha-forte-e-unica
+ALERTMANAGER_WEBHOOK_URL=https://seu-canal-interno.example/alertas
+POSTGRES_EXPORTER_USER=obs_exporter
+POSTGRES_EXPORTER_PASS=uma-senha-forte-exclusiva-para-o-exporter
+```
+
+Antes da primeira ativacao na VM, provisione o usuario de menor privilegio no
+PostgreSQL com `bash observability/postgres/provision-exporter-user.sh`. O
+workflow de deploy inclui `docker-compose.observability.yml` somente quando
+`ENABLE_OBSERVABILITY=true` (e falha explicitamente se o valor for invalido).
+Prometheus e Grafana ficam publicados apenas em `127.0.0.1` (portas 9090 e 3000
+por padrao); acesse-os por tunel SSH, nunca por uma porta publica. O overlay
+isola o banco em `observability-db-network` (`internal: true`, compartilhada
+apenas com `postgres-exporter`), nao monta o socket do Docker e nao publica o
+Actuator pelo Caddy.
+
+O dashboard Grafana e as regras Prometheus ficam versionados em
+`observability/`. Traces são enviados ao Tempo apenas quando o overlay está
+habilitado, com amostragem inicial de 10%. Logs dos containers usam o driver
+`json-file` com rotação de 10 MB x 5 arquivos. Prometheus retém 15 dias e o
+Tempo retém blocos por 7 dias; volumes devem ser tratados como dados
+operacionais e incluídos na rotina de backup/limpeza.

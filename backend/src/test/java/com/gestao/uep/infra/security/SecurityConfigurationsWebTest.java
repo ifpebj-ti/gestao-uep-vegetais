@@ -158,6 +158,59 @@ class SecurityConfigurationsWebTest {
     }
 
     @Test
+    void naoExpoeActuatorDeObservabilidadePeloPrefixoPublicoDaApi() throws Exception {
+        for (String rotaPublica : new String[]{
+                "/api/actuator/prometheus",
+                "/api/actuator/metrics",
+                "/api/actuator/metrics/jvm.memory.used",
+                "/api/actuator/health",
+                "/api/actuator/info"
+        }) {
+            mockMvc.perform(get(rotaPublica))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+        }
+    }
+
+    @Test
+    void bloqueiaRotasActuatorNaoAutorizadasEMetodosMutaveis() throws Exception {
+        for (String rotaBloqueada : new String[]{
+                "/actuator/info",
+                "/actuator/env",
+                "/actuator/beans",
+                "/actuator/shutdown"
+        }) {
+            mockMvc.perform(get(rotaBloqueada))
+                    .andExpect(status().isForbidden())
+                    .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                    .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+        }
+
+        mockMvc.perform(post("/actuator/prometheus").with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+
+        mockMvc.perform(post("/actuator/health").with(csrf()))
+                .andExpect(status().isForbidden())
+                .andExpect(content().contentTypeCompatibleWith(MediaType.APPLICATION_JSON))
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+    }
+
+    @Test
+    void permiteSomenteGetNosEndpointsInternosDeHealthEMetricas() throws Exception {
+        mockMvc.perform(get("/actuator/health"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/actuator/prometheus"))
+                .andExpect(status().isNotFound());
+
+        mockMvc.perform(get("/actuator/metrics"))
+                .andExpect(status().isNotFound());
+    }
+
+    @Test
     void permitePaginaEJavascriptPublicosDeConfirmacao() throws Exception {
         mockMvc.perform(get("/api/auth/confirmacao"))
                 .andExpect(status().isOk())
