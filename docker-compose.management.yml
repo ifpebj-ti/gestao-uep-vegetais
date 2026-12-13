@@ -1,0 +1,34 @@
+# Optional Dockge overlay for the Linux VM.
+# Enable it explicitly with ENABLE_STACK_MANAGER=true in the VM .env.
+services:
+  dockge:
+    image: louislam/dockge:1.5.0
+    container_name: terrarium-dockge
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:${DOCKGE_PORT:-5001}:5001"
+    volumes:
+      # Dockge needs the Docker API to manage Compose stacks. The socket is
+      # never published as TCP and this service is not attached to app-network.
+      - /var/run/docker.sock:/var/run/docker.sock
+      - dockge_data:/app/data
+      # Keep the path identical inside/outside the container so Compose
+      # relative paths and the VM .env continue to resolve correctly.
+      - ./:${DOCKGE_STACKS_DIR:-/home/opc/gestao-uep-vegetais}
+    environment:
+      DOCKGE_STACKS_DIR: ${DOCKGE_STACKS_DIR:-/home/opc/gestao-uep-vegetais}
+      DOCKGE_ENABLE_CONSOLE: "false"
+      PUID: ${DOCKGE_PUID:-1000}
+      PGID: ${DOCKGE_PGID:-1000}
+    networks:
+      - management-network
+
+volumes:
+  dockge_data:
+    name: terrarium-dockge-data
+
+networks:
+  management-network:
+    driver: bridge
+    internal: true
+    name: terrarium-management-network
