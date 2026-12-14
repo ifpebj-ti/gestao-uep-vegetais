@@ -103,7 +103,7 @@ docker compose --env-file .env \
 
 O overlay tambem aplica limites de recursos (`mem_limit: 256m`, `cpus: 0.50` e `pids_limit: 256`) para reduzir o impacto de consumo abusivo pelo painel.
 
-Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, imagem Alpine fixada (`alpine:3.21`) e verificação de integridade com `tar tzf`:
+Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, imagem Alpine fixada (`alpine:3.21`) e validação em passada única com `tar tvzf` (rejeitando caminhos absolutos, `..`, symlinks, hardlinks e tipos especiais):
 
 ```bash
 (
@@ -111,6 +111,9 @@ Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, image
   backup_dir="/home/opc/gestao-uep-vegetais-deploy-backups/$(date -u +%Y%m%dT%H%M%SZ)"
   mkdir -p "${backup_dir}"
   chmod 700 "${backup_dir}"
+
+  archive_listing="$(mktemp "${backup_dir}/tar-list.XXXXXX")"
+  trap 'rm -f "${archive_listing}"' EXIT
 
   git bundle create "${backup_dir}/repository.bundle" --all
   cp --preserve=mode,timestamps .env "${backup_dir}/.env"
@@ -122,52 +125,64 @@ Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, image
     alpine:3.21 tar czf /backup/dockge-data.tar.gz -C /data .
   chmod 600 "${backup_dir}/dockge-data.tar.gz"
 
-  # Validação obrigatória de integridade do tarball
+  # Validação em passada única: integridade, tipo (apenas arquivo regular/diretório), sem links e sem traversal
   docker run --rm \
     -v "${backup_dir}:/backup:ro" \
-    alpine:3.21 tar tzf /backup/dockge-data.tar.gz >/dev/null
-  archive_listing="$(mktemp "${backup_dir}/tar-list.XXXXXX")"
-  docker run --rm \
-    -v "${backup_dir}:/backup:ro" \
-    alpine:3.21 tar tzf /backup/dockge-data.tar.gz > "${archive_listing}"
-  while IFS= read -r path; do
+    alpine:3.21 tar tvzf /backup/dockge-data.tar.gz > "${archive_listing}"
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue
+    case "${line}" in
+      -*|d*) ;;
+      *) echo "Tipo de arquivo não permitido no backup: ${line}" >&2; exit 1 ;;
+    esac
+    case "${line}" in
+      *" -> "*|*" link to "*) echo "Symlink ou hardlink não permitido no backup: ${line}" >&2; exit 1 ;;
+    esac
+    path="$(awk '{ sub(/^([^[:space:]]+[[:space:]]+){5}/, ""); print }' <<< "${line}")"
     while [[ "${path}" == ./* ]]; do path="${path#./}"; done
     case "${path}" in
-      "") continue ;;
-      /*|..|../*|*/../*|*/..) echo "Caminho inseguro no backup: ${path}" >&2; exit 1 ;;
+      ""|.) continue ;;
+      /*|..|../*|*/../*|*/..|*\\*) echo "Caminho inseguro no backup: ${path}" >&2; exit 1 ;;
     esac
   done < "${archive_listing}"
-  rm -f "${archive_listing}"
   echo "Backup validado em: ${backup_dir}"
 )
 ```
 
 ### Restore seguro em janela de manutenção
 
-Valide o arquivo de backup **antes** de apagar qualquer arquivo do volume. Nunca remova o conteúdo de `/data` se `tar tzf` falhar:
+Valide integridade, tipos e caminhos do backup **antes** de parar o serviço ou apagar qualquer arquivo do volume. Nunca remova o conteúdo de `/data` se a validação falhar:
 
 ```bash
 cd /home/opc/gestao-uep-vegetais
 backup_dir="/home/opc/gestao-uep-vegetais-deploy-backups/<TIMESTAMP>"
 
-# Validar tambem os caminhos do tarball; nao extraia entradas com / ou ..
-archive_listing="$(mktemp)"
-docker run --rm \
-  -v "${backup_dir}:/backup:ro" \
-  alpine:3.21 tar tzf /backup/dockge-data.tar.gz > "${archive_listing}"
-while IFS= read -r path; do
-  while [[ "${path}" == ./* ]]; do path="${path#./}"; done
-  case "${path}" in
-    "") continue ;;
-    /*|..|../*|*/../*|*/..) echo "Caminho inseguro no backup: ${path}" >&2; rm -f "${archive_listing}"; exit 1 ;;
-  esac
-done < "${archive_listing}"
-rm -f "${archive_listing}"
+# 1. Validar integridade, tipos (sem symlinks/hardlinks/especiais) e caminhos antes de limpar o volume
+(
+  umask 077
+  archive_listing="$(mktemp)"
+  trap 'rm -f "${archive_listing}"' EXIT
 
-# 1. Validar integridade do arquivo antes de parar ou limpar o volume
-docker run --rm \
-  -v "${backup_dir}:/backup:ro" \
-  alpine:3.21 tar tzf /backup/dockge-data.tar.gz >/dev/null
+  docker run --rm \
+    -v "${backup_dir}:/backup:ro" \
+    alpine:3.21 tar tvzf /backup/dockge-data.tar.gz > "${archive_listing}"
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue
+    case "${line}" in
+      -*|d*) ;;
+      *) echo "Tipo de arquivo não permitido no backup: ${line}" >&2; exit 1 ;;
+    esac
+    case "${line}" in
+      *" -> "*|*" link to "*) echo "Symlink ou hardlink não permitido no backup: ${line}" >&2; exit 1 ;;
+    esac
+    path="$(awk '{ sub(/^([^[:space:]]+[[:space:]]+){5}/, ""); print }' <<< "${line}")"
+    while [[ "${path}" == ./* ]]; do path="${path#./}"; done
+    case "${path}" in
+      ""|.) continue ;;
+      /*|..|../*|*/../*|*/..|*\\*) echo "Caminho inseguro no backup: ${path}" >&2; exit 1 ;;
+    esac
+  done < "${archive_listing}"
+)
 
 # 2. Parar somente o serviço Dockge
 docker compose --env-file .env \
@@ -178,7 +193,7 @@ docker compose --env-file .env \
 docker run --rm \
   -v terrarium-dockge-data:/data \
   -v "${backup_dir}:/backup:ro" \
-  alpine:3.21 sh -c 'tar tzf /backup/dockge-data.tar.gz >/dev/null && find /data -mindepth 1 -delete && tar xzf /backup/dockge-data.tar.gz -C /data'
+  alpine:3.21 sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/dockge-data.tar.gz -C /data'
 
 # 4. Religar o Dockge e validar saúde
 docker compose --env-file .env \
@@ -254,15 +269,33 @@ docker compose --env-file .env \
 
 - **Validação estática, coexistência e parser de deploy** (`.github/scripts/tests/stack-management.test.sh`):
   - Validação `docker compose config` para todas as 4 combinações de `ENABLE_OBSERVABILITY` × `ENABLE_STACK_MANAGER`.
-  - Verificação estrutural JSON de imagem fixada, bind `127.0.0.1`, `DOCKGE_ENABLE_CONSOLE=false`, montagem `:ro`, máscara de `.git`, isolamento em `management-network`, `no-new-privileges:true`, `cap_drop: ALL`, `mem_limit`, rotação de logs, `healthcheck` e ausência de colisão de portas.
+  - Verificação estrutural JSON de imagem fixada, bind `127.0.0.1`, `DOCKGE_ENABLE_CONSOLE=false`, montagem `:ro`, máscara de `.git`, isolamento em `management-network`, `no-new-privileges:true`, `cap_drop: ALL`, `mem_limit: 256m`, `cpus: 0.50`, `pids_limit: 256`, rotação de logs, `healthcheck` e ausência de colisão de portas.
   - Testes unitários do parser `parse_env_flag` do `deploy-oracle.yml` (incluindo aspas, espaços, CRLF, duplicidade e rejeição de valores inválidos).
 - **Teste de runtime em Docker descartável** (`.github/scripts/tests/stack-management-runtime-smoke.sh`):
-  - Inicialização e `healthcheck` (`healthy`) com `no-new-privileges:true` e `cap_drop: ALL`.
+  - Inicialização e `healthcheck` (`healthy`) com `no-new-privileges:true`, `cap_drop: ALL`, `mem_limit: 256m`, `cpus: 0.50` e `pids_limit: 256`.
   - Acesso HTTP `200` via loopback `127.0.0.1` e confirmação do bind exclusivo.
   - Inicialização de `dockge.db` (autenticação inicial exigida) e `DOCKGE_ENABLE_CONSOLE=false`.
   - Descoberta da stack `gestao-uep-vegetais` sob `DOCKGE_STACKS_DIR=/home/opc`, bloqueio de escrita na montagem `:ro` e confirmação da máscara de `.git`.
   - Isolamento de rede (ausência de `app-network`/`observability-db-network` e falha na resolução DNS de `database`).
-  - Backup endurecido (`umask 077`, `chmod 700/600`, `tar tzf`), restore em volume descartável limpo, restore in-place, recriação controlada preservando estado e desativação limpa preservando o volume.
+  - Backup endurecido (`umask 077`, `chmod 700/600`, inspeção binária USTAR/PAX + `tar tvzf`), testes negativos de TAR malicioso (caminho absoluto, `../`, traversal aninhado, symlink externo, hardlink, FIFO, arquivo corrompido e TAR válido), restore em volume descartável limpo, restore in-place, recriação controlada preservando estado e desativação limpa preservando o volume.
+
+### Verificações somente leitura obrigatórias na VM Oracle (antes/durante habilitação)
+
+Na janela operacional da VM Oracle (sem alterar serviços), confirme:
+
+```bash
+# 1. Confirmar que a porta 5001 escuta apenas em 127.0.0.1 (nunca 0.0.0.0 ou ::)
+ss -tulpn | grep 5001 || true
+
+# 2. Conferir regras de firewall do sistema operacional (Oracle Linux)
+sudo firewall-cmd --list-all
+sudo iptables -S INPUT | grep 5001 || true
+
+# 3. Confirmar permissões restritas do .env (esperado: 600)
+stat -c '%a %U:%G %n' /home/opc/gestao-uep-vegetais/.env
+```
+
+No console da Oracle Cloud (OCI), confirme também na **Security List** e/ou **Network Security Group (NSG)** da subnet/VNIC da VM que **não existe regra de ingresso liberando TCP `5001`**.
 
 ### Pendências que dependem de janela operacional na VM Oracle
 

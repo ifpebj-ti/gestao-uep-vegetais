@@ -95,23 +95,227 @@ wait_healthy() {
 }
 
 validate_archive_paths() {
-  local listing_file="$1"
-  docker run --rm \
-    -v "$(to_docker_path "${backup_dir}"):/backup:ro" \
-    "${alpine_image}" tar tzf /backup/dockge-data.tar.gz > "${listing_file}"
+  local archive_dir="$1"
+  local archive_name="$2"
+  local listing_file="$3"
+  local archive_host_path="${archive_dir}/${archive_name}"
 
-  while IFS= read -r entry; do
+  # Camada 1: Inspecao binaria dos cabecalhos USTAR/PAX (independente do formato textual do tar)
+  node -e '
+const fs = require("fs");
+const zlib = require("zlib");
+
+const gz = fs.readFileSync(process.argv[1]);
+const buf = zlib.gunzipSync(gz);
+let offset = 0;
+let entries = 0;
+let nextPaxPath = null;
+let nextPaxLinkpath = null;
+
+function readStr(b, start, len) {
+  const slice = b.subarray(start, start + len);
+  const nul = slice.indexOf(0);
+  return (nul >= 0 ? slice.subarray(0, nul) : slice).toString("utf8");
+}
+
+function parseOctal(str) {
+  const cleaned = str.trim().replace(/\0.*$/, "");
+  return cleaned ? parseInt(cleaned, 8) : 0;
+}
+
+function assertSafePath(rawPath, label) {
+  if (rawPath.includes("\0") || rawPath.includes("\\")) {
+    throw new Error(`Caractere inseguro em ${label}: ${rawPath}`);
+  }
+  let p = rawPath;
+  while (p.startsWith("./")) p = p.slice(2);
+  if (p === "" || p === ".") return;
+  if (p.startsWith("/")) {
+    throw new Error(`Caminho absoluto proibido em ${label}: ${rawPath}`);
+  }
+  const segments = p.split("/");
+  if (segments.includes("..")) {
+    throw new Error(`Path traversal proibido em ${label}: ${rawPath}`);
+  }
+}
+
+while (offset + 512 <= buf.length) {
+  const header = buf.subarray(offset, offset + 512);
+  if (header.every((b) => b === 0)) break;
+
+  const name = readStr(header, 0, 100);
+  const size = parseOctal(readStr(header, 124, 12));
+  const typeflag = String.fromCharCode(header[156]);
+  const linkname = readStr(header, 157, 100);
+  const prefix = readStr(header, 345, 155);
+  const dataStart = offset + 512;
+  const dataBlocks = Math.ceil(size / 512) * 512;
+
+  if (typeflag === "x" || typeflag === "g") {
+    const paxText = buf.subarray(dataStart, dataStart + size).toString("utf8");
+    for (const line of paxText.split("\n")) {
+      const sp = line.indexOf(" ");
+      if (sp < 0) continue;
+      const kv = line.slice(sp + 1);
+      if (kv.startsWith("path=")) nextPaxPath = kv.slice(5);
+      if (kv.startsWith("linkpath=")) nextPaxLinkpath = kv.slice(9);
+    }
+    offset = dataStart + dataBlocks;
+    continue;
+  }
+
+  const fullPath = nextPaxPath ?? (prefix ? `${prefix}/${name}` : name);
+  const effectiveLink = nextPaxLinkpath ?? linkname;
+  nextPaxPath = null;
+  nextPaxLinkpath = null;
+
+  if (typeflag !== "0" && typeflag !== "\0" && typeflag !== "5") {
+    throw new Error(`Tipo de entrada TAR nao permitido (typeflag=${JSON.stringify(typeflag)}) em: ${fullPath}`);
+  }
+  if (effectiveLink) {
+    throw new Error(`Link nao permitido no backup (${fullPath} -> ${effectiveLink})`);
+  }
+  assertSafePath(fullPath, "path");
+  entries++;
+  offset = dataStart + dataBlocks;
+}
+
+if (entries === 0) {
+  throw new Error("Arquivo TAR vazio ou invalido");
+}
+' "$(to_docker_path "${archive_host_path}")" || return 1
+
+  # Camada 2: Validacao em passada unica com tar tvzf no alpine:3.21 (BusyBox e GNU tar)
+  docker run --rm \
+    -v "$(to_docker_path "${archive_dir}"):/backup:ro" \
+    "${alpine_image}" tar tvzf "/backup/${archive_name}" > "${listing_file}" || return 1
+
+  while IFS= read -r line; do
+    [[ -z "${line}" ]] && continue
+    case "${line}" in
+      -*|d*) ;;
+      *)
+        printf 'ERRO: tipo de entrada nao permitido em tar tvzf: %s\n' "${line}" >&2
+        return 1
+        ;;
+    esac
+    case "${line}" in
+      *" -> "*|*" link to "*)
+        printf 'ERRO: symlink ou hardlink nao permitido no backup: %s\n' "${line}" >&2
+        return 1
+        ;;
+    esac
+    local entry
+    entry="$(awk '{ sub(/^([^[:space:]]+[[:space:]]+){5}/, ""); print }' <<< "${line}")"
     while [[ "${entry}" == ./* ]]; do
       entry="${entry#./}"
     done
     case "${entry}" in
-      "") continue ;;
-      /*|..|../*|*/../*|*/..)
+      ""|.) continue ;;
+      /*|..|../*|*/../*|*/..|*\\*)
         printf 'ERRO: caminho inseguro no backup: %s\n' "${entry}" >&2
         return 1
         ;;
     esac
   done < "${listing_file}"
+}
+
+build_synthetic_tar_gz() {
+  local target_file="$1"
+  local entry_name="$2"
+  node -e '
+const fs = require("fs");
+const zlib = require("zlib");
+
+function makeHeader(name, size) {
+  const h = Buffer.alloc(512, 0);
+  h.write(name, 0, Math.min(name.length, 100), "utf8");
+  h.write("0000644\0", 100);
+  h.write("0000000\0", 108);
+  h.write("0000000\0", 116);
+  h.write(size.toString(8).padStart(11, "0") + "\0", 124);
+  h.write(Math.floor(Date.now() / 1000).toString(8).padStart(11, "0") + "\0", 136);
+  h.fill(0x20, 148, 156);
+  h.write("0", 156);
+  h.write("ustar\0", 257);
+  h.write("00", 263);
+  let sum = 0;
+  for (let i = 0; i < 512; i++) sum += h[i];
+  h.write(sum.toString(8).padStart(6, "0") + "\0 ", 148);
+  return h;
+}
+
+const content = Buffer.from("synthetic\n", "utf8");
+const pad = Buffer.alloc(512 - content.length, 0);
+const eof = Buffer.alloc(1024, 0);
+const tar = Buffer.concat([makeHeader(process.argv[2], content.length), content, pad, eof]);
+fs.writeFileSync(process.argv[1], zlib.gzipSync(tar));
+' "$(to_docker_path "${target_file}")" "${entry_name}"
+}
+
+test_malicious_tar_archives() {
+  local sec_dir="${tmp_dir}/tar-security-tests"
+  local sec_list="${sec_dir}/listing.txt"
+  mkdir -p "${sec_dir}"
+
+  # 1. Caminho absoluto
+  build_synthetic_tar_gz "${sec_dir}/abs.tar.gz" "/tmp/evil.txt"
+  if validate_archive_paths "${sec_dir}" "abs.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar caminho absoluto.\n' >&2
+    return 1
+  fi
+
+  # 2. Path traversal (../ e aninhado sub/../../)
+  build_synthetic_tar_gz "${sec_dir}/trav1.tar.gz" "../evil.txt"
+  if validate_archive_paths "${sec_dir}" "trav1.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar ../evil.txt.\n' >&2
+    return 1
+  fi
+  build_synthetic_tar_gz "${sec_dir}/trav2.tar.gz" "sub/../../evil.txt"
+  if validate_archive_paths "${sec_dir}" "trav2.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar sub/../../evil.txt.\n' >&2
+    return 1
+  fi
+
+  # 3. Symlink com destino externo (criado via alpine:3.21 tar)
+  docker run --rm -v "$(to_docker_path "${sec_dir}"):/out" "${alpine_image}" sh -c '
+    mkdir -p /tmp/s && ln -s /etc/passwd /tmp/s/sym && tar czf /out/symlink.tar.gz -C /tmp/s .
+  '
+  if validate_archive_paths "${sec_dir}" "symlink.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar symlink externo.\n' >&2
+    return 1
+  fi
+
+  # 4. Hardlink (criado via alpine:3.21 tar)
+  docker run --rm -v "$(to_docker_path "${sec_dir}"):/out" "${alpine_image}" sh -c '
+    mkdir -p /tmp/h && echo ok > /tmp/h/a.txt && ln /tmp/h/a.txt /tmp/h/b.txt && tar czf /out/hardlink.tar.gz -C /tmp/h .
+  '
+  if validate_archive_paths "${sec_dir}" "hardlink.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar hardlink.\n' >&2
+    return 1
+  fi
+
+  # 5. FIFO (tipo especial nao permitido)
+  docker run --rm -v "$(to_docker_path "${sec_dir}"):/out" "${alpine_image}" sh -c '
+    mkdir -p /tmp/f && mkfifo /tmp/f/pipe && tar czf /out/fifo.tar.gz -C /tmp/f .
+  '
+  if validate_archive_paths "${sec_dir}" "fifo.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar FIFO.\n' >&2
+    return 1
+  fi
+
+  # 6. Arquivo TAR/gzip corrompido
+  printf 'not-a-valid-gzip-archive\n' > "${sec_dir}/corrupt.tar.gz"
+  if validate_archive_paths "${sec_dir}" "corrupt.tar.gz" "${sec_list}" >/dev/null 2>&1; then
+    printf 'ERRO: validador deveria rejeitar TAR corrompido.\n' >&2
+    return 1
+  fi
+
+  # 7. Arquivo TAR valido (diretorio + arquivos regulares)
+  docker run --rm -v "$(to_docker_path "${sec_dir}"):/out" "${alpine_image}" sh -c '
+    mkdir -p /tmp/v/sub && echo ok > /tmp/v/sub/ok.txt && tar czf /out/valid.tar.gz -C /tmp/v .
+  '
+  validate_archive_paths "${sec_dir}" "valid.tar.gz" "${sec_list}"
 }
 
 printf '[1/10] Validando Compose e iniciando Dockge descartavel...\n'
@@ -215,12 +419,16 @@ docker exec "${container_name}" sh -c "printf '%s\n' '${sentinel_value}' > /app/
   chmod 600 "${backup_dir}/dockge-data.tar.gz"
 )
 
-# Validacao de integridade e de caminhos ANTES de qualquer limpeza/restore
+# Validacao de integridade, tipos e caminhos ANTES de qualquer limpeza/restore
 tar_listing_file="${tmp_dir}/dockge-data.tar.list"
-validate_archive_paths "${tar_listing_file}"
+validate_archive_paths "${backup_dir}" "dockge-data.tar.gz" "${tar_listing_file}"
 tar_listing="$(cat "${tar_listing_file}")"
 grep -q 'dockge.db' <<< "${tar_listing}"
 grep -q '.smoke-sentinel' <<< "${tar_listing}"
+
+# Testes negativos de seguranca com arquivos TAR maliciosos (descartaveis)
+printf '    Executando testes negativos de seguranca TAR (abs, traversal, symlink, hardlink, FIFO, corrompido, valido)...\n'
+test_malicious_tar_archives
 
 printf '[8/10] Testando restore em volume descartavel limpo e restore in-place...\n'
 docker volume create "${restore_volume}" >/dev/null
