@@ -16,7 +16,13 @@ O backend utiliza principalmente testes unitários e testes de camada web:
 - filtros e configurações de segurança possuem testes específicos quando o comportamento depende do Spring Security;
 - repositórios e PostgreSQL não fazem parte da suíte unitária padrão.
 
-Os testes do backend não dependem de um banco PostgreSQL em execução. Testes de integração com banco, migrations Flyway ou serviços externos devem ser adicionados separadamente quando o fluxo exigir validação de infraestrutura real.
+Os testes unitários do backend não dependem de um banco PostgreSQL em execução.
+Isso não significa que o projeto não possua integração: o perfil `integration`
+executa classes `*IT.java` contra um PostgreSQL descartável definido em
+`docker-compose.integration.yml`, e o job principal da CI usa
+`mvn --batch-mode verify -Pintegration`. Migrations Flyway e serviços externos
+devem continuar com cenários explícitos quando o fluxo exigir infraestrutura
+real.
 
 ### 2.2 Frontend
 
@@ -131,7 +137,7 @@ npm test
 
 O workflow `.github/workflows/ci.yml` executa, no job `Lint & Automated Tests`:
 
-1. `mvn --batch-mode verify` no backend;
+1. o gate de autorização e `mvn --batch-mode verify -Pintegration` no backend;
 2. `npm ci` no frontend;
 3. auditoria das dependências frontend;
 4. `npm run lint`;
@@ -141,12 +147,20 @@ O workflow `.github/workflows/ci.yml` executa, no job `Lint & Automated Tests`:
 Os relatórios de cobertura são publicados como artefatos `backend-coverage` e
 `frontend-coverage`, com retenção de 14 dias. O script
 `.github/scripts/coverage-summary.mjs` valida os dois limites e publica também
-o artefato `coverage-summary` e o mesmo resumo no Step Summary da execução. Se
-qualquer teste, gate de cobertura, lint ou build falhar, o job de qualidade
-falha e o pipeline não deve ser integrado.
+o artefato `coverage-summary` e o mesmo resumo no Step Summary da execução.
+Antes do backend, o job executa também os scripts de composição e integridade
+de homologação (`prepare-homologation.test.sh`,
+`homologation-db-integrity.test.sh`) e, na `main` atual (após a PR #298), a
+validação estática e de segurança do overlay de observabilidade
+(`observability-stack.test.sh`). Se qualquer teste, gate de cobertura, lint,
+build ou gate de segurança falhar, o job de qualidade/pipeline falha e não deve
+ser integrado.
 
 O badge `Coverage gate` do README aponta para o workflow real; ele indica o
 estado do gate, não um percentual inventado ou desatualizado.
+
+> **Limitação de escopo da CI:** testes de CI e de homologação em Docker
+> descartável não equivalem à validação operacional na VM Oracle real.
 
 ## 7. Critérios de aprovação
 

@@ -73,10 +73,15 @@ Desenvolver o sistema **Terrarium**, uma aplicação Web/PWA de gestão agrícol
 
 Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e visualizar os relatórios e entregas, acesse os links abaixo:
 
-- 📖 **Wiki do Projeto:** [Acessar GitHub Wiki](https://github.com/ifpebj-ti/gestao-uep-vegetais/wiki)
+- 📖 **Fonte oficial da documentação:** [Governança da documentação](docs/documentation-governance.md) (a Wiki permanece como referência histórica)
 - 🎯 **Documento de Visão:** [Consultar visão consolidada](docs/product-vision.md)
 - 📌 **Backlog do Projeto:** [Consultar Issues abertas e fechadas](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues)
 - 🧪 **Estratégia de Testes:** [Consultar estratégia de testes](docs/testing-strategy.md)
+- 👥 **Manual de Uso:** [Consultar manual por perfil](docs/user-manual.md)
+- 🛡️ **Segurança, Privacidade e LGPD:** [Consultar guia operacional](docs/security-privacy-lgpd.md)
+- 🚀 **Operação U2:** [Consultar runbook de testes, deploy e rollback](docs/u2-operations.md)
+- 📊 **Observabilidade:** [Consultar guia de métricas, logs e traces](docs/observability.md)
+- 📈 **Teste de Carga (k6):** [Consultar baseline e execução k6](docs/load-testing.md)
 - 🛡️ **Política de Segurança:** [Consultar SECURITY.md](SECURITY.md)
 - 🤝 **Como Contribuir:** [Consultar CONTRIBUTING.md](CONTRIBUTING.md)
 - 👥 **Responsáveis por Revisão:** [Consultar CODEOWNERS](.github/CODEOWNERS)
@@ -103,7 +108,7 @@ Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e
 - **Segurança & Autenticação:** Spring Security 6.5.9 com autenticação stateless, tokens JWT ([Auth0 java-jwt](https://github.com/auth0/java-jwt)), OAuth 2.0 Google Institucional e criptografia BCrypt
 - **Scans de Segurança no CI:** Semgrep (SAST) e OWASP ZAP (DAST), com gates e relatórios documentados em [docs/security-scanning.md](docs/security-scanning.md)
 - **Métricas e Diagnóstico:** Spring Boot Actuator
-- **Testes Automatizados:** JUnit 5 e Spring MockMvc, com testes unitários e de integração executados pelo CI
+- **Testes Automatizados:** JUnit 5, Spring MockMvc e perfil de integração PostgreSQL, executados pelo CI
 - **Produtividade:** Project Lombok
 
 ### 🛡️ Infraestrutura, Contêineres & DevSecOps
@@ -176,6 +181,12 @@ gestao-uep-vegetais/
 │   ├── tsconfig.json                  # Configurações do compilador TypeScript
 │   └── vite.config.ts                 # Configuração do Vite, Vitest e divisão de chunks
 ├── docs/
+│   ├── documentation-governance.md      # Fonte oficial, donos e checklist de atualização
+│   ├── user-manual.md                   # Manual por perfil e limitações conhecidas
+│   ├── security-privacy-lgpd.md         # Controles de segurança e privacidade
+│   ├── u2-operations.md                 # Testes, deploy, observabilidade e rollback
+│   ├── observability.md                 # Stack opcional de observabilidade (PR #298)
+│   ├── load-testing.md                  # Teste de carga k6 e análise de gargalos (PR #297)
 │   ├── product-vision.md              # Documento de visão, escopo, riscos e sucesso
 │   ├── dependency-hardening.md        # Endurecimento de dependências
 │   ├── security-hardening.md          # Controles de segurança da aplicação

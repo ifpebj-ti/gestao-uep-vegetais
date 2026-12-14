@@ -10,3 +10,9 @@ terrarium-uep.duckdns.org {
         reverse_proxy frontend:80
     }
 }
+
+# Health check interno exclusivo da rede Docker (porta 8088 nao e publicada no host).
+http://:8088 {
+    respond /healthz "ok" 200
+    respond 404
+}
