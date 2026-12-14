@@ -53,14 +53,24 @@ class ModeloCultivoControllerTest {
     }
 
     @Test
+    void listaModelosAtivosComContratoSerializado() throws Exception {
+        UUID id = UUID.fromString("ac8e0b55-e91d-4b15-bf77-5a3b7a9f7f61");
+        when(service.listarAtivos(any(Usuario.class)))
+                .thenReturn(java.util.List.of(modelo(id)));
+
+        mockMvc.perform(get("/api/modelos-cultivo"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[0].id").value(id.toString()))
+                .andExpect(jsonPath("$[0].cultura").value("Alface"));
+
+        verify(service).listarAtivos(any(Usuario.class));
+    }
+
+    @Test
     void aceitaModeloValidoDentroDosLimitesNoPost() throws Exception {
         UUID id = UUID.randomUUID();
         when(service.criar(any(AtualizarModeloCultivoDTO.class), any()))
-                .thenReturn(new ModeloCultivoDTO(
-                        id, "olericultura", "Alface", "Lisa", "Hortaliças Folhosas", 40,
-                        new BigDecimal("100.0000"), new BigDecimal("100.0000"),
-                        new BigDecimal("1000.0000"), new BigDecimal("1000.0000"), new BigDecimal("1000.0000"),
-                        UnidadeProducao.KG, BigDecimal.ONE, true, 0L));
+                .thenReturn(modelo(id));
 
         mockMvc.perform(post("/api/modelos-cultivo")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -68,6 +78,34 @@ class ModeloCultivoControllerTest {
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.cultura").value("Alface"));
         verify(service).criar(any(AtualizarModeloCultivoDTO.class), any());
+    }
+
+    @Test
+    void aceitaAtualizacaoValidaNoPut() throws Exception {
+        UUID id = UUID.fromString("ac8e0b55-e91d-4b15-bf77-5a3b7a9f7f61");
+        when(service.atualizar(any(UUID.class), any(AtualizarModeloCultivoDTO.class), any()))
+                .thenReturn(modelo(id));
+
+        mockMvc.perform(put("/api/modelos-cultivo/{id}", id)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payloadModelo("100.0000", "100.0000", "1000.0000", "1000.0000", "1000.0000")))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.id").value(id.toString()))
+                .andExpect(jsonPath("$.ativo").value(true));
+
+        verify(service).atualizar(any(UUID.class), any(AtualizarModeloCultivoDTO.class), any());
+    }
+
+    @Test
+    void converteFalhaDeRegraDoServicoEm400() throws Exception {
+        when(service.criar(any(AtualizarModeloCultivoDTO.class), any()))
+                .thenThrow(new IllegalArgumentException("modelo inválido"));
+
+        mockMvc.perform(post("/api/modelos-cultivo")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(payloadModelo("100.0000", "100.0000", "1000.0000", "1000.0000", "1000.0000")))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.codigo").value("DADOS_INVALIDOS"));
     }
 
     @Test
@@ -128,5 +166,13 @@ class ModeloCultivoControllerTest {
                   "uep": "olericultura"
                 }
                 """.formatted(espLinhas, espPlantas, produtividade, pesoUnidade, pesoPlanta);
+    }
+
+    private ModeloCultivoDTO modelo(UUID id) {
+        return new ModeloCultivoDTO(
+                id, "olericultura", "Alface", "Lisa", "Hortaliças Folhosas", 40,
+                new BigDecimal("100.0000"), new BigDecimal("100.0000"),
+                new BigDecimal("1000.0000"), new BigDecimal("1000.0000"), new BigDecimal("1000.0000"),
+                UnidadeProducao.KG, BigDecimal.ONE, true, 0L);
     }
 }

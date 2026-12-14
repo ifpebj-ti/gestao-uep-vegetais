@@ -348,4 +348,67 @@ class CanteiroControllerTest {
 
         verify(service).listarCiclos(org.mockito.ArgumentMatchers.eq("c-01"), any());
     }
+
+    @Test
+    void listaCanteirosComContratoDeColecao() throws Exception {
+        when(service.listar(any())).thenReturn(List.of());
+
+        mockMvc.perform(get("/api/canteiros"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$").isArray())
+                .andExpect(jsonPath("$.length()").value(0));
+
+        verify(service).listar(any());
+    }
+
+    @Test
+    void buscaDetalheEFichaDoCanteiro() throws Exception {
+        when(service.buscarDetalhe(eq("c-01"), any())).thenReturn(null);
+        when(service.buscarFicha(eq("c-01"), any())).thenReturn(null);
+
+        mockMvc.perform(get("/api/canteiros/c-01"))
+                .andExpect(status().isOk());
+        mockMvc.perform(get("/api/canteiros/c-01/ficha"))
+                .andExpect(status().isOk());
+
+        verify(service).buscarDetalhe(eq("c-01"), any());
+        verify(service).buscarFicha(eq("c-01"), any());
+    }
+
+    @Test
+    void atualizaFichaEDelegaPayloadValido() throws Exception {
+        when(service.atualizarFicha(eq("c-01"), any(), any())).thenReturn(null);
+
+        mockMvc.perform(put("/api/canteiros/c-01/ficha")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"cultura\":\"Alface\"}"))
+                .andExpect(status().isOk());
+
+        verify(service).atualizarFicha(eq("c-01"), any(), any());
+    }
+
+    @Test
+    void substituiResponsaveisComRespostaVersionada() throws Exception {
+        when(service.substituirResponsaveisComResposta(eq("c-01"), any(), any()))
+                .thenReturn(new ResponsaveisRespostaDTO(List.of(), 2L));
+
+        mockMvc.perform(put("/api/canteiros/c-01/responsaveis")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"alunoIds\":[],\"versao\":1,\"confirmarRemocao\":true}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.responsaveis").isArray())
+                .andExpect(jsonPath("$.versao").value(2));
+
+        verify(service).substituirResponsaveisComResposta(eq("c-01"), any(), any());
+    }
+
+    @Test
+    void retorna403AoBuscarDetalheForaDoEscopo() throws Exception {
+        when(service.buscarDetalhe(eq("c-01"), any()))
+                .thenThrow(new AccessDeniedException("negado"));
+
+        mockMvc.perform(get("/api/canteiros/c-01"))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.codigo").value("ACESSO_NEGADO"));
+    }
 }

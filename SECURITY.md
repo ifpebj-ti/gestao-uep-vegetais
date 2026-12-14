@@ -54,3 +54,10 @@ exfiltração de dados ou acesso além do necessário para demonstrar o problema
 - Corrigir dependências e imagens vulneráveis conforme os gates do CI.
 - Vincular alterações de segurança a uma Issue e descrever os testes executados
   na PR.
+
+## Auditoria de dependências
+
+O CI audita as dependências de produção e desenvolvimento do frontend com
+severidade mínima High. A exceção temporária do advisory
+`GHSA-fc5q-39xc-vjpf` foi removida após a cadeia do `picomatch` ser atualizada
+e uma instalação limpa confirmar zero vulnerabilidades High/Critical.
