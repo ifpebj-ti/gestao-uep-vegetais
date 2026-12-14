@@ -73,6 +73,7 @@ public class CanteiroService {
     private static final BigDecimal MAX_GRADE = new BigDecimal("5.00");
     private static final double EPSILON_METROS = 1e-4;
     private static final Pattern CODIGO_PATTERN = Pattern.compile("^[A-Za-z0-9][A-Za-z0-9_-]{0,31}$");
+    private static final List<Short> ORDENS_RESPONSAVEIS = List.of((short) 1, (short) 2, (short) 3);
 
     private static final Set<String> CAMPOS_AVALIACAO_DOCENTE = Set.of(
             "statusEntrega", "dataEntrega", "vistoAssinado", "dataVisto", "parecer",
@@ -766,7 +767,7 @@ public class CanteiroService {
         String responsaveisNovos = alunos.stream()
                 .map(Usuario::getEmail)
                 .collect(Collectors.joining(", "));
-        if (alunos.size() > Short.MAX_VALUE) {
+        if (alunos.size() > ORDENS_RESPONSAVEIS.size()) {
             throw new IllegalArgumentException(
                     "Quantidade de responsaveis excede o limite suportado pelo canteiro");
         }
@@ -774,9 +775,10 @@ public class CanteiroService {
         // Garante que os vínculos antigos sejam removidos antes de inserir
         // novamente os responsáveis, respeitando a restrição única do banco.
         responsavelRepository.flush();
-        for (int ordem = 1; ordem <= alunos.size(); ordem++) {
+        var ordens = ORDENS_RESPONSAVEIS.iterator();
+        for (Usuario aluno : alunos) {
             responsavelRepository.save(new CanteiroResponsavel(
-                    canteiro, alunos.get(ordem - 1), Short.parseShort(Integer.toString(ordem))));
+                    canteiro, aluno, ordens.next()));
         }
         if (!idsAtuais.equals(alunoIds)) {
             canteiro.incrementarVersaoResponsaveis();
