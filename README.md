@@ -6,6 +6,7 @@
 
 [![IFPE](https://img.shields.io/badge/IFPE-Campus_Belo_Jardim-058837?style=for-the-badge)](https://www.ifpe.edu.br/)
 [![CI/CD Pipeline](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/ci.yml?branch=main&style=for-the-badge&label=CI%2FCD)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions)
+[![Coverage gate](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/ci.yml?branch=main&style=for-the-badge&label=Coverage%20gate)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions/workflows/ci.yml)
 [![React](https://img.shields.io/badge/React_19-Vite_7-61DAFB?style=for-the-badge&logo=react&logoColor=black)](#)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](#)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#)
@@ -336,8 +337,8 @@ banco persistido: `docker compose down`.
 ## Cobertura de Testes
 
 O CI mede a cobertura de linhas do backend com JaCoCo e do frontend com Vitest/V8.
-A integração é bloqueada quando a cobertura de linhas de qualquer uma das aplicações
-fica abaixo de 70%. As métricas de funções, declarações e branches também são exibidas
+A integração é bloqueada quando o backend fica abaixo de 80% ou o frontend fica
+abaixo de 78%. As métricas de funções, declarações e branches também são exibidas
 no relatório para orientar a evolução da suíte. Os relatórios HTML, JSON e XML são
 publicados como artefatos das execuções do GitHub Actions.
 
