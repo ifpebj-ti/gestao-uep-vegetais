@@ -7,9 +7,15 @@ interface AuthLayoutProps {
     children: React.ReactNode;
     /** 'split' mantém o cartão dividido padrão; 'map' utiliza o mapa 3D real como protagonista */
     variant?: 'split' | 'map';
+    /** Oculta o cabeçalho de marca Terrarium dentro do cartão no modo 'map' */
+    hideBrandHeader?: boolean;
 }
 
-export const AuthLayout: React.FC<AuthLayoutProps> = ({ children, variant = 'split' }) => {
+export const AuthLayout: React.FC<AuthLayoutProps> = ({
+    children,
+    variant = 'split',
+    hideBrandHeader = false,
+}) => {
     const waveId = useId();
     const waveDeepGradientId = `${waveId}-wave-deep`;
     const waveMidGradientId = `${waveId}-wave-mid`;
@@ -130,26 +136,28 @@ export const AuthLayout: React.FC<AuthLayoutProps> = ({ children, variant = 'spl
 
                 {/* Card de Autenticação perfeitamente centralizado nos dois eixos */}
                 <section className="relative z-20 w-full max-w-[440px] rounded-3xl border border-[#27633b]/15 bg-[#fdfcf8]/95 p-6 shadow-[0_24px_64px_-16px_rgba(23,75,50,0.28)] backdrop-blur-md sm:p-8">
-                    {/* Identidade da Plataforma Terrarium */}
-                    <header className="mb-5 flex flex-col items-center text-center">
-                        <div className="flex items-center gap-3.5">
-                            <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#658342] via-[#27633b] to-[#174b32] text-white shadow-md shadow-[#27633b]/25">
-                                <Sprout className="h-6 w-6" aria-hidden="true" />
+                    {!hideBrandHeader && (
+                        /* Identidade da Plataforma Terrarium */
+                        <header className="mb-5 flex flex-col items-center text-center">
+                            <div className="flex items-center gap-3.5">
+                                <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-gradient-to-br from-[#658342] via-[#27633b] to-[#174b32] text-white shadow-md shadow-[#27633b]/25">
+                                    <Sprout className="h-6 w-6" aria-hidden="true" />
+                                </div>
+                                <div className="text-left">
+                                    <h1 className="font-brand text-3xl font-bold leading-none tracking-tight text-[#174b32]">
+                                        {APP_CONFIG.name}
+                                    </h1>
+                                    <p className="mt-1 text-xs font-semibold tracking-wide text-[#26352a]/75">
+                                        {APP_CONFIG.subtitle}
+                                    </p>
+                                </div>
                             </div>
-                            <div className="text-left">
-                                <h1 className="font-brand text-3xl font-bold leading-none tracking-tight text-[#174b32]">
-                                    {APP_CONFIG.name}
-                                </h1>
-                                <p className="mt-1 text-xs font-semibold tracking-wide text-[#26352a]/75">
-                                    {APP_CONFIG.subtitle}
-                                </p>
-                            </div>
-                        </div>
-                        <div
-                            aria-hidden="true"
-                            className="mt-4 h-1 w-10 rounded-full bg-[#658342]"
-                        />
-                    </header>
+                            <div
+                                aria-hidden="true"
+                                className="mt-4 h-1 w-10 rounded-full bg-[#658342]"
+                            />
+                        </header>
+                    )}
 
                     {children}
                 </section>

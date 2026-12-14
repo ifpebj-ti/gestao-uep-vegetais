@@ -32,4 +32,18 @@ describe('AuthLayout', () => {
     expect(screen.getByText('Belo Jardim')).toBeInTheDocument();
     expect(screen.queryByText(`Terrarium v${packageJson.version}`)).not.toBeInTheDocument();
   });
+
+  it('oculta o cabeçalho da marca no modo mapa quando hideBrandHeader está ativo', () => {
+    render(
+      <AuthLayout variant="map" hideBrandHeader>
+        <div>Conteúdo sem cabeçalho da marca</div>
+      </AuthLayout>
+    );
+
+    expect(screen.getByTestId('login-map-backdrop')).toBeInTheDocument();
+    expect(screen.getByTestId('login-organic-waves')).toBeInTheDocument();
+    expect(screen.getByText('Conteúdo sem cabeçalho da marca')).toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Terrarium' })).not.toBeInTheDocument();
+    expect(screen.queryByText('Gestão de UEPs - Vegetais')).not.toBeInTheDocument();
+  });
 });
