@@ -106,6 +106,10 @@ public class SecurityConfigurations {
                                 "/api/auth/confirmacao", "/api/auth/confirmacao-script").permitAll()
                         // Actuator health check (usado pelo Docker)
                         .requestMatchers(HttpMethod.GET, "/actuator/health").permitAll()
+                        // Metricas sao acessiveis somente na rede interna do backend.
+                        // O Caddy preserva o prefixo /api, portanto a rota publica continua protegida.
+                        .requestMatchers(HttpMethod.GET, "/actuator/prometheus", "/actuator/metrics",
+                                "/actuator/metrics/**").permitAll()
                         .requestMatchers(rotasAdministrativas).hasRole("ADMIN")
                         // Todas as demais rotas exigem autenticacao
                         .anyRequest().authenticated()

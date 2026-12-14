@@ -68,6 +68,7 @@ jobs:
           jq --version >/dev/null
           bash .github/scripts/tests/prepare-homologation.test.sh
           bash .github/scripts/tests/homologation-db-integrity.test.sh
+          bash .github/scripts/tests/observability-stack.test.sh
 
       # Configura o ambiente Java para executar os testes do backend
       - name: Setup Java

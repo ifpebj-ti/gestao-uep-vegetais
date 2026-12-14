@@ -13,6 +13,12 @@
 #   docker compose build --no-cache  # Rebuild sem cache
 # =============================================================================
 
+x-default-logging: &default-logging
+  driver: json-file
+  options:
+    max-size: "10m"
+    max-file: "5"
+
 services:
   #----------------------------------------------------------------------------
   #Caddy
@@ -21,6 +27,7 @@ services:
     image: caddy:2-alpine
     container_name: terrarium-caddy
     restart: unless-stopped
+    logging: *default-logging
     ports:
       - "80:80"
       - "443:443"
@@ -42,6 +49,7 @@ services:
       target: production
     container_name: gestao-uep-backend
     restart: unless-stopped
+    logging: *default-logging
     env_file:
       # O bootstrap inicial só executa com o profile explícito "bootstrap" e exige troca de senha.
       - .env
@@ -54,6 +62,7 @@ services:
       - DB_PASS=${DB_PASS:?DB_PASS must be set}
       - JWT_SECRET=${JWT_SECRET:?JWT_SECRET must be set}
       - MFA_ENCRYPTION_KEY=${MFA_ENCRYPTION_KEY:?MFA_ENCRYPTION_KEY must be set}
+      - OTEL_SDK_ENABLED=${OTEL_SDK_ENABLED:-false}
       - GOOGLE_CLIENT_ID=${GOOGLE_CLIENT_ID:-}
       - MAIL_HOST=mailpit
       - MAIL_PORT=1025
@@ -85,6 +94,7 @@ services:
         VITE_GOOGLE_CLIENT_ID: ${VITE_GOOGLE_CLIENT_ID:-}
     container_name: gestao-uep-frontend
     restart: unless-stopped
+    logging: *default-logging
     depends_on:
       - backend
     networks:
@@ -103,6 +113,7 @@ services:
     image: postgres:16-alpine
     container_name: gestao-uep-database
     restart: unless-stopped
+    logging: *default-logging
     environment:
       POSTGRES_DB: ${DB_NAME:?DB_NAME must be set}
       POSTGRES_USER: ${DB_USER:?DB_USER must be set}
@@ -125,6 +136,7 @@ services:
     image: axllent/mailpit:v1.27.8
     container_name: gestao-uep-mailpit
     restart: unless-stopped
+    logging: *default-logging
     networks:
       - app-network
 
