@@ -72,16 +72,19 @@ jobs:
           ref: main
           fetch-depth: 0
 
-      - name: Compose approved pull requests locally
-        if: inputs.pull_requests != ''
+      - name: Compose approved pull requests locally (optional)
+        shell: bash
         env:
           PULL_REQUESTS: ${{ inputs.pull_requests }}
           GH_TOKEN: ${{ github.token }}
-        run: bash .github/scripts/prepare-homologation.sh "${PULL_REQUESTS}"
-
-      - name: Confirm clean main homologation
-        if: inputs.pull_requests == ''
-        run: echo "Nenhuma PR informada; homologando a main limpa."
+        run: |
+          set -euo pipefail
+          trimmed="${PULL_REQUESTS//[[:space:]]/}"
+          if [[ -z "${trimmed}" ]]; then
+            echo "Nenhuma PR informada; homologando a main limpa."
+            exit 0
+          fi
+          bash .github/scripts/prepare-homologation.sh "${trimmed}"
 
       - name: Remove checkout credentials before executing composed code
         shell: bash
