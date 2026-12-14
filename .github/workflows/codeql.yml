@@ -45,75 +45,80 @@ jobs:
         uses: github/codeql-action/autobuild@v4
 
       - name: Analyze
+        id: analyze
         uses: github/codeql-action/analyze@v4
         with:
           category: /language:${{ matrix.language }}
-          # O repositório mantém o CodeQL default setup ativo, que é o responsável
-          # por publicar os resultados. Evita conflito entre duas configurações.
+          # Default setup remains responsible for publishing Code Scanning results.
+          # The SARIF stays local so this gate evaluates this exact run instead of
+          # polling a concurrent analysis by ref and commit SHA.
           upload: never
 
-  security-gate:
-    name: Block open high/critical CodeQL alerts
-    needs: analyze
-    if: github.event_name == 'pull_request' || (github.event_name == 'push' && github.ref == 'refs/heads/main')
+      - name: Count high/critical findings in this SARIF
+        shell: bash
+        env:
+          SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+          OUTPUT_FILE: codeql-${{ matrix.language }}-high-critical.count
+        run: |
+          bash .github/scripts/codeql-count-high-critical.sh
+
+      - name: Publish local CodeQL gate result
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: codeql-gate-${{ matrix.language }}
+          path: codeql-${{ matrix.language }}-high-critical.count
+          if-no-files-found: error
+          retention-days: 1
+
+  codeql_gate_tests:
+    name: CodeQL gate parser tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
-      security-events: read
 
     steps:
-      - name: Fail when high or critical alerts remain open
-        env:
-          GH_TOKEN: ${{ github.token }}
-          REPOSITORY: ${{ github.repository }}
-          PR_NUMBER: ${{ github.event.pull_request.number || '' }}
-          EXPECTED_SHA: ${{ github.event.pull_request.head.sha || github.sha }}
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run parser fire tests
+        shell: bash
+        run: bash .github/scripts/tests/codeql-gate-parser.test.sh
+
+      - name: Run artifact validation fire tests
+        shell: bash
+        run: bash .github/scripts/tests/codeql-gate-artifacts.test.sh
+
+  security-gate:
+    name: Block open high/critical CodeQL alerts
+    needs: [analyze, codeql_gate_tests]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Fail when CodeQL prerequisites did not succeed
+        if: always() && (needs.analyze.result != 'success' || needs.codeql_gate_tests.result != 'success')
         shell: bash
         run: |
-          set -euo pipefail
-          if [[ -n "${PR_NUMBER}" ]]; then
-            security_ref="refs/pull/${PR_NUMBER}/head"
-          else
-            security_ref="refs/heads/main"
-          fi
+          echo "CodeQL prerequisites failed: analyze=${{ needs.analyze.result }}, parser-tests=${{ needs.codeql_gate_tests.result }}" >&2
+          exit 1
 
-          # O CodeQL default setup publica a análise independentemente deste workflow.
-          # Aguarda as categorias da revisão exata para não aprovar uma consulta vazia.
-          missing_categories=""
-          for attempt in $(seq 1 30); do
-            analyses="$(gh api --paginate \
-              -H 'Accept: application/vnd.github+json' \
-              "/repos/${REPOSITORY}/code-scanning/analyses?ref=${security_ref}&per_page=100" \
-              --jq '.[]' | jq -s '.')"
+      - name: Download local CodeQL gate results
+        if: always() && needs.analyze.result == 'success' && needs.codeql_gate_tests.result == 'success'
+        uses: actions/download-artifact@v7
+        with:
+          pattern: codeql-gate-*
+          merge-multiple: true
 
-            missing_categories="$(jq -r --arg expected_sha "${EXPECTED_SHA}" '
-              ["/language:java-kotlin", "/language:javascript-typescript"] as $required
-              | [.[] | select(.commit_sha == $expected_sha and .tool.name == "CodeQL") | .category] as $found
-              | $required - $found | .[]
-            ' <<< "${analyses}")"
-
-            if [[ -z "${missing_categories}" ]]; then
-              break
-            fi
-
-            if [[ "${attempt}" -eq 30 ]]; then
-              echo "CodeQL analyses did not complete for ${security_ref} at ${EXPECTED_SHA}. Missing categories: ${missing_categories}"
-              exit 1
-            fi
-
-            echo "Waiting for CodeQL analyses on ${security_ref} at ${EXPECTED_SHA}. Missing categories: ${missing_categories} (attempt ${attempt}/30)."
-            sleep 10
-          done
-
-          open_alerts="$(gh api --paginate \
-            -H 'Accept: application/vnd.github+json' \
-            "/repos/${REPOSITORY}/code-scanning/alerts?ref=${security_ref}&per_page=100" \
-            --jq '[.[] | select(.state == "open" and (.rule.security_severity_level == "high" or .rule.security_severity_level == "critical"))] | length' \
-            | awk '{ total += $1 } END { print total + 0 }')"
-
-          if [[ "${open_alerts}" -ne 0 ]]; then
-            echo "${open_alerts} open high/critical Code Scanning alert(s) found on ${security_ref}."
-            exit 1
-          fi
-
-          echo "No open high/critical Code Scanning alerts found on ${security_ref} at ${EXPECTED_SHA}."
+      - name: Require both CodeQL gate result files
+        if: always() && needs.analyze.result == 'success' && needs.codeql_gate_tests.result == 'success'
+        shell: bash
+        env:
+          GATE_DIR: .
+        run: |
+          bash .github/scripts/validate-codeql-gate-counts.sh
