@@ -58,32 +58,9 @@ jobs:
         shell: bash
         env:
           SARIF_DIR: ${{ steps.analyze.outputs.sarif-output }}
+          OUTPUT_FILE: codeql-${{ matrix.language }}-high-critical.count
         run: |
-          set -euo pipefail
-          mapfile -d '' reports < <(find "${SARIF_DIR}" -type f -name '*.sarif' -print0)
-          if [[ "${#reports[@]}" -eq 0 ]]; then
-            echo "No CodeQL SARIF report was produced." >&2
-            exit 1
-          fi
-
-          high_critical=0
-          for report in "${reports[@]}"; do
-            count="$(jq '
-              [.runs[] as $run
-               | ([$run.tool.driver.rules[]?
-                   | {key: .id, value: (.properties["security-severity"] // .properties["security_severity"] // "0")}
-                 ] | from_entries) as $rules
-               | $run.results[]?
-               | ((.properties["security-severity"] // .properties["security_severity"] // $rules[.ruleId] // "0")
-                  | try tonumber catch 0)
-               | select(. >= 7)
-              ] | length
-            ' "${report}")"
-            high_critical=$((high_critical + count))
-          done
-
-          printf '%s\n' "${high_critical}" > "codeql-${{ matrix.language }}-high-critical.count"
-          echo "CodeQL high/critical findings for ${{ matrix.language }}: ${high_critical}"
+          bash .github/scripts/codeql-count-high-critical.sh
 
       - name: Publish local CodeQL gate result
         if: always()
@@ -92,35 +69,53 @@ jobs:
           name: codeql-gate-${{ matrix.language }}
           path: codeql-${{ matrix.language }}-high-critical.count
           if-no-files-found: error
+          retention-days: 1
 
-  security-gate:
-    name: Block open high/critical CodeQL alerts
-    needs: analyze
-    if: always() && needs.analyze.result == 'success'
+  codeql_gate_tests:
+    name: CodeQL gate parser tests
     runs-on: ubuntu-latest
     permissions:
       contents: read
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
+      - name: Run parser fire tests
+        shell: bash
+        run: bash .github/scripts/tests/codeql-gate-parser.test.sh
+
+      - name: Run artifact validation fire tests
+        shell: bash
+        run: bash .github/scripts/tests/codeql-gate-artifacts.test.sh
+
+  security-gate:
+    name: Block open high/critical CodeQL alerts
+    needs: [analyze, codeql_gate_tests]
+    if: always()
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+
+    steps:
+      - name: Fail when CodeQL prerequisites did not succeed
+        if: always() && (needs.analyze.result != 'success' || needs.codeql_gate_tests.result != 'success')
+        shell: bash
+        run: |
+          echo "CodeQL prerequisites failed: analyze=${{ needs.analyze.result }}, parser-tests=${{ needs.codeql_gate_tests.result }}" >&2
+          exit 1
+
       - name: Download local CodeQL gate results
+        if: always() && needs.analyze.result == 'success' && needs.codeql_gate_tests.result == 'success'
         uses: actions/download-artifact@v7
         with:
           pattern: codeql-gate-*
           merge-multiple: true
 
-      - name: Fail when high or critical findings remain
+      - name: Require both CodeQL gate result files
+        if: always() && needs.analyze.result == 'success' && needs.codeql_gate_tests.result == 'success'
         shell: bash
+        env:
+          GATE_DIR: .
         run: |
-          set -euo pipefail
-          total=0
-          while IFS= read -r -d '' count_file; do
-            count="$(tr -d '[:space:]' < "${count_file}")"
-            total=$((total + count))
-          done < <(find . -type f -name '*-high-critical.count' -print0)
-
-          if [[ "${total}" -ne 0 ]]; then
-            echo "${total} high/critical CodeQL finding(s) detected in this workflow run."
-            exit 1
-          fi
-
-          echo 'No high/critical CodeQL findings detected in this workflow run.'
+          bash .github/scripts/validate-codeql-gate-counts.sh
