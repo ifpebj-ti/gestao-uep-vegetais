@@ -770,8 +770,9 @@ public class CanteiroService {
         // Garante que os vínculos antigos sejam removidos antes de inserir
         // novamente os responsáveis, respeitando a restrição única do banco.
         responsavelRepository.flush();
-        for (short ordem = 1; ordem <= alunos.size(); ordem++) {
-            responsavelRepository.save(new CanteiroResponsavel(canteiro, alunos.get(ordem - 1), ordem));
+        for (int ordem = 1; ordem <= alunos.size(); ordem++) {
+            responsavelRepository.save(new CanteiroResponsavel(
+                    canteiro, alunos.get(ordem - 1), (short) ordem));
         }
         if (!idsAtuais.equals(alunoIds)) {
             canteiro.incrementarVersaoResponsaveis();
