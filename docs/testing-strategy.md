@@ -16,7 +16,13 @@ O backend utiliza principalmente testes unitários e testes de camada web:
 - filtros e configurações de segurança possuem testes específicos quando o comportamento depende do Spring Security;
 - repositórios e PostgreSQL não fazem parte da suíte unitária padrão.
 
-Os testes do backend não dependem de um banco PostgreSQL em execução. Testes de integração com banco, migrations Flyway ou serviços externos devem ser adicionados separadamente quando o fluxo exigir validação de infraestrutura real.
+Os testes unitários do backend não dependem de um banco PostgreSQL em execução.
+Isso não significa que o projeto não possua integração: o perfil `integration`
+executa classes `*IT.java` contra um PostgreSQL descartável definido em
+`docker-compose.integration.yml`, e o job principal da CI usa
+`mvn --batch-mode verify -Pintegration`. Migrations Flyway e serviços externos
+devem continuar com cenários explícitos quando o fluxo exigir infraestrutura
+real.
 
 ### 2.2 Frontend
 
@@ -49,11 +55,19 @@ O pipeline também verifica as imagens Docker com Trivy. O gate bloqueia vulnera
 
 ### Backend
 
-O comando `mvn verify` executa os testes, gera o relatório JaCoCo em `backend/target/site/jacoco` e bloqueia a execução quando a cobertura de linhas fica abaixo de 70%.
+O comando `mvn verify` executa os testes, gera o relatório JaCoCo em
+`backend/target/site/jacoco` e bloqueia a execução quando a cobertura de linhas
+fica abaixo de 80%. O baseline medido na execução de referência foi de 85,60%
+(3.394 de 3.965 linhas).
 
 ### Frontend
 
-O comando `npm run test:coverage` executa o Vitest com o provider V8. São gerados relatórios em `frontend/coverage` nos formatos texto, JSON e HTML. O gate mínimo configurado é de 70% para linhas; branches, funções e statements continuam disponíveis nos relatórios para acompanhamento e evolução da suíte.
+O comando `npm run test:coverage` executa o Vitest com o provider V8. São
+gerados relatórios em `frontend/coverage` nos formatos texto, JSON e HTML. O
+gate mínimo configurado é de 78% para linhas; branches, funções e statements
+continuam disponíveis nos relatórios para acompanhamento e evolução da suíte.
+O baseline medido na execução de referência foi de 79,82% (3.870 de 4.848
+linhas).
 
 O limite é uma proteção mínima de qualidade, não uma meta para produzir testes artificiais. Novos testes devem representar comportamento relevante da aplicação.
 
@@ -123,22 +137,38 @@ npm test
 
 O workflow `.github/workflows/ci.yml` executa, no job `Lint & Automated Tests`:
 
-1. `mvn --batch-mode verify` no backend;
+1. o gate de autorização e `mvn --batch-mode verify -Pintegration` no backend;
 2. `npm ci` no frontend;
 3. auditoria das dependências frontend;
 4. `npm run lint`;
 5. `npm run test:coverage`;
 6. `npm run build`.
 
-Os relatórios de cobertura são publicados como artefatos `backend-coverage` e `frontend-coverage`, com retenção de 14 dias. Se qualquer teste, gate de cobertura, lint ou build falhar, o job de qualidade falha e o pipeline não deve ser integrado.
+Os relatórios de cobertura são publicados como artefatos `backend-coverage` e
+`frontend-coverage`, com retenção de 14 dias. O script
+`.github/scripts/coverage-summary.mjs` valida os dois limites e publica também
+o artefato `coverage-summary` e o mesmo resumo no Step Summary da execução.
+Antes do backend, o job executa também os scripts de composição e integridade
+de homologação (`prepare-homologation.test.sh`,
+`homologation-db-integrity.test.sh`) e, na `main` atual (após a PR #298), a
+validação estática e de segurança do overlay de observabilidade
+(`observability-stack.test.sh`). Se qualquer teste, gate de cobertura, lint,
+build ou gate de segurança falhar, o job de qualidade/pipeline falha e não deve
+ser integrado.
+
+O badge `Coverage gate` do README aponta para o workflow real; ele indica o
+estado do gate, não um percentual inventado ou desatualizado.
+
+> **Limitação de escopo da CI:** testes de CI e de homologação em Docker
+> descartável não equivalem à validação operacional na VM Oracle real.
 
 ## 7. Critérios de aprovação
 
 Uma alteração é considerada aprovada quando:
 
 - os testes existentes passam sem falhas, erros ou testes ignorados sem justificativa;
-- o backend mantém pelo menos 70% de cobertura de linhas no JaCoCo;
-- o frontend mantém pelo menos 70% de cobertura de linhas no Vitest;
+- o backend mantém pelo menos 80% de cobertura de linhas no JaCoCo;
+- o frontend mantém pelo menos 78% de cobertura de linhas no Vitest;
 - lint, type-check e build frontend passam;
 - a imagem Docker correspondente passa no gate do Trivy;
 - novos comportamentos relevantes possuem testes que cubram sucesso, validação e falhas esperadas;
@@ -155,3 +185,20 @@ Uma alteração é considerada aprovada quando:
 ## 9. Evolução da estratégia
 
 Esta página deve ser atualizada quando novas camadas de teste, ferramentas, gates ou ambientes forem adicionados. Em especial, a criação de testes de integração com PostgreSQL e de testes end-to-end deverá registrar ferramenta, ambiente, dados necessários e critérios de execução no CI.
+
+### Trajetória para 90%
+
+Os limites desta alteração são um primeiro degrau bloqueante, escolhido a
+partir de um baseline reproduzível. A evolução planejada é:
+
+1. manter 80% no backend e 78% no frontend enquanto os testes de fluxos
+   críticos são ampliados;
+2. elevar ambos para 85% após duas execuções estáveis e revisão dos módulos
+   abaixo do gate;
+3. atingir 90% por área com cobertura de branches dos componentes críticos,
+   sem remover código do escopo apenas para aumentar o número.
+
+O JaCoCo e o Vitest continuam incluindo o código de produção configurado. As
+limitações atuais são documentais: o gate global mede linhas, enquanto
+branches, funções e statements ficam disponíveis nos relatórios detalhados e
+serão elevados junto com a meta de 90%. Não há exclusões novas nesta issue.

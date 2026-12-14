@@ -25,7 +25,7 @@ jobs:
           username: ${{ secrets.OCI_USER }}
           key: ${{ secrets.OCI_SSH_PRIVATE_KEY }}
           script: |
-            set -e
+            set -euo pipefail
             cd /home/opc/gestao-uep-vegetais
 
             # Keep manually changed files recoverable instead of allowing them
@@ -42,6 +42,43 @@ jobs:
             fi
 
             git pull --ff-only origin main
-            docker compose config --quiet
-            docker compose up -d --build --remove-orphans
-            docker compose ps
+            compose_files=(-f docker-compose.yml)
+
+            parse_env_flag() {
+              local key="$1"
+              awk -F= -v k="${key}" '$1 ~ "^[[:space:]]*" k "[[:space:]]*$" { sub(/^[^=]*=/, ""); gsub(/^[[:space:]"\x27]+|[[:space:]"\x27\r]+$/, ""); val=$0 } END { print val }' .env || true
+            }
+
+            observability_enabled="$(parse_env_flag ENABLE_OBSERVABILITY)"
+            case "${observability_enabled}" in
+              true)
+                compose_files+=( -f docker-compose.observability.yml )
+                echo "Observabilidade habilitada pela configuracao da VM."
+                ;;
+              false|"")
+                echo "Observabilidade desabilitada."
+                ;;
+              *)
+                echo "ERRO: ENABLE_OBSERVABILITY possui valor invalido: '${observability_enabled}'. Use 'true' ou 'false'." >&2
+                exit 1
+                ;;
+            esac
+
+            stack_manager_enabled="$(parse_env_flag ENABLE_STACK_MANAGER)"
+            case "${stack_manager_enabled}" in
+              true)
+                compose_files+=( -f docker-compose.management.yml )
+                echo "Dockge habilitado somente para acesso operacional local."
+                ;;
+              false|"")
+                echo "Dockge desabilitado."
+                ;;
+              *)
+                echo "ERRO: ENABLE_STACK_MANAGER possui valor invalido: '${stack_manager_enabled}'. Use 'true' ou 'false'." >&2
+                exit 1
+                ;;
+            esac
+
+            docker compose "${compose_files[@]}" config --quiet
+            docker compose "${compose_files[@]}" up -d --build --remove-orphans
+            docker compose "${compose_files[@]}" ps

@@ -1,8 +1,9 @@
 # Runbook de homologacao full-stack
 
-Este runbook descreve a homologacao descartavel da composicao de PRs sobre a
-`main` atual. O ambiente usa rede, volume, banco, imagens e credenciais locais;
-nao acessa recursos de producao e nao faz push ou deploy.
+Este runbook descreve a homologacao descartavel da `main` limpa por padrao,
+com composicao opcional de PRs aprovadas antes do merge. O ambiente usa rede,
+volume, banco, imagens e credenciais locais; nao acessa recursos de producao e
+nao faz push ou deploy.
 
 ## Limites de seguranca
 
@@ -16,14 +17,22 @@ nao acessa recursos de producao e nao faz push ou deploy.
   publica dumps SQL, cookies, tokens ou senhas como artefatos.
 - `down -v` deve ser usado somente com o projeto de homologacao validado.
 
-## Compor PRs aprovadas
+## Modos de execução
 
-Em um checkout descartavel baseado na `main`, informe PRs abertas, nao-draft,
-aprovadas e na ordem de dependencia:
+O workflow testa a `main` limpa por padrão. Isso evita depender de uma PR que
+já tenha sido mesclada ou fechada. No GitHub Actions, deixe `pull_requests`
+vazio para esse modo.
+
+Quando for necessário testar uma composição antes do merge, informe somente
+PRs abertas, não-draft, aprovadas e na ordem de dependência:
 
 ```bash
-bash .github/scripts/prepare-homologation.sh 228,229,230,255
+bash .github/scripts/prepare-homologation.sh <PR_1>,<PR_2>
 ```
+
+Nesse caso, informe a mesma lista no input `pull_requests` do workflow
+`Full-stack Homologation`. A composição é opcional; as validações de review,
+SHA e conflito continuam obrigatórias.
 
 O script consulta o PR pela API REST e percorre todas as páginas de reviews.
 Para aceitar uma PR, exige pelo menos um review `APPROVED` ativo, da review
@@ -268,11 +277,14 @@ bash .github/scripts/tests/homologation-db-integrity.e2e.test.sh
 
 ## Workflow GitHub Actions
 
-Abra `Actions -> Full-stack Homologation -> Run workflow` e informe os numeros
-das PRs aprovadas na ordem de composicao. Os inputs separam probes gerais do
-perfil de Olericultura e probes especificos do perfil de Fruticultura. O job:
+Abra `Actions -> Full-stack Homologation -> Run workflow`. Deixe o input
+`pull_requests` vazio para homologar a `main` limpa (modo padrao) ou informe
+opcionalmente os numeros das PRs aprovadas na ordem de composicao. Os inputs
+separam probes gerais do perfil de Olericultura e probes especificos do perfil
+de Fruticultura. O job:
 
-1. faz checkout da `main` e compoe somente PRs abertas, aprovadas e nao-draft;
+1. faz checkout da `main` e, somente quando `pull_requests` for informado,
+   compoe PRs abertas, aprovadas e nao-draft;
 2. executa `mvn --batch-mode verify -Pintegration`;
 3. executa `npm ci`, audit de dependencias, lint, cobertura e build;
 4. valida o Compose e inicia banco, Mailpit, backend e frontend isolados;

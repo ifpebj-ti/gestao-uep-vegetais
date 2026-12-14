@@ -8,6 +8,10 @@
     ".": {
       "release-type": "simple",
       "component": "gestao-uep-vegetais",
+      "include-component-in-tag": true,
+      "include-v-in-tag": true,
+      "tag-separator": "-",
+      "draft": false,
       "package-name": "gestao-uep-vegetais",
       "changelog-path": "CHANGELOG.md",
       "version-file": "VERSION",
