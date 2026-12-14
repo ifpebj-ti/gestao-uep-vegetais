@@ -56,6 +56,11 @@ jobs:
       - name: Test Release Tag Contract
         run: node --test .github/scripts/validate-release-tag.test.mjs
 
+      # Mantem o contrato do resumo de cobertura testavel sem depender de um
+      # provedor externo ou de um percentual estatico no README.
+      - name: Test Coverage Summary Gate
+        run: node --test .github/scripts/coverage-summary.test.mjs
+
       # Executa testes unitarios do gate de seguranca do bundle frontend
       - name: Run Frontend Bundle Security Gate Tests
         run: node --test .github/scripts/check-frontend-bundle-security.test.mjs
@@ -69,6 +74,7 @@ jobs:
           bash .github/scripts/tests/prepare-homologation.test.sh
           bash .github/scripts/tests/homologation-db-integrity.test.sh
           bash .github/scripts/tests/observability-stack.test.sh
+          bash .github/scripts/tests/stack-management.test.sh
 
       # Configura o ambiente Java para executar os testes do backend
       - name: Setup Java
@@ -123,6 +129,24 @@ jobs:
         with:
           name: frontend-coverage
           path: frontend/coverage
+          if-no-files-found: ignore
+          retention-days: 14
+
+      - name: Generate Coverage Summary Gate
+        run: >-
+          node .github/scripts/coverage-summary.mjs
+          --backend backend/target/site/jacoco/jacoco.xml
+          --frontend frontend/coverage/coverage-final.json
+          --output "$RUNNER_TEMP/coverage-summary.md"
+          --min-backend 80
+          --min-frontend 78
+
+      - name: Upload Coverage Summary
+        if: always()
+        uses: actions/upload-artifact@v7
+        with:
+          name: coverage-summary
+          path: ${{ runner.temp }}/coverage-summary.md
           if-no-files-found: ignore
           retention-days: 14
 
