@@ -23,63 +23,24 @@ export interface CriarTurmaInput {
 export type TurmaApi = Turma;
 export type CriarTurmaApiInput = CriarTurmaInput;
 
-const CODIGO_TURMA_API_REGEX = /^[A-Z0-9]{8}$/;
-
 export interface TarefaAluno {
   id: string;
   canteiroId: string;
-  turmaId: string;
+  turmaId?: string | null;
   alunoEmail: string;
   alunoNome: string;
   titulo: string;
-  descricao?: string;
+  descricao?: string | null;
   tipo: 'preparo' | 'semeadura' | 'irrigacao' | 'tratos' | 'adubacao' | 'colheita' | 'outro';
-  dataLimite?: string;
+  dataLimite?: string | null;
   concluida: boolean;
-  concluidaEm?: string;
+  concluidaEm?: string | null;
   vistoProfessor: boolean;
-  vistoPor?: string;
+  vistoPor?: string | null;
   criadaEm: string;
 }
 
-export interface RegistroHistoricoAluno {
-  id: string;
-  canteiroId: string;
-  alunoEmail: string;
-  alunoNome: string;
-  acao: string;
-  detalhes: string;
-  dataHora: string;
-}
-
-const STORAGE_KEY_TAREFAS = 'terrarium_tarefas_alunos';
-const STORAGE_KEY_HISTORICO = 'terrarium_historico_alunos';
 const CODIGO_TURMA_REGEX = /^[A-Z0-9]{8}$/;
-
-function lerJSON<T>(key: string, fallback: T): T {
-  try {
-    const raw = localStorage.getItem(key);
-    if (!raw) return fallback;
-    return JSON.parse(raw) as T;
-  } catch {
-    return fallback;
-  }
-}
-
-function salvarJSON<T>(key: string, data: T): void {
-  try {
-    localStorage.setItem(key, JSON.stringify(data));
-  } catch {
-    // Storage access fallback
-  }
-}
-
-function gerarIdLocal(prefixo: string): string {
-  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
-    return `${prefixo}-${crypto.randomUUID()}`;
-  }
-  return `${prefixo}-${Date.now()}-${Math.random().toString(36).slice(2, 10)}`;
-}
 
 export function obterAnoSemestreAtual(): string {
   const agora = new Date();
@@ -137,129 +98,47 @@ export const turmaService = {
   },
 
   // --------------------------------------------------------------------------
-  // SUB-RECURSOS SEM ENDPOINT DEDICADO NO BACKEND (SEM SEEDS OU DADOS FICTÍCIOS)
+  // TAREFAS PRÁTICAS DOS ALUNOS — PERSISTIDAS NO BACKEND (/api/tarefas)
   // --------------------------------------------------------------------------
-  listarTarefas(canteiroId?: string, alunoEmail?: string): TarefaAluno[] {
-    const tarefas = lerJSON<TarefaAluno[]>(STORAGE_KEY_TAREFAS, []);
-    if (!Array.isArray(tarefas)) return [];
-
-    return tarefas.filter((t) => {
-      const matchCanteiro = !canteiroId || t.canteiroId === canteiroId;
-      const matchAluno = !alunoEmail || t.alunoEmail.toLowerCase() === alunoEmail.toLowerCase();
-      return matchCanteiro && matchAluno;
-    });
+  async listarTarefas(canteiroId?: string): Promise<TarefaAluno[]> {
+    const query = canteiroId ? `?canteiroId=${encodeURIComponent(canteiroId)}` : '';
+    const dados = await apiClient.get<TarefaAluno[]>(`/tarefas${query}`);
+    return Array.isArray(dados) ? dados : [];
   },
 
-  criarTarefa(dados: {
+  async criarTarefa(dados: {
     canteiroId: string;
-    turmaId: string;
-    alunoEmail: string;
-    alunoNome: string;
     titulo: string;
     descricao?: string;
     tipo: TarefaAluno['tipo'];
     dataLimite?: string;
-  }): TarefaAluno {
-    const nova: TarefaAluno = {
-      id: gerarIdLocal('tar'),
+  }): Promise<TarefaAluno> {
+    const titulo = dados.titulo.trim();
+    if (!titulo) {
+      throw new Error('Informe o título da tarefa a ser executada.');
+    }
+
+    return apiClient.post<TarefaAluno>('/tarefas', {
       canteiroId: dados.canteiroId,
-      turmaId: dados.turmaId,
-      alunoEmail: dados.alunoEmail,
-      alunoNome: dados.alunoNome,
-      titulo: dados.titulo.trim(),
-      descricao: dados.descricao?.trim(),
+      titulo,
+      descricao: dados.descricao?.trim() || null,
       tipo: dados.tipo,
-      dataLimite: dados.dataLimite,
-      concluida: false,
-      vistoProfessor: false,
-      criadaEm: new Date().toISOString(),
-    };
-
-    const todas = lerJSON<TarefaAluno[]>(STORAGE_KEY_TAREFAS, []);
-    salvarJSON(STORAGE_KEY_TAREFAS, [nova, ...todas]);
-
-    this.registrarAcaoHistorico({
-      canteiroId: dados.canteiroId,
-      alunoEmail: dados.alunoEmail,
-      alunoNome: dados.alunoNome,
-      acao: 'Nova Tarefa Planejada',
-      detalhes: `Criou a tarefa "${nova.titulo}" para o canteiro.`,
+      dataLimite: dados.dataLimite || null,
     });
-
-    return nova;
   },
 
-  alternarStatusTarefa(id: string, concluida: boolean, alunoNome: string): TarefaAluno {
-    const todas = lerJSON<TarefaAluno[]>(STORAGE_KEY_TAREFAS, []);
-    const index = todas.findIndex((t) => t.id === id);
-    if (index === -1) throw new Error('Tarefa não encontrada');
-
-    const atual = todas[index];
-    const atualizada: TarefaAluno = {
-      ...atual,
+  async alternarStatusTarefa(id: string, concluida: boolean): Promise<TarefaAluno> {
+    return apiClient.put<TarefaAluno>(`/tarefas/${encodeURIComponent(id)}/status`, {
       concluida,
-      concluidaEm: concluida ? new Date().toISOString() : undefined,
-    };
-    todas[index] = atualizada;
-    salvarJSON(STORAGE_KEY_TAREFAS, todas);
-
-    this.registrarAcaoHistorico({
-      canteiroId: atual.canteiroId,
-      alunoEmail: atual.alunoEmail,
-      alunoNome,
-      acao: concluida ? 'Tarefa Concluída' : 'Tarefa Reaberta',
-      detalhes: `${concluida ? 'Concluiu' : 'Reabriu'} a tarefa "${atual.titulo}".`,
     });
-
-    return atualizada;
   },
 
-  removerTarefa(id: string): void {
-    const todas = lerJSON<TarefaAluno[]>(STORAGE_KEY_TAREFAS, []);
-    salvarJSON(STORAGE_KEY_TAREFAS, todas.filter((t) => t.id !== id));
+  async removerTarefa(id: string): Promise<void> {
+    await apiClient.delete(`/tarefas/${encodeURIComponent(id)}`);
   },
 
-  darVistoProfessor(id: string, professorNome: string): TarefaAluno {
-    const todas = lerJSON<TarefaAluno[]>(STORAGE_KEY_TAREFAS, []);
-    const index = todas.findIndex((t) => t.id === id);
-    if (index === -1) throw new Error('Tarefa não encontrada');
-
-    const atualizada: TarefaAluno = {
-      ...todas[index],
-      vistoProfessor: true,
-      vistoPor: professorNome,
-    };
-    todas[index] = atualizada;
-    salvarJSON(STORAGE_KEY_TAREFAS, todas);
-    return atualizada;
-  },
-
-  listarHistorico(canteiroId: string): RegistroHistoricoAluno[] {
-    const historico = lerJSON<RegistroHistoricoAluno[]>(STORAGE_KEY_HISTORICO, []);
-    if (!Array.isArray(historico)) return [];
-
-    return historico.filter((h) => !canteiroId || h.canteiroId === canteiroId);
-  },
-
-  registrarAcaoHistorico(dados: {
-    canteiroId: string;
-    alunoEmail: string;
-    alunoNome: string;
-    acao: string;
-    detalhes: string;
-  }): void {
-    const novo: RegistroHistoricoAluno = {
-      id: gerarIdLocal('hist'),
-      canteiroId: dados.canteiroId,
-      alunoEmail: dados.alunoEmail,
-      alunoNome: dados.alunoNome,
-      acao: dados.acao,
-      detalhes: dados.detalhes,
-      dataHora: new Date().toISOString(),
-    };
-
-    const todos = lerJSON<RegistroHistoricoAluno[]>(STORAGE_KEY_HISTORICO, []);
-    salvarJSON(STORAGE_KEY_HISTORICO, [novo, ...todos]);
+  async darVistoProfessor(id: string): Promise<TarefaAluno> {
+    return apiClient.put<TarefaAluno>(`/tarefas/${encodeURIComponent(id)}/visto`, {});
   },
 
   async listarTurmasApi(): Promise<TurmaApi[]> {
@@ -296,7 +175,7 @@ export const turmaService = {
 
   async entrarPorCodigoApi(codigo: string): Promise<TurmaApi> {
     const normalizado = normalizarCodigoTurma(codigo);
-    if (!CODIGO_TURMA_API_REGEX.test(normalizado)) {
+    if (!CODIGO_TURMA_REGEX.test(normalizado)) {
       throw new Error('Informe um código de turma válido com 8 letras ou números.');
     }
 

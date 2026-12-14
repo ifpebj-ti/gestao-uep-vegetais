@@ -9,6 +9,7 @@ import {
   canteiroLayoutService,
   type CanteiroDetalheCarregado,
 } from '../../../../services/canteiroLayoutService';
+import { turmaService } from '../../../../services/turmaService';
 
 const fichaApi = (overrides: Partial<FichaCampoApi> = {}): FichaCampoApi => ({
   canteiroId: 'c-01',
@@ -168,6 +169,27 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
   });
 
   it('deve permitir abrir o modal de nova tarefa e cadastrar uma atividade prática', async () => {
+    const tarefaCriada = {
+      id: 'tar-api-1',
+      canteiroId: 'c-01',
+      turmaId: 'turma-1',
+      alunoEmail: 'aluno@discente.ifpe.edu.br',
+      alunoNome: 'Estudante IFPE',
+      titulo: 'Aplicação de calda bordalesa',
+      descricao: null,
+      tipo: 'tratos' as const,
+      dataLimite: null,
+      concluida: false,
+      concluidaEm: null,
+      vistoProfessor: false,
+      vistoPor: null,
+      criadaEm: '2026-12-14T18:00:00Z',
+    };
+    const listarSpy = vi.spyOn(turmaService, 'listarTarefas')
+      .mockResolvedValueOnce([])
+      .mockResolvedValueOnce([tarefaCriada]);
+    const criarSpy = vi.spyOn(turmaService, 'criarTarefa').mockResolvedValueOnce(tarefaCriada);
+
     renderComponent();
     await screen.findAllByText(/canteiro c01/i);
 
@@ -182,8 +204,13 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     fireEvent.click(screen.getByRole('button', { name: /salvar tarefa/i }));
 
     await waitFor(() => {
+      expect(criarSpy).toHaveBeenCalledWith(expect.objectContaining({
+        canteiroId: 'c-01',
+        titulo: 'Aplicação de calda bordalesa',
+      }));
       expect(screen.getByText('Aplicação de calda bordalesa')).toBeInTheDocument();
     });
+    expect(listarSpy).toHaveBeenCalledTimes(2);
   });
 
   it('deve alternar para a aba Linha do Tempo & Histórico e exibir registros de manejo', async () => {
@@ -214,14 +241,13 @@ describe('AlunoCanteiroDetailPage - Detalhes e Ficha Simplificada do Estudante',
     expect(screen.getByText('Batata')).toBeInTheDocument();
   });
 
-  it('sinaliza falha do histórico da API sem remover a linha do tempo local de tarefas', async () => {
+  it('sinaliza falha ao carregar o histórico da ficha na API', async () => {
     vi.mocked(canteiroService.getHistorico).mockRejectedValue(new Error('Servidor indisponível'));
     renderComponent();
     await screen.findAllByText(/canteiro c01/i);
     fireEvent.click(screen.getByRole('button', { name: /linha do tempo & histórico/i }));
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível carregar as alterações da ficha/i);
-    expect(screen.getByText(/nenhum registro no histórico/i)).toBeInTheDocument();
   });
 
   it('deve exibir a aba de Ficha de Campo de Olericultura e carregar dados do servidor', async () => {

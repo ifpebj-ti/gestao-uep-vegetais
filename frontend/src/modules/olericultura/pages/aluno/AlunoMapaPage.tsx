@@ -53,7 +53,6 @@ export const AlunoMapaPage: React.FC = () => {
       activePreset === preset ? 'bg-[#27633b] text-white shadow-sm' : 'text-slate-700 hover:bg-emerald-50'
     }`;
 
-  const alunoEmail = user?.email || '';
   const alunoNome = user?.nome || 'Aluno';
 
   // Carrega ou busca a turma em que o aluno está vinculado
@@ -62,10 +61,8 @@ export const AlunoMapaPage: React.FC = () => {
   const [turmasConsultadasComSucesso, setTurmasConsultadasComSucesso] = useState(false);
   const [erroTurmas, setErroTurmas] = useState<string | null>(null);
 
-  // Lista de tarefas do estudante
-  const [tarefas, setTarefas] = useState<TarefaAluno[]>(() =>
-    turmaService.listarTarefas(undefined, alunoEmail)
-  );
+  // Lista de tarefas do estudante (PostgreSQL via API)
+  const [tarefas, setTarefas] = useState<TarefaAluno[]>([]);
 
   const [canteirosAtivos, setCanteirosAtivos] = useState<CanteiroData[]>([]);
   const [terreno, setTerreno] = useState<DimensoesTerreno | null>(null);
@@ -76,15 +73,17 @@ export const AlunoMapaPage: React.FC = () => {
     setErroTurmas(null);
     setErroCanteiros(null);
     try {
-      const [turmas, lista, dimensoes] = await Promise.all([
+      const [turmas, lista, dimensoes, tarefasApi] = await Promise.all([
         turmaService.listarTurmas(),
         canteiroLayoutService.listarCanteiros(),
         canteiroLayoutService.obterDimensoesTerreno(),
+        turmaService.listarTarefas().catch(() => [] as TarefaAluno[]),
       ]);
       setTurmaAtiva(turmas[0] ?? null);
       setTurmasConsultadasComSucesso(true);
       setCanteirosAtivos(lista);
       setTerreno(dimensoes);
+      setTarefas(tarefasApi);
     } catch (err: unknown) {
       setErroTurmas(
         err instanceof Error
@@ -125,7 +124,6 @@ export const AlunoMapaPage: React.FC = () => {
     setTurmaAtiva(turma);
     setErroTurmas(null);
     setTurmasConsultadasComSucesso(true);
-    setTarefas(turmaService.listarTarefas(undefined, alunoEmail));
     setModalEntrarTurmaAberto(false);
     const atualizada = await refreshSession?.();
     if (atualizada?.uep === 'fruticultura') {
@@ -137,9 +135,13 @@ export const AlunoMapaPage: React.FC = () => {
 
   const erroServidorGeral = erroTurmas || erroCanteiros;
 
-  const handleAlternarTarefa = (tarefaId: string, statusAtual: boolean) => {
-    const atualizada = turmaService.alternarStatusTarefa(tarefaId, !statusAtual, alunoNome);
-    setTarefas((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
+  const handleAlternarTarefa = async (tarefaId: string, statusAtual: boolean) => {
+    try {
+      const atualizada = await turmaService.alternarStatusTarefa(tarefaId, !statusAtual);
+      setTarefas((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
+    } catch {
+      // Mantém estado atual caso a API rejeite a alteração
+    }
   };
 
   return (

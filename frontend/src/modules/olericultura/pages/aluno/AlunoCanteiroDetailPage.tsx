@@ -16,7 +16,6 @@ import { CanteiroData } from '../../data/horticulturaData';
 import { FichaCampoOlericultura, FichaCampoData } from '../../components/FichaCampoOlericultura';
 import { Button } from '../../../../components/Button';
 import { BackButton } from '../../../../components/BackButton';
-import { useAuth } from '../../../../contexts/AuthContext';
 import { ApiError } from '../../../../services/apiClient';
 import {
   canteiroLayoutService,
@@ -26,7 +25,6 @@ import {
   Turma,
   turmaService,
   TarefaAluno,
-  RegistroHistoricoAluno,
 } from '../../../../services/turmaService';
 import { HistoricoFichaTimeline } from '../../components/HistoricoFichaTimeline';
 import {
@@ -120,11 +118,6 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
   canteiro,
   podeEditar,
 }) => {
-  const { user } = useAuth();
-
-  const alunoEmail = user?.email || '';
-  const alunoNome = user?.nome || 'Aluno';
-
   const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(null);
 
   useEffect(() => {
@@ -294,19 +287,6 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
     const fichaCanonica = converterFicha(salva);
     setFichaInicial(fichaCanonica);
     await carregarHistoricoFicha();
-
-    // Registra a atualização na linha do tempo local para acompanhamento docente.
-    turmaService.registrarAcaoHistorico({
-      canteiroId: canteiro.id,
-      alunoEmail,
-      alunoNome,
-      acao: 'Ficha de Campo Preenchida',
-      detalhes: `Ficha do canteiro ${canteiro.codigo} atualizada (${ficha.cultura}${
-        ficha.variedade ? ` - ${ficha.variedade}` : ''
-      }). Status: ${fichaCanonica.statusEntrega}.`,
-    });
-
-    recarregarDados();
     return fichaCanonica;
   };
 
@@ -315,19 +295,11 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
     const fichaCanonica = converterFicha(entregue);
     setFichaInicial(fichaCanonica);
     await carregarHistoricoFicha();
-    recarregarDados();
     return fichaCanonica;
   };
 
-  // Estado das Tarefas
-  const [tarefas, setTarefas] = useState<TarefaAluno[]>(() =>
-    turmaService.listarTarefas(canteiro.id, alunoEmail)
-  );
-
-  // Estado do Histórico / Linha do Tempo
-  const [historico, setHistorico] = useState<RegistroHistoricoAluno[]>(() =>
-    turmaService.listarHistorico(canteiro.id)
-  );
+  // Estado das Tarefas (PostgreSQL via API)
+  const [tarefas, setTarefas] = useState<TarefaAluno[]>([]);
 
   // Modal para Aluno Criar Nova Tarefa
   const [modalNovaTarefa, setModalNovaTarefa] = useState(false);
@@ -337,12 +309,28 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
   const [dataLimite, setDataLimite] = useState('');
   const [erroModal, setErroModal] = useState<string | null>(null);
 
-  const recarregarDados = () => {
-    setTarefas(turmaService.listarTarefas(canteiro.id, alunoEmail));
-    setHistorico(turmaService.listarHistorico(canteiro.id));
+  const recarregarTarefas = async () => {
+    try {
+      const lista = await turmaService.listarTarefas(canteiro.id);
+      setTarefas(lista);
+    } catch {
+      // Mantém lista atual se a consulta falhar
+    }
   };
 
-  const handleSalvarTarefa = (e: React.FormEvent) => {
+  useEffect(() => {
+    let ativo = true;
+    turmaService.listarTarefas(canteiro.id)
+      .then((lista) => {
+        if (ativo) setTarefas(lista);
+      })
+      .catch(() => {
+        if (ativo) setTarefas([]);
+      });
+    return () => { ativo = false; };
+  }, [canteiro.id]);
+
+  const handleSalvarTarefa = async (e: React.FormEvent) => {
     e.preventDefault();
     setErroModal(null);
 
@@ -353,11 +341,8 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
     }
 
     try {
-      turmaService.criarTarefa({
+      await turmaService.criarTarefa({
         canteiroId: canteiro.id,
-        turmaId: turmaAtiva?.id || 'turma-padrao',
-        alunoEmail,
-        alunoNome,
         titulo,
         descricao: descTarefa.trim(),
         tipo: tipoTarefa,
@@ -368,15 +353,19 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
       setDescTarefa('');
       setDataLimite('');
       setModalNovaTarefa(false);
-      recarregarDados();
+      await recarregarTarefas();
     } catch (err: unknown) {
       setErroModal(err instanceof Error ? err.message : 'Falha ao salvar tarefa.');
     }
   };
 
-  const handleAlternarConclusao = (tarefaId: string, statusAtual: boolean) => {
-    turmaService.alternarStatusTarefa(tarefaId, !statusAtual, alunoNome);
-    recarregarDados();
+  const handleAlternarConclusao = async (tarefaId: string, statusAtual: boolean) => {
+    try {
+      const atualizada = await turmaService.alternarStatusTarefa(tarefaId, !statusAtual);
+      setTarefas((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
+    } catch {
+      // Mantém estado atual caso a API rejeite
+    }
   };
 
   return (
@@ -492,7 +481,7 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
             }`}
           >
             <History className="h-4 w-4" />
-            <span>Linha do Tempo & Histórico ({historico.length})</span>
+            <span>Linha do Tempo & Histórico ({eventosFicha.length})</span>
           </button>
         </div>
 
@@ -634,36 +623,6 @@ const AlunoCanteiroDetail: React.FC<{ canteiro: CanteiroData; podeEditar: boolea
               carregando={carregandoHistoricoFicha}
               erro={erroHistoricoFicha}
             />
-
-            {historico.length === 0 ? (
-              <p className="text-xs text-slate-400 text-center py-6">
-                Nenhum registro no histórico deste canteiro ainda.
-              </p>
-            ) : (
-              <div className="relative pl-6 border-l-2 border-emerald-200 space-y-6">
-                {historico.map((h) => (
-                  <div key={h.id} className="relative group">
-                    {/* Marcador do ponto na linha */}
-                    <div className="absolute -left-[31px] top-0.5 flex h-4 w-4 items-center justify-center rounded-full bg-[#27633b] ring-4 ring-[#e8efdf]" />
-
-                    <div>
-                      <div className="flex items-center gap-2">
-                        <span className="text-sm font-extrabold text-slate-900">
-                          {h.acao}
-                        </span>
-                        <span className="text-[11px] text-slate-400">
-                          {new Date(h.dataHora).toLocaleString('pt-BR')}
-                        </span>
-                      </div>
-                      <p className="mt-1 text-xs text-slate-600">{h.detalhes}</p>
-                      <span className="mt-1 inline-block text-[10px] font-bold text-[#27633b]">
-                        Por: {h.alunoNome} ({h.alunoEmail})
-                      </span>
-                    </div>
-                  </div>
-                ))}
-              </div>
-            )}
           </div>
         )}
       </main>
