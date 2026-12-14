@@ -94,6 +94,26 @@ wait_healthy() {
   return 1
 }
 
+validate_archive_paths() {
+  local listing_file="$1"
+  docker run --rm \
+    -v "$(to_docker_path "${backup_dir}"):/backup:ro" \
+    "${alpine_image}" tar tzf /backup/dockge-data.tar.gz > "${listing_file}"
+
+  while IFS= read -r entry; do
+    while [[ "${entry}" == ./* ]]; do
+      entry="${entry#./}"
+    done
+    case "${entry}" in
+      "") continue ;;
+      /*|..|../*|*/../*|*/..)
+        printf 'ERRO: caminho inseguro no backup: %s\n' "${entry}" >&2
+        return 1
+        ;;
+    esac
+  done < "${listing_file}"
+}
+
 printf '[1/10] Validando Compose e iniciando Dockge descartavel...\n'
 docker compose -p "${project_name}" --env-file "${docker_env_file}" \
   -f docker-compose.yml -f docker-compose.management.yml -f "${docker_override_file}" \
@@ -195,10 +215,10 @@ docker exec "${container_name}" sh -c "printf '%s\n' '${sentinel_value}' > /app/
   chmod 600 "${backup_dir}/dockge-data.tar.gz"
 )
 
-# Validacao de integridade ANTES de qualquer limpeza/restore
-tar_listing="$(docker run --rm \
-  -v "$(to_docker_path "${backup_dir}"):/backup:ro" \
-  "${alpine_image}" tar tzf /backup/dockge-data.tar.gz)"
+# Validacao de integridade e de caminhos ANTES de qualquer limpeza/restore
+tar_listing_file="${tmp_dir}/dockge-data.tar.list"
+validate_archive_paths "${tar_listing_file}"
+tar_listing="$(cat "${tar_listing_file}")"
 grep -q 'dockge.db' <<< "${tar_listing}"
 grep -q '.smoke-sentinel' <<< "${tar_listing}"
 
@@ -207,7 +227,7 @@ docker volume create "${restore_volume}" >/dev/null
 docker run --rm \
   -v "${restore_volume}:/data" \
   -v "$(to_docker_path "${backup_dir}"):/backup:ro" \
-  "${alpine_image}" sh -c 'tar tzf /backup/dockge-data.tar.gz >/dev/null && tar xzf /backup/dockge-data.tar.gz -C /data'
+  "${alpine_image}" sh -c 'tar xzf /backup/dockge-data.tar.gz -C /data'
 
 restored_sentinel="$(docker run --rm -v "${restore_volume}:/data:ro" "${alpine_image}" cat /data/.smoke-sentinel)"
 [[ "${restored_sentinel}" == "${sentinel_value}" ]] || {
@@ -222,7 +242,7 @@ docker compose -p "${project_name}" --env-file "${docker_env_file}" \
 docker run --rm \
   -v "${data_volume}:/data" \
   -v "$(to_docker_path "${backup_dir}"):/backup:ro" \
-  "${alpine_image}" sh -c 'tar tzf /backup/dockge-data.tar.gz >/dev/null && find /data -mindepth 1 -delete && tar xzf /backup/dockge-data.tar.gz -C /data'
+  "${alpine_image}" sh -c 'find /data -mindepth 1 -delete && tar xzf /backup/dockge-data.tar.gz -C /data'
 docker compose -p "${project_name}" --env-file "${docker_env_file}" \
   -f docker-compose.yml -f docker-compose.management.yml -f "${docker_override_file}" \
   up -d dockge

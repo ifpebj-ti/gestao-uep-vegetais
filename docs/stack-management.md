@@ -101,6 +101,8 @@ docker compose --env-file .env \
 
 ### Backup endurecido (estado do Dockge e artefatos operacionais)
 
+O overlay tambem aplica limites de recursos (`mem_limit: 256m`, `cpus: 0.50` e `pids_limit: 256`) para reduzir o impacto de consumo abusivo pelo painel.
+
 Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, imagem Alpine fixada (`alpine:3.21`) e verificação de integridade com `tar tzf`:
 
 ```bash
@@ -124,6 +126,18 @@ Execute sempre com `umask 077`, diretório `700`, arquivo de backup `600`, image
   docker run --rm \
     -v "${backup_dir}:/backup:ro" \
     alpine:3.21 tar tzf /backup/dockge-data.tar.gz >/dev/null
+  archive_listing="$(mktemp "${backup_dir}/tar-list.XXXXXX")"
+  docker run --rm \
+    -v "${backup_dir}:/backup:ro" \
+    alpine:3.21 tar tzf /backup/dockge-data.tar.gz > "${archive_listing}"
+  while IFS= read -r path; do
+    while [[ "${path}" == ./* ]]; do path="${path#./}"; done
+    case "${path}" in
+      "") continue ;;
+      /*|..|../*|*/../*|*/..) echo "Caminho inseguro no backup: ${path}" >&2; exit 1 ;;
+    esac
+  done < "${archive_listing}"
+  rm -f "${archive_listing}"
   echo "Backup validado em: ${backup_dir}"
 )
 ```
@@ -135,6 +149,20 @@ Valide o arquivo de backup **antes** de apagar qualquer arquivo do volume. Nunca
 ```bash
 cd /home/opc/gestao-uep-vegetais
 backup_dir="/home/opc/gestao-uep-vegetais-deploy-backups/<TIMESTAMP>"
+
+# Validar tambem os caminhos do tarball; nao extraia entradas com / ou ..
+archive_listing="$(mktemp)"
+docker run --rm \
+  -v "${backup_dir}:/backup:ro" \
+  alpine:3.21 tar tzf /backup/dockge-data.tar.gz > "${archive_listing}"
+while IFS= read -r path; do
+  while [[ "${path}" == ./* ]]; do path="${path#./}"; done
+  case "${path}" in
+    "") continue ;;
+    /*|..|../*|*/../*|*/..) echo "Caminho inseguro no backup: ${path}" >&2; rm -f "${archive_listing}"; exit 1 ;;
+  esac
+done < "${archive_listing}"
+rm -f "${archive_listing}"
 
 # 1. Validar integridade do arquivo antes de parar ou limpar o volume
 docker run --rm \

@@ -160,6 +160,12 @@ if (!capDrop.includes("ALL")) {
 if (!dockge.mem_limit || Number(dockge.mem_limit) <= 0) {
   throw new Error("Dockge deve definir mem_limit");
 }
+if (Number(dockge.cpus) !== 0.5) {
+  throw new Error("Dockge deve limitar CPU a 0.50");
+}
+if (Number(dockge.pids_limit) !== 256) {
+  throw new Error("Dockge deve limitar processos a 256");
+}
 if (!dockge.logging || dockge.logging.driver !== "json-file" || !dockge.logging.options?.["max-size"]) {
   throw new Error("Dockge deve configurar rotacao de logs json-file");
 }
