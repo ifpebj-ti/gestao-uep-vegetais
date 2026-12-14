@@ -18,7 +18,7 @@ fi
 
 high_critical=0
 for report in "${reports[@]}"; do
-  count="$(jq -e '
+  findings="$(jq -e '
     def security_severity:
       (.properties? // {}) as $properties
       | ($properties["security-severity"] // $properties["security_severity"] // null);
@@ -77,9 +77,16 @@ for report in "${reports[@]}"; do
             error("invalid security severity for " + $severity.rule_id)
           end
         | select(. >= 7)
-      ] | length
+        | {rule_id: $severity.rule_id, severity: .}
+      ]
     end
   ' "${report}")"
+
+  count="$(jq -e 'length' <<< "${findings}")"
+  if [[ "${count}" -gt 0 ]]; then
+    echo "High/critical findings in ${report}:"
+    jq -r '.[] | "  \(.rule_id) severity=\(.severity)"' <<< "${findings}"
+  fi
 
   high_critical=$((high_critical + count))
 done
