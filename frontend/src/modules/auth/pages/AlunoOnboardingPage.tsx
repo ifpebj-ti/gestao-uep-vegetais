@@ -113,9 +113,9 @@ export const AlunoOnboardingPage: React.FC = () => {
   };
 
   return (
-    <AuthLayout>
+    <AuthLayout variant="map" hideBrandHeader>
       <div className="text-center">
-        <div className="mx-auto mb-5 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8efdf] text-[#27633b] ring-8 ring-[#e8efdf]/40">
+        <div className="mx-auto mb-4 flex h-14 w-14 items-center justify-center rounded-2xl bg-[#e8efdf] text-[#27633b] ring-8 ring-[#e8efdf]/40">
           <GraduationCap className="h-7 w-7" aria-hidden="true" />
         </div>
         <p className="text-xs font-bold uppercase tracking-wider text-[#658342]">
@@ -178,9 +178,6 @@ export const AlunoOnboardingPage: React.FC = () => {
               className="w-full rounded-xl border border-slate-200 bg-slate-50/70 py-3 pl-10 pr-4 text-center font-mono text-base font-bold uppercase tracking-wider text-slate-900 placeholder:font-sans placeholder:text-sm placeholder:normal-case placeholder:text-slate-400 focus:border-[#27633b] focus:bg-white focus:outline-hidden disabled:opacity-60"
             />
           </div>
-          <p className="mt-1.5 text-center text-[11px] text-slate-400">
-            Sua UEP será confirmada automaticamente pelo servidor após o vínculo com a turma.
-          </p>
         </div>
 
         <Button
