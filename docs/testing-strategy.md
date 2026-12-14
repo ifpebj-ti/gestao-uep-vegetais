@@ -137,10 +137,16 @@ O workflow `.github/workflows/ci.yml` executa, no job `Lint & Automated Tests`:
 6. `npm run build`.
 
 Os relatórios de cobertura são publicados como artefatos `backend-coverage` e
-`frontend-coverage`, com retenção de 14 dias. Os scripts de integridade de
-homologação e validação de composição também rodam antes do backend. Se
-qualquer teste, gate de cobertura, lint, build ou gate de segurança falhar, o
-job de qualidade/pipeline não deve ser integrado.
+`frontend-coverage`, com retenção de 14 dias. Antes do backend, o job executa
+também os scripts de composição e integridade de homologação
+(`prepare-homologation.test.sh`, `homologation-db-integrity.test.sh`) e, na
+`main` atual (após PR #298), a validação estática e de segurança do overlay de
+observabilidade (`observability-stack.test.sh`). Se qualquer teste, gate de
+cobertura, lint, build ou gate de segurança falhar, o job de qualidade/pipeline
+não deve ser integrado.
+
+> **Limitação de escopo da CI:** testes de CI e de homologação em Docker
+> descartável não equivalem a validação operacional na VM Oracle real.
 
 ## 7. Critérios de aprovação
 

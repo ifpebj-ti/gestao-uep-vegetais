@@ -3,7 +3,8 @@
 Este runbook reúne os caminhos verificados para executar, testar, publicar e
 recuperar o Terrarium. Os arquivos especializados continuam sendo a fonte de
 detalhes: [estratégia de testes](testing-strategy.md), [deploy Oracle](deploy-oracle.md),
-[homologação](homologation-runbook.md), [hardening](security-hardening.md) e
+[homologação](homologation-runbook.md), [observabilidade](observability.md),
+[teste de carga k6](load-testing.md), [hardening](security-hardening.md) e
 [scans](security-scanning.md).
 
 ## Execução local
@@ -42,11 +43,17 @@ produção nem reutilize volumes do ambiente principal.
 
 ## Deploy Oracle
 
-O deploy oficial ocorre pelo workflow `Deploy to Oracle VM` após push na `main`.
-Ele usa `OCI_HOST`, `OCI_USER` e `OCI_SSH_PRIVATE_KEY`, realiza backup de
-alterações locais, `git pull --ff-only`, `docker compose config --quiet` e
-recria a stack sem remover volumes nomeados. A configuração `.env` permanece
-somente na VM.
+O deploy oficial ocorre pelo workflow `Deploy to Oracle VM` (`.github/workflows/deploy-oracle.yml`)
+após push na `main`. Ele usa `OCI_HOST`, `OCI_USER` e `OCI_SSH_PRIVATE_KEY`,
+realiza backup de alterações locais, executa `git pull --ff-only origin main`,
+valida a flag opcional `ENABLE_OBSERVABILITY` (aceitando estritamente `true`,
+`false` ou ausente; valores inválidos abortam o deploy), executa
+`docker compose config --quiet` e recria a stack com `--remove-orphans` sem
+remover volumes nomeados. A configuração `.env` permanece somente na VM.
+
+> **Nota sobre gestão opcional da stack (Dockge):** a flag `ENABLE_STACK_MANAGER`
+> e o overlay correspondente estão em revisão na Issue #291 / PR #299 e só
+> passarão a valer no deploy oficial após a integração dessa PR na `main`.
 
 Antes de uma janela de produção, confirme secrets, `.env`, backup, migrations,
 health check e rollback. Consulte [`deploy-oracle.md`](deploy-oracle.md) e o
@@ -56,14 +63,34 @@ checklist de migration específico quando houver alteração de banco.
 
 O health check interno do backend é `/actuator/health`; o endpoint deve ser
 usado apenas conforme a proteção configurada no Compose/Caddy. Logs devem ser
-correlacionados por `X-Request-Id` sem guardar tokens ou payloads.
+correlacionados por `X-Request-Id` (e `traceId`/`spanId` quando a
+observabilidade estiver habilitada) sem guardar tokens ou payloads.
 
-O diagnóstico de latência e disponibilidade deve usar os artefatos e dashboard
-da [Issue #290](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/290) e
-da PR vinculada quando estiverem na `main`. O teste de carga k6 e seus limites
-estão rastreados na [Issue #289](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/289)
-e na [PR #297](https://github.com/ifpebj-ti/gestao-uep-vegetais/pull/297).
-Não execute carga contra produção sem janela, limite de VUs e autorização.
+- **Observabilidade (PR #298 integrada à `main`):** consulte
+  [`observability.md`](observability.md) para arquitetura opcional
+  (`ENABLE_OBSERVABILITY=true`), dashboards, alertas, provisionamento do usuário
+  `obs_exporter` e validações.
+- **Teste de carga k6 (PR #297 integrada à `main`):** consulte
+  [`load-testing.md`](load-testing.md) para cenários, thresholds, baseline
+  obtido em ambiente descartável e limitações. Não execute carga contra produção
+  sem janela, limite de VUs e autorização.
+
+## Níveis de validação vs. infraestrutura real
+
+Para evitar confundir evidências distintas:
+
+- **Procedimento documentado:** passos operacionais descritos neste runbook e em
+  `deploy-oracle.md`.
+- **Teste local:** validações unitárias, Compose e testes em Docker descartável
+  (como k6 e smoke tests de observabilidade).
+- **Teste na CI:** execução automatizada em GitHub Actions (`ci.yml`,
+  `codeql.yml`, `security-scans.yml`, `sdd-governance.yml`).
+- **Homologação:** validação em ambiente isolado definido em
+  `docker-compose.homologation.yml`.
+- **Validação na infraestrutura real (VM Oracle):** o procedimento de rollback
+  na VM Oracle e a ativação em produção de overlays opcionais **ainda não
+  possuem evidência de execução validada na VM real** e exigem janela
+  operacional controlada.
 
 ## Rollback e incidente
 

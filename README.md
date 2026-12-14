@@ -79,6 +79,8 @@ Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e
 - 👥 **Manual de Uso:** [Consultar manual por perfil](docs/user-manual.md)
 - 🛡️ **Segurança, Privacidade e LGPD:** [Consultar guia operacional](docs/security-privacy-lgpd.md)
 - 🚀 **Operação U2:** [Consultar runbook de testes, deploy e rollback](docs/u2-operations.md)
+- 📊 **Observabilidade:** [Consultar guia de métricas, logs e traces](docs/observability.md)
+- 📈 **Teste de Carga (k6):** [Consultar baseline e execução k6](docs/load-testing.md)
 - 🛡️ **Política de Segurança:** [Consultar SECURITY.md](SECURITY.md)
 - 🤝 **Como Contribuir:** [Consultar CONTRIBUTING.md](CONTRIBUTING.md)
 - 👥 **Responsáveis por Revisão:** [Consultar CODEOWNERS](.github/CODEOWNERS)
@@ -105,7 +107,7 @@ Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e
 - **Segurança & Autenticação:** Spring Security 6.5.9 com autenticação stateless, tokens JWT ([Auth0 java-jwt](https://github.com/auth0/java-jwt)), OAuth 2.0 Google Institucional e criptografia BCrypt
 - **Scans de Segurança no CI:** Semgrep (SAST) e OWASP ZAP (DAST), com gates e relatórios documentados em [docs/security-scanning.md](docs/security-scanning.md)
 - **Métricas e Diagnóstico:** Spring Boot Actuator
-  - **Testes Automatizados:** JUnit 5, Spring MockMvc e perfil de integração PostgreSQL, executados pelo CI
+- **Testes Automatizados:** JUnit 5, Spring MockMvc e perfil de integração PostgreSQL, executados pelo CI
 - **Produtividade:** Project Lombok
 
 ### 🛡️ Infraestrutura, Contêineres & DevSecOps
@@ -182,6 +184,8 @@ gestao-uep-vegetais/
 │   ├── user-manual.md                   # Manual por perfil e limitações conhecidas
 │   ├── security-privacy-lgpd.md         # Controles de segurança e privacidade
 │   ├── u2-operations.md                 # Testes, deploy, observabilidade e rollback
+│   ├── observability.md                 # Stack opcional de observabilidade (PR #298)
+│   ├── load-testing.md                  # Teste de carga k6 e análise de gargalos (PR #297)
 │   ├── product-vision.md              # Documento de visão, escopo, riscos e sucesso
 │   ├── dependency-hardening.md        # Endurecimento de dependências
 │   ├── security-hardening.md          # Controles de segurança da aplicação

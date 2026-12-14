@@ -2,7 +2,9 @@
 
 ## Escopo e limitações
 
-O Terrarium é uma aplicação web para gestão de UEPs de Vegetais. O acesso e as
+O Terrarium é uma aplicação web para gestão de UEPs de Vegetais. Este manual
+complementa a [Issue #45 (`[US-10] Manual do Usuário`)](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/45),
+sem substituí-la nem encerrá-la automaticamente. O acesso e as
 ações disponíveis dependem do perfil retornado pelo servidor e da UEP vinculada
 à conta. O frontend não é uma fonte de autorização: alterar estado no navegador
 não concede acesso a outra UEP ou perfil.
@@ -78,6 +80,21 @@ token em um chamado; o backend aplica expiração e validação do convite.
 
 ## Limitações conhecidas
 
+- **Persistência no servidor (API REST) vs. armazenamento local (`localStorage`):**
+  - **Persistidos no backend (PostgreSQL via API REST):** autenticação e sessão,
+    gestão administrativa de professores, criação/listagem/entrada em turmas
+    (`/api/turmas`), canteiros, layout do terreno e fichas de Olericultura
+    (`/api/canteiros`, `/api/olericultura/terreno`), módulos de Fruticultura
+    (`/api/fruticultura/*`) e modelos de cultivo (`/api/modelos-cultivo`).
+  - **Armazenados apenas localmente no navegador (`localStorage`), sem persistência
+    no backend:** registros de colheita de Olericultura
+    (`terrarium_uep_registros_colheita_v2`), tarefas de alunos
+    (`terrarium_tarefas_alunos`) e histórico de alunos
+    (`terrarium_historico_alunos`).
+  - Por ficarem apenas no navegador atual, esses três tipos de registro **não
+    sincronizam entre dispositivos ou navegadores** e **são apagados quando o
+    usuário faz logout** (`authService.ts`). Não utilize esses campos como
+    repositório definitivo sem registro externo.
 - O login Google depende da configuração de client ID, origens autorizadas,
   domínio hospedado e disponibilidade do provedor.
 - A suíte atual cobre backend, frontend, integração e homologação, mas não

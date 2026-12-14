@@ -22,7 +22,9 @@ recuperada junto ao commit que a introduziu.
 | Segurança, privacidade e LGPD | `docs/security-privacy-lgpd.md`, `SECURITY.md` | Antonio / segurança |
 | APIs e persistência | contratos em `docs/` e código do backend | Ítalo / backend |
 | Deploy, rollback e operação | `docs/u2-operations.md`, `docs/deploy-oracle.md` | Antonio / infraestrutura |
-| Observabilidade e carga | Issue/PR vinculadas e runbooks em `docs/` | Antonio / QA e infraestrutura |
+| Observabilidade | [`docs/observability.md`](observability.md) | Antonio / infraestrutura e SRE |
+| Teste de carga (k6) | [`docs/load-testing.md`](load-testing.md) | Antonio / QA e performance |
+| Gestão opcional da stack | Issue #291 / PR #299 (dependente de integração na `main`) | Antonio / infraestrutura |
 
 Os responsáveis sugeridos são donos de revisão, não permissões automáticas. A
 revisão técnica continua obedecendo `CODEOWNERS`, proteção da `main` e os
