@@ -98,6 +98,9 @@ jobs:
       contents: read
 
     steps:
+      - name: Checkout repository
+        uses: actions/checkout@v7
+
       - name: Fail when CodeQL prerequisites did not succeed
         if: always() && (needs.analyze.result != 'success' || needs.codeql_gate_tests.result != 'success')
         shell: bash
