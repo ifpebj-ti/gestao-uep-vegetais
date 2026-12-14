@@ -766,13 +766,17 @@ public class CanteiroService {
         String responsaveisNovos = alunos.stream()
                 .map(Usuario::getEmail)
                 .collect(Collectors.joining(", "));
+        if (alunos.size() > Short.MAX_VALUE) {
+            throw new IllegalArgumentException(
+                    "Quantidade de responsaveis excede o limite suportado pelo canteiro");
+        }
         responsavelRepository.deleteByCanteiroId(id);
         // Garante que os vínculos antigos sejam removidos antes de inserir
         // novamente os responsáveis, respeitando a restrição única do banco.
         responsavelRepository.flush();
         for (int ordem = 1; ordem <= alunos.size(); ordem++) {
             responsavelRepository.save(new CanteiroResponsavel(
-                    canteiro, alunos.get(ordem - 1), (short) ordem));
+                    canteiro, alunos.get(ordem - 1), Short.parseShort(Integer.toString(ordem))));
         }
         if (!idsAtuais.equals(alunoIds)) {
             canteiro.incrementarVersaoResponsaveis();
