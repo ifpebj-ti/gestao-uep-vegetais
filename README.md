@@ -6,6 +6,7 @@
 
 [![IFPE](https://img.shields.io/badge/IFPE-Campus_Belo_Jardim-058837?style=for-the-badge)](https://www.ifpe.edu.br/)
 [![CI/CD Pipeline](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/ci.yml?branch=main&style=for-the-badge&label=CI%2FCD)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions)
+[![Coverage gate](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/ci.yml?branch=main&style=for-the-badge&label=Coverage%20gate)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions/workflows/ci.yml)
 [![React](https://img.shields.io/badge/React_19-Vite_7-61DAFB?style=for-the-badge&logo=react&logoColor=black)](#)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](#)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#)
@@ -72,10 +73,16 @@ Desenvolver o sistema **Terrarium**, uma aplicação Web/PWA de gestão agrícol
 
 Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e visualizar os relatórios e entregas, acesse os links abaixo:
 
-- 📖 **Wiki do Projeto:** [Acessar GitHub Wiki](https://github.com/ifpebj-ti/gestao-uep-vegetais/wiki)
+- 📖 **Fonte oficial da documentação:** [Governança da documentação](docs/documentation-governance.md) (a Wiki permanece como referência histórica)
 - 🎯 **Documento de Visão:** [Consultar visão consolidada](docs/product-vision.md)
 - 📌 **Backlog do Projeto:** [Consultar Issues abertas e fechadas](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues)
 - 🧪 **Estratégia de Testes:** [Consultar estratégia de testes](docs/testing-strategy.md)
+- 👥 **Manual de Uso:** [Consultar manual por perfil](docs/user-manual.md)
+- 🛡️ **Segurança, Privacidade e LGPD:** [Consultar guia operacional](docs/security-privacy-lgpd.md)
+- 🚀 **Operação U2:** [Consultar runbook de testes, deploy e rollback](docs/u2-operations.md)
+- 📊 **Observabilidade:** [Consultar guia de métricas, logs e traces](docs/observability.md)
+- 📈 **Teste de Carga (k6):** [Consultar baseline e execução k6](docs/load-testing.md)
+- 📦 **Contrato de Release e Imagens:** [Consultar contrato de release](docs/release-contract.md)
 - 🛡️ **Política de Segurança:** [Consultar SECURITY.md](SECURITY.md)
 - 🤝 **Como Contribuir:** [Consultar CONTRIBUTING.md](CONTRIBUTING.md)
 - 👥 **Responsáveis por Revisão:** [Consultar CODEOWNERS](.github/CODEOWNERS)
@@ -102,7 +109,7 @@ Para acompanhar o andamento do desenvolvimento, consultar a estrutura técnica e
 - **Segurança & Autenticação:** Spring Security 6.5.9 com autenticação stateless, tokens JWT ([Auth0 java-jwt](https://github.com/auth0/java-jwt)), OAuth 2.0 Google Institucional e criptografia BCrypt
 - **Scans de Segurança no CI:** Semgrep (SAST) e OWASP ZAP (DAST), com gates e relatórios documentados em [docs/security-scanning.md](docs/security-scanning.md)
 - **Métricas e Diagnóstico:** Spring Boot Actuator
-- **Testes Automatizados:** JUnit 5 e Spring MockMvc, com testes unitários e de integração executados pelo CI
+- **Testes Automatizados:** JUnit 5, Spring MockMvc e perfil de integração PostgreSQL, executados pelo CI
 - **Produtividade:** Project Lombok
 
 ### 🛡️ Infraestrutura, Contêineres & DevSecOps
@@ -175,10 +182,17 @@ gestao-uep-vegetais/
 │   ├── tsconfig.json                  # Configurações do compilador TypeScript
 │   └── vite.config.ts                 # Configuração do Vite, Vitest e divisão de chunks
 ├── docs/
+│   ├── documentation-governance.md      # Fonte oficial, donos e checklist de atualização
+│   ├── user-manual.md                   # Manual por perfil e limitações conhecidas
+│   ├── security-privacy-lgpd.md         # Controles de segurança e privacidade
+│   ├── u2-operations.md                 # Testes, deploy, observabilidade e rollback
+│   ├── observability.md                 # Stack opcional de observabilidade (PR #298)
+│   ├── load-testing.md                  # Teste de carga k6 e análise de gargalos (PR #297)
 │   ├── product-vision.md              # Documento de visão, escopo, riscos e sucesso
 │   ├── dependency-hardening.md        # Endurecimento de dependências
 │   ├── security-hardening.md          # Controles de segurança da aplicação
 │   ├── security-scanning.md           # Scans e gates de segurança
+│   ├── release-contract.md            # Contrato de versão, tags e imagens
 │   └── testing-strategy.md            # Estratégia e execução de testes
 ├── .env.example                       # Modelo das variáveis de ambiente necessárias
 ├── CHANGELOG.md                       # Histórico estruturado de entregas e versões do projeto
@@ -209,7 +223,7 @@ As mensagens de commit devem seguir Conventional Commits:
 - `feat!:` ou `BREAKING CHANGE:` gera uma versão `MAJOR`;
 - `docs:`, `chore:` e outras alterações sem impacto funcional não geram release por padrão.
 
-O workflow `.github/workflows/release-please.yml` mantém uma Pull Request de release revisável. Ao incorporar essa PR, o Release Please atualiza o `CHANGELOG.md`, sincroniza a versão e cria a tag `vX.Y.Z` com a GitHub Release correspondente. Não há mais acumulação de alterações em uma release fixa chamada `vNext`.
+O workflow `.github/workflows/release-please.yml` mantém uma Pull Request de release revisável. Ao incorporar essa PR, o Release Please atualiza o `CHANGELOG.md`, sincroniza a versão e cria a tag `gestao-uep-vegetais-vX.Y.Z` com a GitHub Release correspondente. A CI valida essa tag e publica as imagens GHCR com a versão `X.Y.Z`, uma tag SHA imutável e `latest` apenas na branch padrão. Não há mais acumulação de alterações em uma release fixa chamada `vNext`.
 
 `VERSION` é o arquivo oficial do release e o Release Please também sincroniza o valor em `backend/pom.xml` e `frontend/package.json`. O frontend usa a versão do próprio manifesto durante o build; portanto, componentes como o rodapé não devem manter um número literal independente. A CI executa `.github/scripts/validate-release-version.mjs` antes dos demais gates e bloqueia versões vazias, inválidas ou divergentes.
 
@@ -325,8 +339,8 @@ banco persistido: `docker compose down`.
 ## Cobertura de Testes
 
 O CI mede a cobertura de linhas do backend com JaCoCo e do frontend com Vitest/V8.
-A integração é bloqueada quando a cobertura de linhas de qualquer uma das aplicações
-fica abaixo de 70%. As métricas de funções, declarações e branches também são exibidas
+A integração é bloqueada quando o backend fica abaixo de 80% ou o frontend fica
+abaixo de 78%. As métricas de funções, declarações e branches também são exibidas
 no relatório para orientar a evolução da suíte. Os relatórios HTML, JSON e XML são
 publicados como artefatos das execuções do GitHub Actions.
 
