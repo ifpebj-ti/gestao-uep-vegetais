@@ -4,6 +4,17 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.11](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.10...gestao-uep-vegetais-v0.1.11) (2026-12-14)
+
+
+### Bug Fixes
+
+* avoid narrow loop counter in responsible links ([9c30595](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/9c30595f880a855657807da30e1a2227608f7ead))
+* **ci:** checkout sources in CodeQL gate ([0727537](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/072753756b9306584cd84bbb39d627fbf845b827))
+* **ci:** harden CodeQL SARIF gate ([e2b98e9](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/e2b98e9a6a283501c6470d7899632e03aedfff93))
+* **ci:** make CodeQL gate evaluate local SARIF ([d32f9af](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/d32f9afba831a0bff9b9eeedf2068656d3ef4208))
+* **ci:** report CodeQL gate findings ([a5eb753](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/a5eb753c457afd76524cca2ab3442cb06402a905))
+
 ## [0.1.10](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.9...gestao-uep-vegetais-v0.1.10) (2026-12-14)
 
 
