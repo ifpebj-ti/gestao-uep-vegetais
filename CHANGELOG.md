@@ -4,6 +4,25 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.10](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.9...gestao-uep-vegetais-v0.1.10) (2026-12-14)
+
+
+### Bug Fixes
+
+* **homologation:** handle whitespace input and align runbook ([bbcaff6](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/bbcaff6f7ca0e90a42172c04448303b5315f43c3))
+* **homologation:** test clean main by default ([1ee8893](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/1ee8893b4424e710ff52c780ce9a8c13bfb40431))
+* **homologation:** test clean main by default ([0746fee](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/0746feec29f6067d27bcfafbdf70c15685948ae7))
+* **obs:** harden observability isolation, tracing, exporter privileges, and runtime validation ([0529d7a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/0529d7a8111acf945d028727f4de601e3bfb221c))
+* **ops:** harden Dockge overlay, tests, and runbooks for issue 291 ([8e0dd99](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/8e0dd99162783340aab3a61b15823f21595bb281))
+* **ops:** harden stack manager resources and restores ([c094be8](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/c094be82876413cb582967b544b54da550300d5d))
+* **ops:** harden TAR validation, malicious archive tests, and VM firewall runbook ([7c65f9d](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/7c65f9df6116647d2825e4387e2eee321112045d))
+* **perf:** address k6 load test audit findings for issue 289 ([ba58ccb](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ba58ccb9c066bcd39250d7290a812965255bc520))
+* **perf:** resolve k6 CLI env collision, DELETE CSRF renewal, and p99 summary ([14c69a1](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/14c69a1e4558617f4041cbaf1e073bee9ae5fd17))
+* **quality:** remove unused release test import ([f729e8e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/f729e8e8204670c115c720a923a2e8213248de34))
+* **release:** align tags and GHCR version contract ([ec212f3](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ec212f366f981d63fac9e5d7fd4f75152c109aa3))
+* **release:** align tags and GHCR version contract ([f5f049f](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/f5f049f292cf38c3d7f4eb4dc67d8a46a788f890))
+* **release:** harden tag validation, CodeQL tag gate, and rollback docs ([c1b363a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/c1b363a95643e9c3ac174ea639fc5635c823fea1))
+
 ## [0.1.9](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.8...gestao-uep-vegetais-v0.1.9) (2026-12-13)
 
 
