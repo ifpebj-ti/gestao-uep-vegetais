@@ -53,8 +53,16 @@ jobs:
       - name: Validate Release Metadata
         run: node .github/scripts/validate-release-version.mjs
 
+      # Rejeita tags fora do contrato antes de executar etapas caras da esteira
+      - name: Verify Release Tag Contract
+        if: startsWith(github.ref, 'refs/tags/')
+        run: node .github/scripts/validate-release-tag.mjs
+
       - name: Test Release Tag Contract
         run: node --test .github/scripts/validate-release-tag.test.mjs
+
+      - name: Test Release Version Contract
+        run: node --test .github/scripts/validate-release-version.test.mjs
 
       # Mantem o contrato do resumo de cobertura testavel sem depender de um
       # provedor externo ou de um percentual estatico no README.
@@ -251,13 +259,37 @@ jobs:
             sleep 15
           done
 
+          # CodeQL analisa refs/heads/main e PRs; em push de tag, consulta a referencia analisada
+          # (refs/heads/main) e confirma presenca das categorias no SHA exato antes de ler alertas.
+          if [[ "${TARGET_REF}" == refs/tags/* ]]; then
+            security_ref="refs/heads/main"
+          else
+            security_ref="${TARGET_REF}"
+          fi
+
+          analyses="$(gh api --paginate \
+            -H 'Accept: application/vnd.github+json' \
+            "/repos/${REPOSITORY}/code-scanning/analyses?ref=${security_ref}&per_page=100" \
+            --jq '.[]' | jq -s '.')"
+
+          missing_categories="$(jq -r --arg expected_sha "${COMMIT_SHA}" '
+            ["/language:java-kotlin", "/language:javascript-typescript"] as $required
+            | [.[] | select(.commit_sha == $expected_sha and .tool.name == "CodeQL") | .category] as $found
+            | $required - $found | .[]
+          ' <<< "${analyses}")"
+
+          if [[ -n "${missing_categories}" ]]; then
+            echo "Analises CodeQL ausentes em ${security_ref} para o SHA ${COMMIT_SHA} (${missing_categories}); publicacao bloqueada." >&2
+            exit 1
+          fi
+
           open_alerts="$(gh api --paginate \
             -H 'Accept: application/vnd.github+json' \
-            "/repos/${REPOSITORY}/code-scanning/alerts?ref=${TARGET_REF}&per_page=100" \
+            "/repos/${REPOSITORY}/code-scanning/alerts?ref=${security_ref}&per_page=100" \
             --jq '[.[] | select(.state == "open" and (.rule.security_severity_level == "high" or .rule.security_severity_level == "critical"))] | length' \
             | awk '{ total += $1 } END { print total + 0 }')"
           if [ "$open_alerts" -ne 0 ]; then
-            echo "${open_alerts} alerta(s) CodeQL high/critical aberto(s) em ${TARGET_REF}; publicacao bloqueada." >&2
+            echo "${open_alerts} alerta(s) CodeQL high/critical aberto(s) em ${security_ref}; publicacao bloqueada." >&2
             exit 1
           fi
 
@@ -297,7 +329,10 @@ jobs:
       - name: Expose Release Version
         id: release-version
         if: startsWith(github.ref, 'refs/tags/')
-        run: echo "version=$(cat VERSION)" >> "$GITHUB_OUTPUT"
+        run: |
+          set -euo pipefail
+          version="$(node --input-type=module -e "import { readReleaseVersion } from './.github/scripts/validate-release-tag.mjs'; process.stdout.write(readReleaseVersion())")"
+          echo "version=${version}" >> "$GITHUB_OUTPUT"
 
       # Padroniza o nome da imagem em letras minusculas para compatibilidade com o GHCR
       - name: Normalizar nome da imagem
