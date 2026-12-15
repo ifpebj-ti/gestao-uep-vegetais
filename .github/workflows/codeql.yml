@@ -14,6 +14,10 @@ jobs:
   analyze:
     name: CodeQL (${{ matrix.language }})
     runs-on: ubuntu-latest
+    env:
+      # Disable diff-informed scanning on pull requests so PR checks evaluate
+      # the same full-repository CodeQL gate that runs on pushes to main.
+      CODEQL_ACTION_DIFF_INFORMED_QUERIES: false
     permissions:
       contents: read
       security-events: write
