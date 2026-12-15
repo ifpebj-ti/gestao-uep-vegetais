@@ -65,7 +65,15 @@ for report in "${reports[@]}"; do
         | (rules_for($run)) as $rules
         | $run.results[]?
         | select(effective_suppression | not)
-        | (result_severity(.; $rules)) as $severity
+        | . as $result
+        | (result_severity($result; $rules)) as $severity
+        | (
+            ($result.locations?[0]?.physicalLocation? // {}) as $loc
+            | ($loc.artifactLocation?.uri? // "<unknown>") as $uri
+            | ($loc.region?.startLine? // null) as $line
+            | if $line != null then "\($uri):\($line)" else $uri end
+          ) as $location
+        | ($result.message?.text? // "") as $message
         | if $severity.value == null then
             0
           elif ($severity.value | type) == "number" then
@@ -77,7 +85,7 @@ for report in "${reports[@]}"; do
             error("invalid security severity for " + $severity.rule_id)
           end
         | select(. >= 7)
-        | {rule_id: $severity.rule_id, severity: .}
+        | {rule_id: $severity.rule_id, severity: ., location: $location, message: $message}
       ]
     end
   ' "${report}")"
@@ -85,7 +93,7 @@ for report in "${reports[@]}"; do
   count="$(jq -e 'length' <<< "${findings}")"
   if [[ "${count}" -gt 0 ]]; then
     echo "High/critical findings in ${report}:"
-    jq -r '.[] | "  \(.rule_id) severity=\(.severity)"' <<< "${findings}"
+    jq -r '.[] | "  \(.rule_id) severity=\(.severity) location=\(.location)" + (if .message != "" then " message=\(.message)" else "" end)' <<< "${findings}"
   fi
 
   high_critical=$((high_critical + count))

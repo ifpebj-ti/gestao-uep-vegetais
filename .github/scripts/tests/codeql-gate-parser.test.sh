@@ -138,6 +138,48 @@ assert_count "rule-object-fallback" "1" '{
   }]
 }'
 
+assert_location_output() {
+  local name="reports-finding-location"
+  local case_dir="${TEST_ROOT}/${name}"
+  local output_file="${case_dir}/count"
+  local actual_output
+
+  mkdir -p "${case_dir}/sarif"
+  cat > "${case_dir}/sarif/report.sarif" <<'EOF'
+{
+  "version": "2.1.0",
+  "runs": [{
+    "tool": {"driver": {"name": "CodeQL", "rules": [
+      {"id": "java/uncontrolled-arithmetic", "properties": {"security-severity": "8.6"}}
+    ]}},
+    "results": [{
+      "ruleId": "java/uncontrolled-arithmetic",
+      "message": {"text": "Arithmetic with uncontrolled data"},
+      "locations": [{
+        "physicalLocation": {
+          "artifactLocation": {"uri": "backend/src/main/java/Example.java"},
+          "region": {"startLine": 42}
+        }
+      }]
+    }]
+  }]
+}
+EOF
+
+  actual_output="$(SARIF_DIR="${case_dir}/sarif" OUTPUT_FILE="${output_file}" bash "${COUNTER}" 2>&1)"
+  if [[ "${actual_output}" != *"location=backend/src/main/java/Example.java:42"* ]]; then
+    echo "FAIL ${name}: expected location in output"
+    echo "${actual_output}"
+    fail=$((fail + 1))
+    return
+  fi
+
+  echo "PASS ${name}: location reported"
+  pass=$((pass + 1))
+}
+
+assert_location_output
+
 assert_failure "missing-rule-metadata" '{
   "version": "2.1.0",
   "runs": [{

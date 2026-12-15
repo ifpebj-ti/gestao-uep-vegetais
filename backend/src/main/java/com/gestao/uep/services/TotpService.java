@@ -71,7 +71,7 @@ public class TotpService {
     }
 
     private String codificarBase32(byte[] bytes) {
-        StringBuilder resultado = new StringBuilder((bytes.length * 8 + 4) / 5);
+        StringBuilder resultado = new StringBuilder();
         int buffer = 0;
         int bits = 0;
         for (byte value : bytes) {
