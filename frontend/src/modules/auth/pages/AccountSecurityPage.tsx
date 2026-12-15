@@ -1,14 +1,41 @@
 import React, { useEffect, useState } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { AlertCircle, ArrowLeft, CheckCircle2, Copy, ShieldCheck } from 'lucide-react';
+import { AlertCircle, Apple, CheckCircle2, Copy, Menu, ShieldCheck, Sprout } from 'lucide-react';
+import { BackButton } from '../../../components/BackButton';
 import { Button } from '../../../components/Button';
 import { Input } from '../../../components/Input';
+import { APP_CONFIG } from '../../../config/constants';
 import { authService, MfaSetupResponse } from '../../../services/authService';
 import { useAuth } from '../../../contexts/AuthContext';
+import { PomarMenu } from '../../fruticultura/components/PomarMenu';
+import { TerrariumMenu } from '../../olericultura/components/TerrariumMenu';
 
 export const AccountSecurityPage: React.FC = () => {
   const navigate = useNavigate();
-  const { logout } = useAuth();
+  const { user, logout } = useAuth();
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
+
+  const normalizedRole = user?.role?.toUpperCase();
+  const isAdmin = normalizedRole === 'ADMIN';
+  const isAluno = normalizedRole === 'ALUNO';
+  const isFruticultura = user?.uep === 'fruticultura';
+  const isOlericultura = user?.uep === 'olericultura';
+
+  const backPath = (() => {
+    if (isAdmin) return '/admin';
+    if (isFruticultura) return isAluno ? '/fruticultura/aluno/pomar' : '/fruticultura/professor/pomar';
+    if (isOlericultura) return isAluno ? '/olericultura/aluno/mapa' : '/olericultura/professor/mapa';
+    if (isAluno) return '/onboarding/turma';
+    return undefined;
+  })();
+
+  const uepSubtitle = isAdmin
+    ? 'Administração'
+    : isFruticultura
+      ? 'UEP Fruticultura'
+      : isOlericultura
+        ? 'UEP Olericultura'
+        : APP_CONFIG.institution;
   const [enabled, setEnabled] = useState<boolean | null>(null);
   const [setup, setSetup] = useState<MfaSetupResponse | null>(null);
   const [recoveryCodes, setRecoveryCodes] = useState<string[] | null>(null);
@@ -83,11 +110,44 @@ export const AccountSecurityPage: React.FC = () => {
   };
 
   return (
-    <div className="min-h-screen bg-[#f4f1e7] px-4 py-10 text-slate-800">
-      <main className="mx-auto max-w-2xl">
-        <button onClick={() => navigate(-1)} className="mb-5 inline-flex items-center gap-2 text-sm font-semibold text-slate-600 hover:text-[#27633b]">
-          <ArrowLeft className="h-4 w-4" /> Voltar
-        </button>
+    <div className="min-h-screen bg-[#f4f1e7] pb-16 text-slate-800 font-sans">
+      <header className="mx-auto flex max-w-7xl items-center justify-between px-4 pt-4 sm:px-6">
+        <div className="flex items-center gap-3">
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen(true)}
+            aria-label="Abrir menu de navegação do sistema"
+            className="group flex h-11 items-center gap-2 rounded-2xl bg-[#27633b] px-4 text-white shadow-md shadow-[#27633b]/20 hover:bg-[#1a4428] hover:scale-105 active:scale-95 transition cursor-pointer"
+          >
+            <Menu className="h-4 w-4 transition group-hover:rotate-6" />
+            <span className="text-xs font-bold tracking-wider uppercase">Menu</span>
+          </button>
+
+          <BackButton to={backPath} />
+        </div>
+
+        <div className="flex items-center gap-2.5 rounded-2xl border border-emerald-900/10 bg-white/90 px-4 py-2 shadow-sm backdrop-blur-md">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#27633b] to-[#4ade80] text-white shadow-sm">
+            {isFruticultura ? (
+              <Apple className="h-4 w-4" />
+            ) : isAdmin ? (
+              <ShieldCheck className="h-4 w-4" />
+            ) : (
+              <Sprout className="h-4 w-4" />
+            )}
+          </div>
+          <div className="text-right">
+            <span className="block text-sm font-bold text-[#27633b] font-brand leading-tight">
+              {APP_CONFIG.name}
+            </span>
+            <p className="text-[10px] font-semibold text-emerald-900/70 tracking-wide uppercase">
+              Segurança &bull; {uepSubtitle}
+            </p>
+          </div>
+        </div>
+      </header>
+
+      <main className="mx-auto max-w-2xl px-4 pt-8 sm:px-6">
         <section className="rounded-3xl border border-emerald-950/10 bg-white p-6 shadow-xl sm:p-9">
           <div className="flex items-start gap-4">
             <div className="flex h-12 w-12 shrink-0 items-center justify-center rounded-2xl bg-emerald-50 text-[#27633b]">
@@ -173,6 +233,12 @@ export const AccountSecurityPage: React.FC = () => {
           )}
         </section>
       </main>
+
+      {isFruticultura ? (
+        <PomarMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
+      ) : (
+        <TerrariumMenu isOpen={isMenuOpen} onClose={() => setIsMenuOpen(false)} />
+      )}
     </div>
   );
 };

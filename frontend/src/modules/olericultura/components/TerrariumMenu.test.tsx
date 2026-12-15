@@ -112,12 +112,13 @@ describe('TerrariumMenu', () => {
     expect(screen.getByText('Mapa da UEP')).toBeInTheDocument();
     expect(screen.getByText('Minhas Turmas')).toBeInTheDocument();
     expect(screen.getByText('Meus Canteiros')).toBeInTheDocument();
+    expect(screen.getByText(/Irrigação & Reservatório/i)).toBeInTheDocument();
+    expect(screen.getByText('Em breve')).toBeInTheDocument();
     expect(screen.getByText('Sair da Conta')).toBeInTheDocument();
 
     expect(screen.queryByText(/Gestão de Canteiros/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/^Colheita$/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Modelos de Culturas/i)).not.toBeInTheDocument();
-    expect(screen.queryByText(/Irrigação & Reservatório/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Compostagem & Minhocário/i)).not.toBeInTheDocument();
     expect(screen.queryByText(/Configurações & Layout 3D/i)).not.toBeInTheDocument();
 

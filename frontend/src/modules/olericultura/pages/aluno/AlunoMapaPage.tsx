@@ -1,7 +1,7 @@
-import React, { useState, useMemo, useEffect, useCallback } from 'react';
-import { useNavigate } from 'react-router-dom';
+import React, { useState, useMemo, useEffect, useCallback, useRef } from 'react';
+import { useLocation, useNavigate } from 'react-router-dom';
 import {
-  LogOut,
+  Menu,
   GraduationCap,
   Sprout,
   Calendar,
@@ -11,9 +11,13 @@ import {
   UserCheck,
   AlertCircle,
   RefreshCw,
-  ShieldCheck,
+  Layers,
+  Compass,
+  Eye,
+  RotateCcw,
 } from 'lucide-react';
-import { TerrariumMap } from '../../components/TerrariumMap';
+import { TerrariumMap, TerrariumMapRef } from '../../components/TerrariumMap';
+import { TerrariumMenu } from '../../components/TerrariumMenu';
 import { EntrarTurmaModal } from '../../components/EntrarTurmaModal';
 import { Button } from '../../../../components/Button';
 import { APP_CONFIG } from '../../../../config/constants';
@@ -28,18 +32,28 @@ import { Turma, turmaService, TarefaAluno } from '../../../../services/turmaServ
 
 export const AlunoMapaPage: React.FC = () => {
   const navigate = useNavigate();
-  const { user, logout, refreshSession } = useAuth();
+  const location = useLocation();
+  const { user, refreshSession } = useAuth();
 
+  const mapRef = useRef<TerrariumMapRef>(null);
+  const [isMenuOpen, setIsMenuOpen] = useState(false);
   const [modalEntrarTurmaAberto, setModalEntrarTurmaAberto] = useState(false);
-  const [modoVisualizacao, setModoVisualizacao] = useState<'meus_canteiros' | 'mapa_geral'>('meus_canteiros');
+  const [activePreset, setActivePreset] = useState<'isometric' | 'topdown' | 'ground'>('isometric');
+  const [modoVisualizacao, setModoVisualizacao] = useState<'meus_canteiros' | 'mapa_geral'>(() =>
+    new URLSearchParams(location.search).get('view') === 'canteiros' ? 'meus_canteiros' : 'mapa_geral'
+  );
 
-  const alunoEmail = user?.email || '';
-  const alunoNome = user?.nome || 'Aluno';
-
-  const handleLogout = async () => {
-    await logout();
-    navigate('/login');
+  const handleCameraPreset = (preset: 'isometric' | 'topdown' | 'ground' | 'reset') => {
+    if (preset !== 'reset') setActivePreset(preset);
+    mapRef.current?.setCameraPreset(preset);
   };
+
+  const presetClass = (preset: string) =>
+    `flex items-center gap-1.5 rounded-xl px-3 py-1.5 text-xs font-bold transition cursor-pointer ${
+      activePreset === preset ? 'bg-[#27633b] text-white shadow-sm' : 'text-slate-700 hover:bg-emerald-50'
+    }`;
+
+  const alunoNome = user?.nome || 'Aluno';
 
   // Carrega ou busca a turma em que o aluno está vinculado
   const [turmaAtiva, setTurmaAtiva] = useState<Turma | null>(null);
@@ -47,10 +61,8 @@ export const AlunoMapaPage: React.FC = () => {
   const [turmasConsultadasComSucesso, setTurmasConsultadasComSucesso] = useState(false);
   const [erroTurmas, setErroTurmas] = useState<string | null>(null);
 
-  // Lista de tarefas do estudante
-  const [tarefas, setTarefas] = useState<TarefaAluno[]>(() =>
-    turmaService.listarTarefas(undefined, alunoEmail)
-  );
+  // Lista de tarefas do estudante (PostgreSQL via API)
+  const [tarefas, setTarefas] = useState<TarefaAluno[]>([]);
 
   const [canteirosAtivos, setCanteirosAtivos] = useState<CanteiroData[]>([]);
   const [terreno, setTerreno] = useState<DimensoesTerreno | null>(null);
@@ -61,15 +73,17 @@ export const AlunoMapaPage: React.FC = () => {
     setErroTurmas(null);
     setErroCanteiros(null);
     try {
-      const [turmas, lista, dimensoes] = await Promise.all([
+      const [turmas, lista, dimensoes, tarefasApi] = await Promise.all([
         turmaService.listarTurmas(),
         canteiroLayoutService.listarCanteiros(),
         canteiroLayoutService.obterDimensoesTerreno(),
+        turmaService.listarTarefas().catch(() => [] as TarefaAluno[]),
       ]);
       setTurmaAtiva(turmas[0] ?? null);
       setTurmasConsultadasComSucesso(true);
       setCanteirosAtivos(lista);
       setTerreno(dimensoes);
+      setTarefas(tarefasApi);
     } catch (err: unknown) {
       setErroTurmas(
         err instanceof Error
@@ -110,7 +124,6 @@ export const AlunoMapaPage: React.FC = () => {
     setTurmaAtiva(turma);
     setErroTurmas(null);
     setTurmasConsultadasComSucesso(true);
-    setTarefas(turmaService.listarTarefas(undefined, alunoEmail));
     setModalEntrarTurmaAberto(false);
     const atualizada = await refreshSession?.();
     if (atualizada?.uep === 'fruticultura') {
@@ -122,13 +135,17 @@ export const AlunoMapaPage: React.FC = () => {
 
   const erroServidorGeral = erroTurmas || erroCanteiros;
 
-  const handleAlternarTarefa = (tarefaId: string, statusAtual: boolean) => {
-    const atualizada = turmaService.alternarStatusTarefa(tarefaId, !statusAtual, alunoNome);
-    setTarefas((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
+  const handleAlternarTarefa = async (tarefaId: string, statusAtual: boolean) => {
+    try {
+      const atualizada = await turmaService.alternarStatusTarefa(tarefaId, !statusAtual);
+      setTarefas((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
+    } catch {
+      // Mantém estado atual caso a API rejeite a alteração
+    }
   };
 
   return (
-    <div className="flex h-screen flex-col bg-[#f5f8f3] text-slate-800 overflow-hidden font-sans">
+    <div className="flex h-screen flex-col bg-[#f4f1e7] text-slate-800 overflow-hidden font-sans">
       {/* Modal de Primeiro Acesso: Digite o Código da Turma */}
       <EntrarTurmaModal
         isOpen={
@@ -139,85 +156,45 @@ export const AlunoMapaPage: React.FC = () => {
         onClose={turmaAtiva ? () => setModalEntrarTurmaAberto(false) : undefined}
       />
 
-      {/* Barra de Navegação Superior */}
-      <header className="flex h-16 shrink-0 items-center justify-between border-b border-emerald-950/10 bg-white/90 px-4 backdrop-blur-md sm:px-6 z-20 shadow-xs">
-        <div className="flex items-center gap-3">
-          <div>
-            <div className="flex items-center gap-2">
-              <span className="font-brand text-lg font-bold text-[#27633b]">
+      {/* Cabeçalho flutuante no padrão Fruticultura (Menu + Marca) */}
+      <header
+        className={
+          modoVisualizacao === 'mapa_geral'
+            ? 'pointer-events-none absolute inset-x-0 top-0 z-30 flex items-center justify-between p-4 sm:p-6'
+            : 'mx-auto flex w-full max-w-6xl shrink-0 items-center justify-between gap-3 px-4 pt-4 sm:px-6 lg:px-8 z-20'
+        }
+      >
+        <div className="pointer-events-auto flex items-center gap-2.5">
+          <button
+            type="button"
+            onClick={() => setIsMenuOpen(true)}
+            aria-label="Abrir menu de navegação do sistema"
+            className="group flex h-12 items-center gap-2.5 rounded-2xl bg-[#27633b] px-4 text-white shadow-xl shadow-[#27633b]/25 transition-all duration-200 hover:bg-[#1a4428] hover:scale-105 active:scale-95 cursor-pointer"
+            title="Menu do Sistema Terrarium"
+          >
+            <Menu className="h-5 w-5 transition group-hover:rotate-6" />
+            <span className="hidden text-xs font-bold tracking-wider uppercase sm:inline">Menu</span>
+          </button>
+        </div>
+
+        {/* Marca Terrarium */}
+        <div className="pointer-events-auto flex items-center gap-2.5 rounded-2xl border border-emerald-900/10 bg-white/90 px-4 py-2 shadow-xl backdrop-blur-md">
+          <div className="flex h-8 w-8 items-center justify-center rounded-xl bg-gradient-to-tr from-[#27633b] to-[#4ade80] text-white shadow-sm">
+            <Sprout className="h-4 w-4" />
+          </div>
+          <div className="text-right">
+            <div className="flex items-center justify-end gap-1.5">
+              <span className="text-sm font-bold text-[#27633b] font-brand leading-tight">
                 {APP_CONFIG.name}
               </span>
-              <span className="rounded-full bg-[#27633b]/10 px-2.5 py-0.5 text-[11px] font-bold text-[#27633b]">
+              <span className="rounded-full bg-[#27633b]/10 px-2 py-0.5 text-[10px] font-bold text-[#27633b]">
                 Área do Aluno
               </span>
             </div>
-            <p className="text-[11px] text-slate-400">
-              {APP_CONFIG.institution} &bull; Gestão Prática de Canteiros
+            <p className="text-[10px] font-semibold text-emerald-900/70 tracking-wide uppercase">
+              UEP Olericultura &bull; IFPE
             </p>
           </div>
-        </div>
-
-        {/* Informações da Turma Ativa */}
-        <div className="flex items-center gap-3">
-          {turmaAtiva ? (
-            <div className="hidden sm:flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-1.5 text-xs text-emerald-900">
-              <GraduationCap className="h-4 w-4 text-emerald-700" />
-              <span>
-                Turma: <strong>{turmaAtiva.codigo}</strong> ({turmaAtiva.nome})
-              </span>
-              <button
-                onClick={() => setModalEntrarTurmaAberto(true)}
-                className="ml-1 text-[11px] font-bold text-emerald-700 underline hover:text-emerald-950"
-              >
-                Trocar
-              </button>
-            </div>
-          ) : (
-            <Button
-              type="button"
-              variant="outline"
-              size="sm"
-              onClick={() => setModalEntrarTurmaAberto(true)}
-              leftIcon={<GraduationCap className="h-4 w-4" />}
-            >
-              Inserir Código de Turma
-            </Button>
-          )}
-
-          {/* Toggle de Visualização: Meus Canteiros vs. Mapa 3D */}
-          <div className="flex rounded-xl bg-stone-100 p-1 text-xs font-bold">
-            <button
-              onClick={() => setModoVisualizacao('meus_canteiros')}
-              className={`rounded-lg px-3 py-1.5 transition ${
-                modoVisualizacao === 'meus_canteiros'
-                  ? 'bg-white text-slate-900 shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Meus Canteiros
-            </button>
-            <button
-              onClick={() => setModoVisualizacao('mapa_geral')}
-              className={`rounded-lg px-3 py-1.5 transition ${
-                modoVisualizacao === 'mapa_geral'
-                  ? 'bg-[#27633b] text-white shadow-xs'
-                  : 'text-slate-600 hover:text-slate-900'
-              }`}
-            >
-              Mapa da UEP
-            </button>
-          </div>
-
-          {/* Botão de Sair / Logout */}
-          <button
-            type="button"
-            onClick={handleLogout}
-            title="Sair da conta"
-            aria-label="Sair da conta"
-            className="flex h-9 w-9 items-center justify-center rounded-xl text-slate-500 hover:bg-red-50 hover:text-red-600 transition cursor-pointer"
-          >
-            <LogOut className="h-4 w-4" />
-          </button>
         </div>
       </header>
 
@@ -225,10 +202,52 @@ export const AlunoMapaPage: React.FC = () => {
       {modoVisualizacao === 'mapa_geral' ? (
         /* Modo Consulta Geral: Mapa Interativo 3D (somente leitura, dados da API) */
         <div className="relative flex-1">
-            {erroServidorGeral && (
+          <div className="pointer-events-none absolute inset-x-0 top-4 sm:top-6 z-20 flex justify-center px-4">
+            <div className="pointer-events-auto flex flex-wrap items-center justify-center gap-2 rounded-2xl border border-emerald-900/10 bg-white/90 p-1.5 shadow-xl backdrop-blur-md">
+              <button
+                type="button"
+                onClick={() => handleCameraPreset('topdown')}
+                className={presetClass('topdown')}
+                title="Visualização 2D em Planta Baixa"
+              >
+                <Layers className="h-3.5 w-3.5" />
+                <span>Planta Baixa (2D)</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCameraPreset('isometric')}
+                className={presetClass('isometric')}
+                title="Visualização Isométrica Tridimensional"
+              >
+                <Compass className="h-3.5 w-3.5" />
+                <span>3D Isométrica</span>
+              </button>
+              <button
+                type="button"
+                onClick={() => handleCameraPreset('ground')}
+                className={presetClass('ground')}
+                title="Visão no Nível do Solo"
+              >
+                <Eye className="h-3.5 w-3.5" />
+                <span>Nível do Solo</span>
+              </button>
+              <div className="h-4 w-px bg-slate-200" />
+              <button
+                type="button"
+                onClick={() => handleCameraPreset('reset')}
+                className="flex items-center gap-1 rounded-xl px-2.5 py-1.5 text-xs font-semibold text-slate-500 hover:bg-slate-100 transition cursor-pointer"
+                title="Resetar Câmera"
+              >
+                <RotateCcw className="h-3.5 w-3.5" />
+                <span className="hidden sm:inline">Resetar</span>
+              </button>
+            </div>
+          </div>
+
+          {erroServidorGeral && (
             <div
               role="alert"
-              className="absolute top-4 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-2xl border border-red-200 bg-white/95 px-4 py-2.5 text-xs font-semibold text-red-900 shadow-lg"
+              className="absolute top-20 left-1/2 -translate-x-1/2 z-30 flex items-center gap-3 rounded-2xl border border-red-200 bg-white/95 px-4 py-2.5 text-xs font-semibold text-red-900 shadow-lg"
             >
               <AlertCircle className="h-4 w-4 text-red-600 shrink-0" />
               <span>{erroServidorGeral}</span>
@@ -243,6 +262,7 @@ export const AlunoMapaPage: React.FC = () => {
             </div>
           )}
           <TerrariumMap
+            ref={mapRef}
             selectedCanteiroId={null}
             canteiros={canteirosAtivos}
             terreno={terreno}
@@ -271,6 +291,21 @@ export const AlunoMapaPage: React.FC = () => {
                     Aqui você gerencia seus canteiros sob orientação do{' '}
                     <strong>{turmaAtiva?.professorNome || 'Professor'}</strong> e lança suas tarefas diárias de campo.
                   </p>
+                  {turmaAtiva && (
+                    <div className="mt-3 inline-flex items-center gap-2 rounded-xl border border-emerald-200/80 bg-emerald-50/70 px-3 py-1 text-xs text-emerald-900">
+                      <GraduationCap className="h-3.5 w-3.5 text-emerald-700" />
+                      <span>
+                        Turma: <strong>{turmaAtiva.codigo}</strong> ({turmaAtiva.nome})
+                      </span>
+                      <button
+                        type="button"
+                        onClick={() => setModalEntrarTurmaAberto(true)}
+                        className="ml-1 text-[11px] font-bold text-emerald-700 underline hover:text-emerald-950 cursor-pointer"
+                      >
+                        Trocar
+                      </button>
+                    </div>
+                  )}
                 </div>
 
                 <div className="flex items-center gap-3">
@@ -477,6 +512,13 @@ export const AlunoMapaPage: React.FC = () => {
           </div>
         </main>
       )}
+
+      <TerrariumMenu
+        isOpen={isMenuOpen}
+        onClose={() => setIsMenuOpen(false)}
+        alunoViewMode={modoVisualizacao}
+        onSelectAlunoViewMode={setModoVisualizacao}
+      />
     </div>
   );
 };

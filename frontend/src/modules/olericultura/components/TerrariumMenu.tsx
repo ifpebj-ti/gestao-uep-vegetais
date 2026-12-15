@@ -249,6 +249,24 @@ export const TerrariumMenu: React.FC<TerrariumMenuProps> = ({
                     <ChevronRight className="h-4 w-4 text-slate-400" />
                   )}
                 </button>
+
+                <button
+                  type="button"
+                  onClick={() => handleNavigate('/olericultura/aluno/irrigacao')}
+                  className={`flex w-full items-center justify-between rounded-xl px-3.5 py-3 transition cursor-pointer ${
+                    location.pathname.includes('/olericultura/aluno/irrigacao')
+                      ? 'bg-emerald-50 font-bold text-[#27633b]'
+                      : 'font-semibold text-slate-500 hover:bg-slate-100'
+                  }`}
+                >
+                  <div className="flex items-center gap-3">
+                    <Droplets className="h-4 w-4 text-sky-600/70" />
+                    <span>Irrigação &amp; Reservatório</span>
+                  </div>
+                  <span className="rounded-full bg-amber-100 px-2 py-0.5 text-[10px] font-bold text-amber-800">
+                    Em breve
+                  </span>
+                </button>
               </>
             ) : (
               <>

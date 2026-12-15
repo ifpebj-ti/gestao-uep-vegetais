@@ -90,36 +90,63 @@ describe('turmaService - Integração com /api/turmas e Ausência de Seeds', () 
     expect(postSpy).not.toHaveBeenCalled();
   });
 
-  it('SEGURANÇA: não deve criar seeds operacionais nem registros fictícios com storage vazio', () => {
-    expect(turmaService.listarTarefas()).toEqual([]);
-    expect(turmaService.listarHistorico('c-01')).toEqual([]);
+  it('SEGURANÇA: não deve usar localStorage para turmas nem tarefas', async () => {
+    vi.spyOn(apiClient, 'get').mockResolvedValueOnce([]);
+    expect(await turmaService.listarTarefas()).toEqual([]);
     expect(localStorage.getItem('terrarium_turmas')).toBeNull();
     expect(localStorage.getItem('terrarium_aluno_turma_vinculo')).toBeNull();
+    expect(localStorage.getItem('terrarium_tarefas_alunos')).toBeNull();
   });
 
-  it('deve gerenciar tarefas criadas explicitamente pelo usuário sem seeds', () => {
-    const tarefa = turmaService.criarTarefa({
+  it('deve gerenciar tarefas via API REST (/api/tarefas)', async () => {
+    const tarefaApi = {
+      id: 'tar-uuid-1',
       canteiroId: 'c-01',
       turmaId: turmaApiFixture.id,
       alunoEmail: 'estudante@example.test',
       alunoNome: 'Estudante Teste',
       titulo: 'Capina seletiva entre linhas',
+      descricao: null,
+      tipo: 'tratos' as const,
+      dataLimite: null,
+      concluida: false,
+      concluidaEm: null,
+      vistoProfessor: false,
+      vistoPor: null,
+      criadaEm: '2026-12-14T18:00:00Z',
+    };
+
+    const postSpy = vi.spyOn(apiClient, 'post').mockResolvedValueOnce(tarefaApi);
+    const tarefa = await turmaService.criarTarefa({
+      canteiroId: 'c-01',
+      titulo: 'Capina seletiva entre linhas',
       tipo: 'tratos',
     });
-
+    expect(postSpy).toHaveBeenCalledWith('/tarefas', {
+      canteiroId: 'c-01',
+      titulo: 'Capina seletiva entre linhas',
+      descricao: null,
+      tipo: 'tratos',
+      dataLimite: null,
+    });
     expect(tarefa.concluida).toBe(false);
-    expect(tarefa.vistoProfessor).toBe(false);
 
-    const concluida = turmaService.alternarStatusTarefa(tarefa.id, true, 'Estudante Teste');
+    const putSpy = vi.spyOn(apiClient, 'put')
+      .mockResolvedValueOnce({ ...tarefaApi, concluida: true, concluidaEm: '2026-12-14T19:00:00Z' })
+      .mockResolvedValueOnce({ ...tarefaApi, concluida: true, vistoProfessor: true, vistoPor: 'Docente Responsável' });
+
+    const concluida = await turmaService.alternarStatusTarefa(tarefa.id, true);
+    expect(putSpy).toHaveBeenCalledWith('/tarefas/tar-uuid-1/status', { concluida: true });
     expect(concluida.concluida).toBe(true);
-    expect(concluida.concluidaEm).toBeDefined();
 
-    const comVisto = turmaService.darVistoProfessor(tarefa.id, 'Docente Responsável');
+    const comVisto = await turmaService.darVistoProfessor(tarefa.id);
+    expect(putSpy).toHaveBeenCalledWith('/tarefas/tar-uuid-1/visto', {});
     expect(comVisto.vistoProfessor).toBe(true);
     expect(comVisto.vistoPor).toBe('Docente Responsável');
 
-    const historico = turmaService.listarHistorico('c-01');
-    expect(historico.some((h) => h.acao === 'Tarefa Concluída')).toBe(true);
+    const deleteSpy = vi.spyOn(apiClient, 'delete').mockResolvedValueOnce(undefined);
+    await turmaService.removerTarefa(tarefa.id);
+    expect(deleteSpy).toHaveBeenCalledWith('/tarefas/tar-uuid-1');
   });
 
   it('deve calcular ano/semestre corretamente para o 1º e 2º semestres', () => {
@@ -131,61 +158,21 @@ describe('turmaService - Integração com /api/turmas e Ausência de Seeds', () 
     expect(obterAnoSemestreAtual()).toBe('2026.2');
   });
 
-  it('deve retornar [] quando GET /api/turmas responder payload inesperado e propagar falhas da API', async () => {
+  it('deve retornar [] quando GET /api/turmas ou /api/tarefas responder payload inesperado e propagar falhas', async () => {
     vi.spyOn(apiClient, 'get')
       .mockResolvedValueOnce(null as unknown as Turma[])
-      .mockRejectedValueOnce(new ApiError('Erro interno', 500));
+      .mockRejectedValueOnce(new ApiError('Erro interno', 500))
+      .mockResolvedValueOnce(null as unknown as never[]);
 
     expect(await turmaService.listarTurmas()).toEqual([]);
     await expect(turmaService.listarTurmas()).rejects.toThrow('Erro interno');
+    expect(await turmaService.listarTarefas('c-01')).toEqual([]);
 
     vi.spyOn(apiClient, 'post').mockRejectedValueOnce(new ApiError('Turma não encontrada', 404));
     await expect(turmaService.entrarPorCodigo('AB12CD34')).rejects.toThrow('Turma não encontrada');
-  });
 
-  it('deve filtrar tarefas/histórico por canteiro e aluno, remover tarefas e tratar erros/JSON corrompido', () => {
-    localStorage.setItem('terrarium_tarefas_alunos', '{json-invalido');
-    localStorage.setItem('terrarium_historico_alunos', '{"naoArray":true}');
-    expect(turmaService.listarTarefas()).toEqual([]);
-    expect(turmaService.listarHistorico('c-01')).toEqual([]);
-    localStorage.clear();
-
-    const tarA = turmaService.criarTarefa({
-      canteiroId: 'c-01',
-      turmaId: turmaApiFixture.id,
-      alunoEmail: 'a@example.test',
-      alunoNome: 'Aluno A',
-      titulo: 'Irrigar C01',
-      tipo: 'irrigacao',
-    });
-    const tarB = turmaService.criarTarefa({
-      canteiroId: 'c-02',
-      turmaId: turmaApiFixture.id,
-      alunoEmail: 'b@example.test',
-      alunoNome: 'Aluno B',
-      titulo: 'Adubar C02',
-      tipo: 'adubacao',
-    });
-
-    expect(turmaService.listarTarefas('c-01', 'A@EXAMPLE.TEST')).toHaveLength(1);
-    expect(turmaService.listarTarefas(undefined, 'b@example.test')).toHaveLength(1);
-
-    // Reabrir tarefa após conclusão
-    turmaService.alternarStatusTarefa(tarA.id, true, 'Aluno A');
-    const reaberta = turmaService.alternarStatusTarefa(tarA.id, false, 'Aluno A');
-    expect(reaberta.concluida).toBe(false);
-    expect(reaberta.concluidaEm).toBeUndefined();
-
-    // Remover tarefa
-    turmaService.removerTarefa(tarB.id);
-    expect(turmaService.listarTarefas('c-02')).toEqual([]);
-
-    // Erros para ID inexistente
-    expect(() => turmaService.alternarStatusTarefa('inexistente', true, 'X')).toThrow(
-      /tarefa não encontrada/i
-    );
-    expect(() => turmaService.darVistoProfessor('inexistente', 'Docente')).toThrow(
-      /tarefa não encontrada/i
-    );
+    await expect(
+      turmaService.criarTarefa({ canteiroId: 'c-01', titulo: '   ', tipo: 'tratos' })
+    ).rejects.toThrow(/título da tarefa/i);
   });
 });

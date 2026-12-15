@@ -273,4 +273,76 @@ describe('ConfiguracoesLayoutPage - Editor Visual de Layout 3D conectado ao Post
     expect(spyCriar).not.toHaveBeenCalled();
     expect(screen.getByRole('button', { name: /^salvar$/i })).toBeDisabled();
   });
+
+  it('permite arrastar canteiro na planta baixa, validar dimensões inválidas do terreno e filtrar na lista', async () => {
+    renderComponent();
+    await screen.findByText(/terreno: 32m × 60m/i);
+
+    const svg = document.querySelector('svg[viewBox]') as SVGSVGElement | null;
+    if (svg) {
+      vi.spyOn(svg, 'getBoundingClientRect').mockReturnValue({
+        left: 0, top: 0, width: 600, height: 800, right: 600, bottom: 800, x: 0, y: 0, toJSON: () => ({}),
+      });
+      const canteiroNode = svg.querySelector('g[class*="cursor-grab"], g[role="button"], rect');
+      if (canteiroNode) {
+        fireEvent.pointerDown(canteiroNode, { clientX: 200, clientY: 200, pointerId: 1 });
+        fireEvent.pointerMove(svg, { clientX: 240, clientY: 240, pointerId: 1 });
+        fireEvent.pointerUp(svg, { clientX: 240, clientY: 240, pointerId: 1 });
+      }
+    }
+
+    // Abre modal de edição do canteiro selecionado e testa validações + atualização
+    fireEvent.click(screen.getByRole('button', { name: /^editar$/i }));
+    const codigoInput = screen.getByDisplayValue('C01');
+    const editForm = codigoInput.closest('form')!;
+    fireEvent.change(codigoInput, { target: { value: '   ' } });
+    fireEvent.submit(editForm);
+    expect(await screen.findByText(/informe um código para o canteiro/i)).toBeInTheDocument();
+
+    fireEvent.change(codigoInput, { target: { value: 'C01' } });
+    fireEvent.change(screen.getByDisplayValue('5.2'), { target: { value: '0.1' } });
+    fireEvent.submit(editForm);
+    expect(await screen.findByText(/largura do canteiro deve estar entre/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue('0.1'), { target: { value: '5.2' } });
+    fireEvent.change(screen.getByDisplayValue('1.6'), { target: { value: '0.1' } });
+    fireEvent.submit(editForm);
+    expect(await screen.findByText(/comprimento do canteiro deve estar entre/i)).toBeInTheDocument();
+
+    fireEvent.change(screen.getByDisplayValue('0.1'), { target: { value: '2.0' } });
+    fireEvent.submit(editForm);
+    expect(await screen.findByRole('button', { name: /descartar/i })).toBeInTheDocument();
+
+    // Validação de largura/comprimento inválidos no modal de terreno
+    fireEvent.click(screen.getByRole('button', { name: /configurar tamanho real do terreno/i }));
+    const larguraInput = screen.getByDisplayValue('32');
+    const terrenoForm = larguraInput.closest('form')!;
+    fireEvent.change(larguraInput, { target: { value: '5' } });
+    fireEvent.submit(terrenoForm);
+    expect(await screen.findByText(/entre 10m e 200m/i)).toBeInTheDocument();
+
+    fireEvent.change(larguraInput, { target: { value: '32' } });
+    fireEvent.change(screen.getByDisplayValue('60'), { target: { value: '5' } });
+    fireEvent.submit(terrenoForm);
+    expect(await screen.findByText(/entre 10m e 300m/i)).toBeInTheDocument();
+
+    // Fecha modal e testa busca na Lista Detalhada
+    fireEvent.click(screen.getByRole('button', { name: /cancelar/i }));
+    fireEvent.click(screen.getByRole('button', { name: /lista detalhada/i }));
+    const searchInput = screen.getByPlaceholderText(/buscar por código, nome, cultura/i);
+    fireEvent.change(searchInput, { target: { value: 'C01' } });
+    expect(screen.getAllByText('C01')[0]).toBeInTheDocument();
+  });
+
+  it('exibe alerta de erro e permite recarregar quando a API inicial falha', async () => {
+    vi.spyOn(canteiroLayoutService, 'listarCanteiros')
+      .mockRejectedValueOnce(new Error('Falha ao conectar'))
+      .mockResolvedValueOnce([canteiroMock()]);
+
+    renderComponent();
+    expect(await screen.findByText(/falha ao conectar/i)).toBeInTheDocument();
+    const retryBtn = screen.getByRole('button', { name: /tentar novamente|recarregar/i });
+    fireEvent.click(retryBtn);
+    expect(await screen.findByText(/terreno: 32m × 60m/i)).toBeInTheDocument();
+  });
 });

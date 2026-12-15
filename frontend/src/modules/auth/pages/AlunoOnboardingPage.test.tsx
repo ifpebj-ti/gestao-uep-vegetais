@@ -48,6 +48,13 @@ describe('AlunoOnboardingPage - Ingresso por Código de Turma sem UEP Prévia', 
   it('renderiza o formulário de código sem permitir escolha manual de UEP', () => {
     renderPage();
 
+    expect(screen.getByTestId('login-map-backdrop')).toBeInTheDocument();
+    expect(screen.getByTestId('login-organic-waves')).toBeInTheDocument();
+    expect(screen.queryByText(/conhecimento que floresce/i)).not.toBeInTheDocument();
+    expect(screen.queryByRole('heading', { name: 'Terrarium' })).not.toBeInTheDocument();
+    expect(
+      screen.queryByText(/sua uep será confirmada automaticamente pelo servidor/i)
+    ).not.toBeInTheDocument();
     expect(screen.getByRole('heading', { name: /ingresse na sua turma/i })).toBeInTheDocument();
     expect(screen.getByLabelText(/código da turma/i)).toBeInTheDocument();
     expect(screen.queryByRole('combobox')).not.toBeInTheDocument();
@@ -264,6 +271,60 @@ describe('AlunoOnboardingPage - Ingresso por Código de Turma sem UEP Prévia', 
 
     expect(await screen.findByRole('alert')).toHaveTextContent(/falha ao consultar \/api\/auth\/me/i);
     expect(screen.queryByTestId('dest-olericultura')).not.toBeInTheDocument();
+    expect(screen.queryByTestId('dest-fruticultura')).not.toBeInTheDocument();
+  });
+
+  it('usa fallback "Estudante", sanitiza caracteres inválidos, trata erro não-Error e ausência de refreshSession', async () => {
+    vi.spyOn(AuthContextModule, 'useAuth').mockReturnValue({
+      user: {
+        token: 'jwt-aluno-sem-nome',
+        nome: '',
+        email: 'estudante@example.test',
+        role: 'ALUNO',
+        uep: undefined,
+      },
+      isAuthenticated: true,
+      isLoading: false,
+      login: vi.fn(),
+      loginWithGoogle: vi.fn(),
+      completeMfaLogin: vi.fn(),
+      logout: mockLogout,
+      refreshSession: undefined,
+    });
+
+    const entrarSpy = vi
+      .spyOn(turmaService, 'entrarPorCodigo')
+      .mockRejectedValueOnce('falha-desconhecida')
+      .mockResolvedValueOnce({
+        id: 'turma-uuid-5',
+        codigo: 'AB12CD34',
+        nome: 'Turma Fruticultura',
+        professorId: 'prof-uuid-5',
+        professorNome: 'Docente',
+        uep: 'fruticultura',
+        anoSemestre: '2026.2',
+        quantidadeAlunos: 1,
+        criadaEm: '2026-12-08T10:00:00Z',
+      });
+
+    renderPage();
+
+    expect(screen.getByText(/olá,/i)).toHaveTextContent(/olá,\s*estudante\./i);
+
+    const input = screen.getByLabelText(/código da turma/i) as HTMLInputElement;
+    fireEvent.change(input, { target: { value: 'ab-12!cd@34' } });
+    expect(input.value).toBe('AB12CD34');
+
+    const btn = screen.getByRole('button', { name: /entrar na turma/i });
+
+    // Erro rejeitado que não é instância de Error
+    fireEvent.click(btn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/falha ao validar o código da turma/i);
+    expect(entrarSpy).toHaveBeenCalledWith('AB12CD34');
+
+    // Sem refreshSession disponível: falha fechada (não redireciona)
+    fireEvent.click(btn);
+    expect(await screen.findByRole('alert')).toHaveTextContent(/não foi possível confirmar sua uep/i);
     expect(screen.queryByTestId('dest-fruticultura')).not.toBeInTheDocument();
   });
 });

@@ -82,15 +82,15 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     });
   });
 
-  const renderComponent = () =>
+  const renderComponent = (initialEntry = '/olericultura/aluno/mapa') =>
     render(
-      <MemoryRouter>
+      <MemoryRouter initialEntries={[initialEntry]}>
         <AlunoMapaPage />
       </MemoryRouter>
     );
 
   it('deve renderizar o cabeçalho do aluno, a turma ativa e os canteiros designados vindos da API', async () => {
-    renderComponent();
+    renderComponent('/olericultura/aluno/mapa?view=canteiros');
 
     expect(screen.getByText('Área do Aluno')).toBeInTheDocument();
     expect(screen.getByText(/painel do estudante/i)).toBeInTheDocument();
@@ -101,22 +101,21 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
     expect(screen.queryByRole('button', { name: /adicionar canteiro/i })).not.toBeInTheDocument();
   });
 
-  it('deve permitir alternar para a visualização do Mapa 3D da UEP', () => {
+  it('deve abrir no Mapa 3D com menu flutuante e permitir alternar para Meus Canteiros', async () => {
     renderComponent();
 
-    const btnMapa = screen.getByRole('button', { name: /mapa da uep/i });
-    fireEvent.click(btnMapa);
+    expect(await screen.findByTestId('terrarium-map-mock')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: /abrir menu de navegação/i })).toBeInTheDocument();
+    expect(screen.getByText(/3D Isométrica/i)).toBeInTheDocument();
 
-    expect(screen.getByTestId('terrarium-map-mock')).toBeInTheDocument();
-
-    const btnCanteiros = screen.getByRole('button', { name: /meus canteiros/i });
-    fireEvent.click(btnCanteiros);
+    fireEvent.click(screen.getByRole('button', { name: /abrir menu de navegação/i }));
+    fireEvent.click(screen.getByRole('button', { name: /meus canteiros/i }));
 
     expect(screen.getByText(/meus canteiros designados/i)).toBeInTheDocument();
   });
 
   it('deve abrir modal de código de turma ao clicar em Trocar e permitir validar novo código', async () => {
-    renderComponent();
+    renderComponent('/olericultura/aluno/mapa?view=canteiros');
 
     const btnTrocar = await screen.findByRole('button', { name: /trocar/i });
     fireEvent.click(btnTrocar);
@@ -139,7 +138,7 @@ describe('AlunoMapaPage - Dashboard do Estudante', () => {
   });
 
   it('não exibe tarefas fictícias quando o servidor/localStorage não retorna tarefas', async () => {
-    renderComponent();
+    renderComponent('/olericultura/aluno/mapa?view=canteiros');
 
     expect(await screen.findByText(/cadastrou tarefas/i)).toBeInTheDocument();
     expect(screen.queryAllByRole('checkbox')).toHaveLength(0);

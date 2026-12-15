@@ -15,7 +15,7 @@ import { TerrariumMenu } from '../../components/TerrariumMenu';
 import { BackButton } from '../../../../components/BackButton';
 import { Button } from '../../../../components/Button';
 import { useAuth } from '../../../../contexts/AuthContext';
-import { turmaService, TarefaAluno, RegistroHistoricoAluno } from '../../../../services/turmaService';
+import { turmaService, TarefaAluno } from '../../../../services/turmaService';
 import { FichaCampoData, normalizarEspacamento } from '../../components/FichaCampoOlericultura';
 import { ApiError } from '../../../../services/apiClient';
 import { HistoricoFichaTimeline } from '../../components/HistoricoFichaTimeline';
@@ -75,12 +75,7 @@ export const CanteiroDetailPage: React.FC = () => {
   const [modelosCultivo, setModelosCultivo] = useState<ModeloCultivoApi[]>([]);
   const [modeloSelecionado, setModeloSelecionado] = useState<ModeloCultivoApi | null>(null);
   const [activeTab, setActiveTab] = useState<'ficha' | 'cronograma' | 'historico'>('ficha');
-  const [tarefasAlunos, setTarefasAlunos] = useState<TarefaAluno[]>(() =>
-    id ? turmaService.listarTarefas(id) : []
-  );
-  const [historicoAlunos, setHistoricoAlunos] = useState<RegistroHistoricoAluno[]>(() =>
-    id ? turmaService.listarHistorico(id) : []
-  );
+  const [tarefasAlunos, setTarefasAlunos] = useState<TarefaAluno[]>([]);
   const [eventosFicha, setEventosFicha] = useState<HistoricoFichaCampoApi[]>([]);
   const [carregandoHistoricoFicha, setCarregandoHistoricoFicha] = useState(true);
   const [erroHistoricoFicha, setErroHistoricoFicha] = useState<string | null>(null);
@@ -97,11 +92,25 @@ export const CanteiroDetailPage: React.FC = () => {
     }
   }, []);
 
-  const handleDarVisto = (tarefaId: string) => {
-    turmaService.darVistoProfessor(tarefaId, user?.nome || 'Professor');
-    if (id) {
-      setTarefasAlunos(turmaService.listarTarefas(id));
-      setHistoricoAlunos(turmaService.listarHistorico(id));
+  useEffect(() => {
+    if (!id) return;
+    let ativo = true;
+    turmaService.listarTarefas(id)
+      .then((lista) => {
+        if (ativo) setTarefasAlunos(lista);
+      })
+      .catch(() => {
+        if (ativo) setTarefasAlunos([]);
+      });
+    return () => { ativo = false; };
+  }, [id]);
+
+  const handleDarVisto = async (tarefaId: string) => {
+    try {
+      const atualizada = await turmaService.darVistoProfessor(tarefaId);
+      setTarefasAlunos((prev) => prev.map((t) => (t.id === tarefaId ? atualizada : t)));
+    } catch {
+      // Mantém estado atual caso a API rejeite
     }
   };
 
@@ -703,29 +712,6 @@ export const CanteiroDetailPage: React.FC = () => {
                     ))}
                   </div>
                 )}
-              </div>
-
-              {/* Diário de Campo / Linha do Tempo */}
-              <div className="rounded-2xl border border-slate-200/80 bg-white p-6 shadow-sm space-y-4">
-                <h3 className="text-base font-bold text-slate-900">Linha do Tempo das Intervenções</h3>
-                <ol className="relative border-l border-emerald-200 ml-3 space-y-5 text-xs">
-                  {historicoAlunos.map((h) => (
-                    <li key={h.id} className="ml-5">
-                      <div className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-emerald-600" />
-                      <span className="font-semibold text-slate-400">
-                        {new Date(h.dataHora).toLocaleDateString('pt-BR')} às {new Date(h.dataHora).toLocaleTimeString('pt-BR')} &bull; por {h.alunoNome}
-                      </span>
-                      <h4 className="font-bold text-slate-800">{h.acao}</h4>
-                      <p className="text-slate-500">{h.detalhes}</p>
-                    </li>
-                  ))}
-                  <li className="ml-5">
-                    <div className="absolute -left-1.5 mt-1.5 h-3 w-3 rounded-full border-2 border-white bg-slate-400" />
-                    <span className="font-semibold text-slate-400">{canteiro.dataPlantio}</span>
-                    <h4 className="font-bold text-slate-800">Preparo do canteiro e plantio inicial</h4>
-                    <p className="text-slate-500">Incorporação de composto orgânico da baia 4 da UEP.</p>
-                  </li>
-                </ol>
               </div>
             </div>
           )}
