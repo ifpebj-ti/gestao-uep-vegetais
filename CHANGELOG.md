@@ -4,6 +4,24 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.12](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.11...gestao-uep-vegetais-v0.1.12) (2026-12-15)
+
+
+### Features
+
+* **olericultura:** persiste tarefas de alunos no backend e adiciona irrigacao no menu do aluno ([afc1b81](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/afc1b8144d5ee24fb8380f8444c335b5c21e7cc5))
+* persistência de tarefas de alunos no backend, ajustes de UX e cobertura acima de 90% ([5be9be6](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/5be9be626b9a7b624e37b7f331aa924b6fe595e8))
+
+
+### Bug Fixes
+
+* **ci:** clear CodeQL arithmetic gate for responsible links ([4859558](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/4859558e2219239364a8894a3d6998392374e3dc))
+* **ci:** log CodeQL finding locations and run full scan on PRs ([a69bbbf](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/a69bbbfeb0b24df8b9eeaf7b4eef28a195c1dfa9))
+* **ci:** remove uncontrolled responsible-order arithmetic ([ca0dd88](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ca0dd88d0af22f2ef293ada595608048f0610875))
+* **ci:** resolve remaining CodeQL uncontrolled-arithmetic findings on main ([ad50f9a](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/ad50f9a0b2e9ea798da2e55bbe56557ab5570d05))
+* **frontend:** restaura layout flutuante do aluno e padroniza header de seguranca ([08c5b49](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/08c5b498efb17faa707351279b5533a0c25f6698))
+* **security:** remove uncontrolled arithmetic on random byte lengths ([f6a248f](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/f6a248fc40a47425d125e039868f4dd2125ca36d))
+
 ## [0.1.11](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.10...gestao-uep-vegetais-v0.1.11) (2026-12-14)
 
 
