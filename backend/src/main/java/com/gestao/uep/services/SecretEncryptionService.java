@@ -6,6 +6,7 @@ import org.springframework.stereotype.Service;
 import javax.crypto.Cipher;
 import javax.crypto.spec.GCMParameterSpec;
 import javax.crypto.spec.SecretKeySpec;
+import java.io.ByteArrayOutputStream;
 import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
@@ -47,9 +48,10 @@ public class SecretEncryptionService {
             Cipher cipher = Cipher.getInstance(ALGORITMO);
             cipher.init(Cipher.ENCRYPT_MODE, new SecretKeySpec(chave, "AES"), new GCMParameterSpec(128, nonce));
             byte[] cifrado = cipher.doFinal(valor.getBytes(StandardCharsets.UTF_8));
-            return Base64.getUrlEncoder().withoutPadding().encodeToString(
-                    ByteBuffer.allocate(nonce.length + cifrado.length).put(nonce).put(cifrado).array()
-            );
+            ByteArrayOutputStream combinado = new ByteArrayOutputStream();
+            combinado.writeBytes(nonce);
+            combinado.writeBytes(cifrado);
+            return Base64.getUrlEncoder().withoutPadding().encodeToString(combinado.toByteArray());
         } catch (Exception exception) {
             throw new IllegalStateException("Não foi possível cifrar o segredo MFA", exception);
         }
