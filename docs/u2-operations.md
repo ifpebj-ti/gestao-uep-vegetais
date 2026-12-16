@@ -29,9 +29,11 @@ executa o gate de política de autorização, testes backend com
 lint/type-check, testes com cobertura e build. Os workflows separados executam
 SDD Governance, Issue vinculada, builds/Trivy, Semgrep, ZAP e CodeQL.
 
-Os thresholds atuais de cobertura são 70% de linhas para backend e frontend.
-90% é a meta evolutiva da U2 acompanhada pela [Issue #293](https://github.com/ifpebj-ti/gestao-uep-vegetais/issues/293),
-não um resultado que possa ser declarado antes da CI produzir o relatório.
+Os gates atuais são 80% de linhas para backend e 78% para frontend. Na execução
+CI `49433823758` (15/12/2026), os relatórios mediram 93,56% e 90,13%,
+respectivamente, alcançando a meta de 90% naquela execução; isso não altera os
+gates configurados nem garante os mesmos valores em execuções futuras. Consulte
+o artefato `coverage-summary` da CI para os relatórios daquela execução.
 
 ## Homologação
 
@@ -51,9 +53,13 @@ valida a flag opcional `ENABLE_OBSERVABILITY` (aceitando estritamente `true`,
 `docker compose config --quiet` e recria a stack com `--remove-orphans` sem
 remover volumes nomeados. A configuração `.env` permanece somente na VM.
 
-> **Nota sobre gestão opcional da stack (Dockge):** a flag `ENABLE_STACK_MANAGER`
-> e o overlay correspondente estão em revisão na Issue #291 / PR #299 e só
-> passarão a valer no deploy oficial após a integração dessa PR na `main`.
+> **Nota sobre gestão opcional da stack (Dockge):** o overlay
+> `docker-compose.management.yml` já está integrado. O serviço é opt-in via
+> `ENABLE_STACK_MANAGER=true`, permanece desabilitado por padrão e a porta
+> `5001` deve ficar acessível somente por túnel SSH. O socket Docker equivale a
+> privilégio administrativo no host; siga os controles de
+> [`stack-management.md`](stack-management.md). Sua presença no repositório não
+> prova que esteja habilitado na VM de produção.
 
 Antes de uma janela de produção, confirme secrets, `.env`, backup, migrations,
 health check e rollback. Consulte [`deploy-oracle.md`](deploy-oracle.md) e o

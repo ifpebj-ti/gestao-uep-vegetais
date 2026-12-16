@@ -245,19 +245,28 @@ demandam medicao dedicada antes de qualquer conclusao ou mudanca de codigo:
 | Banco descartavel contem volume minimo de dados durante o ensaio | `docker-compose.homologation.yml` sobe volume PostgreSQL vazio + seed inicial | Consultas SQL e locks em `GET`/`POST /api/canteiros` podem degradar com maior cardinalidade | Executar ensaio controlado com massa sintetica maior de canteiros e fichas e inspecionar planos de consulta | Media | Comparacao documentada contra o baseline, evidencias de planos/indices avaliados e conformidade com os thresholds vigentes (ou aprovacao explicita de ajuste) |
 | Ensaio baseline durou apenas `1` minuto com `5` VUs | Configuracao da Run #2 (`LOAD_VUS=5`, `LOAD_DURATION=1m`) | Efeitos de warm-up/JIT, GC ou vazamento de recursos podem surgir apenas em regime prolongado | Executar ensaio controlado mais longo (ex.: `5m`–`10m`) dentro dos limites do workflow | Media | Evolucao temporal de latencia e erros comparada ao baseline, sem degradacao progressiva nao explicada e dentro dos thresholds vigentes |
 | Ausencia de telemetria de CPU e memoria dos containers durante a carga | Run #2 coletou metricas HTTP e logs, sem serie temporal de `docker stats` | Contencao de CPU/RAM entre Tomcat, PostgreSQL, Nginx e k6 pode mascarar gargalos reais | Coletar uso de CPU, memoria e pool HikariCP durante execucao controlada | Media | Recurso limitante identificado com evidencias de telemetria e correlacionado as metricas do baseline |
-| Workflow `k6 Load Test` ainda nao foi executado no GitHub Actions | `gh run list` com `0` execucoes de `k6 Load Test`; commits `ba58ccb` e `14c69a1` ainda locais | Diferencas entre Docker Desktop (Windows) e `ubuntu-latest` (permissoes UID/GID, `jq` no smoke, rede) | Apos push autorizado, disparar `workflow_dispatch` (`vus=5`, `duration=1m`) e auditar artefatos | Alta | Execucao concluida com `SUCCESS`, 4 artefatos publicados sem segredos, teardown limpo e comparacao registrada com o baseline local |
+| Linha de base curta, sem telemetria de recursos e com massa pequena | Execução k6 CI #49207451842, artefatos `summary.md` e `summary.json` | A execução de 1 minuto não identifica capacidade máxima nem gargalos de CPU/memória | Fazer ensaios mais longos e coletar CPU/memória e pool HikariCP, com ambiente descartável e limites aprovados | Média | Resultados comparáveis por cenário, telemetria correlacionada e nenhuma degradação progressiva sem explicação |
 
 ## Situacao atual da CI
 
-- Os **17 checks** existentes na PR #297 foram executados sobre o commit antigo
-  `061f4fa`.
-- Os commits de correcao `ba58ccb` e `14c69a1` ainda estao **somente locais** e
-  nao foram enviados (`push`) ao repositorio remoto.
-- O workflow `.github/workflows/load-test.yml` (`k6 Load Test`) ainda **nao
-  possui execucao real comprovada** no GitHub Actions.
-- E necessaria uma execucao manual (`workflow_dispatch`) apos push autorizado
-  para validar o fluxo completo em `ubuntu-latest` e confirmar os checks
-  atualizados da PR.
+O workflow `.github/workflows/load-test.yml` já foi executado com sucesso no
+GitHub Actions: [execução #49207451842](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions/runs/49207451842),
+em runner Linux e Compose descartável. Configuração: duração de 1 minuto, 5 VUs
+principais, 3 VUs de escrita e autenticação limitada pelo rate limit real.
+
+| Cenário | Requisições | req/s | p95 | p99 | Erros |
+|---|---:|---:|---:|---:|---:|
+| Global | 127.042 | 2.097,24 | 18,07 ms | 30,78 ms | 0% |
+| `public_health` | 108.060 | 1.783,88 | 8,28 ms | 14,88 ms | 0% |
+| `institutional_auth` | 24 | 0,40 | 310,66 ms | 332,72 ms | 0% |
+| `authenticated_read` | 17.684 | 291,93 | 32,22 ms | 53,85 ms | 0% |
+| `authorized_write` | 1.272 | 21,00 | 42,04 ms | 74,10 ms | 0% |
+
+Todos os 24 thresholds passaram; a taxa de checks foi 100%. Os artefatos
+`summary.md` e `summary.json` foram publicados pela execução. A autenticação
+tem amostra pequena (8 logins) por desenho, respeitando o rate limit. Esta
+medição não é teste de saturação, não representa capacidade de produção e não
+prova que os mesmos valores se repetirão em outros hosts ou versões.
 
 ## Registro de futuras investigacoes
 

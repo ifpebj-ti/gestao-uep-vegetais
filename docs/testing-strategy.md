@@ -57,8 +57,9 @@ O pipeline também verifica as imagens Docker com Trivy. O gate bloqueia vulnera
 
 O comando `mvn verify` executa os testes, gera o relatório JaCoCo em
 `backend/target/site/jacoco` e bloqueia a execução quando a cobertura de linhas
-fica abaixo de 80%. O baseline medido na execução de referência foi de 85,60%
-(3.394 de 3.965 linhas).
+fica abaixo de 80%. Na execução CI `49433823758` (15/12/2026), o relatório
+mediu **93,56%** (3.835 de 4.099 linhas). Este número é uma medição daquela
+execução, não uma garantia para execuções futuras.
 
 ### Frontend
 
@@ -66,8 +67,9 @@ O comando `npm run test:coverage` executa o Vitest com o provider V8. São
 gerados relatórios em `frontend/coverage` nos formatos texto, JSON e HTML. O
 gate mínimo configurado é de 78% para linhas; branches, funções e statements
 continuam disponíveis nos relatórios para acompanhamento e evolução da suíte.
-O baseline medido na execução de referência foi de 79,82% (3.870 de 4.848
-linhas).
+Na execução CI `49433823758` (15/12/2026), o relatório mediu **90,13%** (4.449
+de 4.936 linhas). Este número é uma medição daquela execução, não uma garantia
+para execuções futuras.
 
 O limite é uma proteção mínima de qualidade, não uma meta para produzir testes artificiais. Novos testes devem representar comportamento relevante da aplicação.
 
@@ -186,17 +188,16 @@ Uma alteração é considerada aprovada quando:
 
 Esta página deve ser atualizada quando novas camadas de teste, ferramentas, gates ou ambientes forem adicionados. Em especial, a criação de testes de integração com PostgreSQL e de testes end-to-end deverá registrar ferramenta, ambiente, dados necessários e critérios de execução no CI.
 
-### Trajetória para 90%
+### Meta de 90%
 
-Os limites desta alteração são um primeiro degrau bloqueante, escolhido a
-partir de um baseline reproduzível. A evolução planejada é:
-
-1. manter 80% no backend e 78% no frontend enquanto os testes de fluxos
-   críticos são ampliados;
-2. elevar ambos para 85% após duas execuções estáveis e revisão dos módulos
-   abaixo do gate;
-3. atingir 90% por área com cobertura de branches dos componentes críticos,
-   sem remover código do escopo apenas para aumentar o número.
+A meta de cobertura de linhas de pelo menos 90% por camada foi atingida na
+execução CI `49433823758` (15/12/2026): backend 93,56% e frontend 90,13%.
+Os gates bloqueantes permanecem em 80% e 78%, respectivamente; portanto, a
+medição acima da meta não significa que os limites do pipeline foram elevados.
+O próximo passo é manter os resultados em execuções sucessivas e aumentar a
+cobertura de branches nos fluxos críticos, sem excluir código apenas para
+inflar os percentuais. Consulte o artefato `coverage-summary` da execução para
+os relatórios reproduzíveis.
 
 O JaCoCo e o Vitest continuam incluindo o código de produção configurado. As
 limitações atuais são documentais: o gate global mede linhas, enquanto
