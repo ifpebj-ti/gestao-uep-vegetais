@@ -2,7 +2,7 @@
 
 ## Fonte canônica
 
-`VERSION` é a fonte da versão sem prefixo (`0.1.9`). O Release Please também
+`VERSION` é a fonte da versão sem prefixo (atualmente `0.1.12`). O Release Please também
 sincroniza o `backend/pom.xml`, `frontend/package.json`, o lockfile e o
 `CHANGELOG.md` na PR de release.
 

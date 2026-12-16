@@ -14,6 +14,27 @@ logs, métricas, traces, fixtures públicos, documentação ou bundles frontend.
 O identificador `X-Request-Id` é um correlacionador técnico, não um substituto
 de nome, e-mail ou matrícula. Use-o para suporte sem copiar payloads.
 
+### Inventário técnico observado no código
+
+Este inventário descreve categorias e campos persistidos identificados nas
+entidades atuais; não define base legal, necessidade institucional ou prazo de
+retenção. A finalidade e a minimização de cada campo devem ser confirmadas pelo
+controlador e pelo encarregado de dados.
+
+| Categoria | Exemplos de dados/campos | Onde aparece | Observação de segurança/privacidade |
+| --- | --- | --- | --- |
+| Conta e vínculo institucional | nome, e-mail, papel, UEP, estado ativo/verificado, data de criação e versão de sessão | `Usuario` | A senha persistida deve ser hash de senha; nunca documentar ou registrar seu valor. `googleSubject` é identificador do provedor e também dado pessoal. |
+| Autenticação reforçada e confirmação | segredo MFA cifrado, hash de códigos de recuperação/desafios, tentativas e validade; hash de token de confirmação de e-mail | `MfaLoginChallenge`, `MfaRecoveryCode`, `EmailVerificationToken` | Tokens e códigos em claro não devem ir para logs, Issues, métricas ou documentação. |
+| Convites docentes | usuário associado, hash do token, criação, expiração, uso e invalidação | `ConviteProfessor` | Token em claro é credencial temporária; tratar como segredo. |
+| Turma e equipe | nome/código da turma, professor, alunos, UEP e ano/semestre | `Turma` e vínculo `turma_alunos` | Relações acadêmicas identificam participação de estudantes. |
+| Registros agrícolas | cultura, canteiro, ciclo, dados de manejo e alterações de ficha; autor e papel quando registrados | entidades de canteiro e histórico | Podem ser associados a estudante/professor por autoria e contexto da equipe. |
+| Auditoria administrativa | ator/papel, ação, tipo e identificador do recurso, resultado, horário, request ID e valores antes/depois conforme o evento | `EventoAuditoria` | Não incluir credenciais, tokens ou payloads desnecessários; retenção depende de configuração explícita. |
+| Dados mantidos no navegador | registros de colheita, tarefas e histórico de alunos | `localStorage` (ver `docs/user-manual.md`) | Não sincronizam entre dispositivos e são removidos no logout implementado. |
+
+O inventário é técnico e parcial: deve ser revalidado quando entidades,
+integrações ou finalidades mudarem. Não foi localizado neste repositório um
+prazo formal aprovado para cada categoria.
+
 ## Controles implementados no código e nos workflows
 
 Os itens abaixo possuem evidência direta na implementação atual do repositório:

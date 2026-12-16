@@ -7,6 +7,8 @@
 [![IFPE](https://img.shields.io/badge/IFPE-Campus_Belo_Jardim-058837?style=for-the-badge)](https://www.ifpe.edu.br/)
 [![CI/CD Pipeline](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/ci.yml?branch=main&style=for-the-badge&label=CI%2FCD)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions)
 [![Coverage gate](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/ci.yml?branch=main&style=for-the-badge&label=Coverage%20gate)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions/workflows/ci.yml)
+[![CodeQL](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/codeql.yml?branch=main&style=for-the-badge&label=CodeQL)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions/workflows/codeql.yml)
+[![Security scans](https://img.shields.io/github/actions/workflow/status/ifpebj-ti/gestao-uep-vegetais/security-scans.yml?branch=main&style=for-the-badge&label=Security%20scans)](https://github.com/ifpebj-ti/gestao-uep-vegetais/actions/workflows/security-scans.yml)
 [![React](https://img.shields.io/badge/React_19-Vite_7-61DAFB?style=for-the-badge&logo=react&logoColor=black)](#)
 [![Spring Boot](https://img.shields.io/badge/Spring_Boot-4.1.2-6DB33F?style=for-the-badge&logo=springboot&logoColor=white)](#)
 [![Docker](https://img.shields.io/badge/Docker-Multi--Stage-2496ED?style=for-the-badge&logo=docker&logoColor=white)](#)
@@ -15,6 +17,11 @@
 **Uma solução Web e PWA de alta fidelidade visual para auxiliar professores, técnicos e estudantes no planejamento contínuo, mapeamento 3D e escalonamento da produção das Unidades de Ensino e Produção (UEPs) Vegetais.**
 
 </div>
+
+> Os badges de CodeQL e Security Scans mostram o estado dos workflows, não uma
+> nota de Maintainability/Reliability nem uma contagem instantânea de alertas.
+> O badge `Coverage gate` mostra o resultado do workflow de CI, não o percentual
+> de cobertura; consulte o resumo de cobertura publicado como artefato da CI.
 
 ---
 
