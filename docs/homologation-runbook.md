@@ -75,6 +75,27 @@ O backend usa `ddl-auto=validate`, Flyway e valores explicitos de banco e JWT.
 O bootstrap de perfil `homologation` cria ou valida as quatro contas, mantendo
 os papeis e as UEPs esperadas; senhas com mais de 72 bytes UTF-8 sao rejeitadas.
 
+### Contas provisórias para demonstração
+
+O mesmo bootstrap fornece quatro contas para demonstração local:
+
+| Perfil | Variável de e-mail | UEP | Observação |
+|---|---|---|---|
+| Administrador | `HOMOLOGATION_ADMIN_EMAIL` | — | acesso administrativo do ambiente descartável |
+| Professor de Vegetais | `HOMOLOGATION_OLERICULTURA_EMAIL` | `olericultura` | corresponde à UEP de Olericultura |
+| Professor de Fruticultura | `HOMOLOGATION_FRUTICULTURA_EMAIL` | `fruticultura` | acesso restrito à UEP de Fruticultura |
+| Aluno | `HOMOLOGATION_ALUNO_EMAIL` | — inicialmente | pode seguir o fluxo de entrada em turma |
+
+Para uma demonstração manual, substitua no arquivo local `.env.homologation`
+as quatro variáveis `HOMOLOGATION_*_PASSWORD` por senhas fáceis, porém com pelo
+menos 16 caracteres. Não versione esse arquivo, não reutilize essas senhas em
+produção e não publique credenciais em Issues, PRs, logs ou artefatos. A CI não
+usa essas senhas: ela gera valores aleatórios a cada execução.
+
+O bootstrap é idempotente e falha fechado se uma conta já existente tiver papel,
+UEP ou estado incompatível. Ele só é carregado pelo perfil Spring
+`homologation`; o Compose padrão e o perfil `prod` não criam essas contas.
+
 Por padrao, os testes passam pelo proxy do frontend:
 
 ```bash
