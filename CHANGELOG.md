@@ -4,6 +4,20 @@ Todas as alterações notáveis neste projeto serão documentadas neste arquivo.
 
 O formato baseia-se em [Keep a Changelog](https://keepachangelog.com/pt-BR/1.0.0/), e este projeto adere ao [Versionamento Semântico](https://semver.org/lang/pt-BR/).
 
+## [0.1.13](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.12...gestao-uep-vegetais-v0.1.13) (2026-12-17)
+
+
+### Features
+
+* criar contas temporárias com troca obrigatória ([634d280](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/634d28059fcd1a1dba7fee5390c5f9207934e74f))
+* seed temporary test accounts with password rotation ([fa3a6e9](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/fa3a6e9a9d7c65bf433dbe521b9829b44d3e8536))
+
+
+### Bug Fixes
+
+* disambiguate JdbcTemplate account query ([98c448e](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/98c448e8883f134bd74b64f35d1b37901f514fa7))
+* update vulnerable frontend dependencies ([447ff68](https://github.com/ifpebj-ti/gestao-uep-vegetais/commit/447ff68580596c87eb450b2de3e4179825f7a0de))
+
 ## [0.1.12](https://github.com/ifpebj-ti/gestao-uep-vegetais/compare/gestao-uep-vegetais-v0.1.11...gestao-uep-vegetais-v0.1.12) (2026-12-15)
 
 
