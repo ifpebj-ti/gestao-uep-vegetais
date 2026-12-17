@@ -35,14 +35,16 @@ class SeededTestAccountsIT {
                         FROM usuarios
                         WHERE email IN (?, ?, ?, ?)
                         """,
-                rs -> accounts.put(rs.getString("email"), new AccountState(
-                        rs.getString("role"),
-                        rs.getString("senha"),
-                        rs.getBoolean("email_verificado"),
-                        rs.getBoolean("ativo"),
-                        rs.getBoolean("troca_senha_obrigatoria"),
-                        rs.getString("uep")
-                )),
+                rs -> {
+                    accounts.put(rs.getString("email"), new AccountState(
+                            rs.getString("role"),
+                            rs.getString("senha"),
+                            rs.getBoolean("email_verificado"),
+                            rs.getBoolean("ativo"),
+                            rs.getBoolean("troca_senha_obrigatoria"),
+                            rs.getString("uep")
+                    ));
+                },
                 EXPECTED_ROLES.keySet().toArray()
         );
 
