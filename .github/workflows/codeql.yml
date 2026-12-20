@@ -114,7 +114,7 @@ jobs:
 
       - name: Download local CodeQL gate results
         if: always() && needs.analyze.result == 'success' && needs.codeql_gate_tests.result == 'success'
-        uses: actions/download-artifact@v7
+        uses: actions/download-artifact@v8
         with:
           pattern: codeql-gate-*
           merge-multiple: true
